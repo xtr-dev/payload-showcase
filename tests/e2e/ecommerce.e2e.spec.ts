@@ -45,8 +45,9 @@ const payOnTestProvider = async (page: Page, scenario: string) => {
   await page.locator('.method[data-method="ideal"]').click()
   await page.locator(`.scenario[data-scenario="${scenario}"]`).click()
   await page.getByRole('button', { name: 'Process Test Payment' }).click()
-  // The provider sends the customer back to the order page, with the order's token.
-  await page.waitForURL(/\/shop\/orders\/ORD-[\d-]+\?t=[A-Za-z0-9_-]{43}$/, { timeout: 20_000 })
+  // The provider sends the customer to the return route, which lets this browser into the order
+  // and redirects to the order page. The order's token is in neither URL.
+  await page.waitForURL(/\/shop\/orders\/ORD-[\d-]+$/, { timeout: 20_000 })
 }
 
 test.describe('Shop (payload-ecommerce)', () => {
@@ -148,6 +149,8 @@ test.describe('Shop (payload-ecommerce)', () => {
   test('a guest checks out with a discount code, pays and sees the confirmation', async ({
     page,
     browser,
+    playwright,
+    baseURL,
   }) => {
     await page.goto('/shop/speckled-mug')
     await addToCart(page, { glaze: 'Celadon', quantity: 2 })
@@ -186,16 +189,56 @@ test.describe('Shop (payload-ecommerce)', () => {
     await expect(result).toContainText(email)
     await expect(page.getByTestId('cart-link')).toHaveCount(0)
 
-    // Without its token the order does not exist for anyone else, and not through the API.
+    // What lets the guest in is a cookie for this order only, which scripts cannot read and
+    // which holds no token.
     const url = new URL(page.url())
+    expect(url.search).toBe('')
+    const grant = (await page.context().cookies()).find((c) => c.name === 'kiln_order')
+    expect(grant).toMatchObject({ httpOnly: true, path: url.pathname, sameSite: 'Lax' })
+    expect(grant?.value).toMatch(/^\d{13}\.[A-Za-z0-9_-]{43}$/)
+    await page.reload()
+    await expect(page.getByTestId('order-result')).toContainText('Paid')
+
+    // Without it the order does not exist for anyone else, and not through the API.
     const stranger = await (await browser.newContext()).newPage()
     expect((await stranger.goto(url.pathname))?.status()).toBe(404)
-    expect(url.searchParams.get('t')).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect((await stranger.goto(`${url.pathname}?t=${'0'.repeat(43)}`))?.status()).toBe(404)
-    expect((await stranger.goto(url.pathname + url.search))?.status()).toBe(200)
     const api = await stranger.request.get('/api/orders')
     expect(api.status()).toBe(403)
-    await stranger.context().close()
+
+    // An admin reads the payment and the confirmation email, and finds the return link and a
+    // placeholder: nothing that opens the order for someone who is not signed in.
+    const number = (await page.getByTestId('order-number').textContent())!.trim()
+    const admin = await adminApi(playwright, baseURL)
+    try {
+      const payments = (await (
+        await admin.get(`/api/payments?where[description][contains]=${number}&depth=2`)
+      ).json()) as { docs: Array<{ redirectUrl: string; returnToken: string }> }
+      expect(payments.docs).toHaveLength(1)
+      expect(payments.docs[0].redirectUrl).toBe(
+        `/shop/orders/return?t=${payments.docs[0].returnToken}`,
+      )
+      let stored = ''
+      await expect(async () => {
+        const emails = await admin.get(
+          `/api/emails?where[subject][contains]=${number}&where[status][equals]=sent&depth=2`,
+        )
+        const outbox = await admin.get(`/api/mail-outbox?where[subject][contains]=${number}`)
+        stored = (await emails.text()) + (await outbox.text())
+        expect(stored.match(/\?t=sent-only-to-the-customer/g)?.length).toBeGreaterThanOrEqual(4)
+      }).toPass({ timeout: 30_000 })
+      expect(stored).not.toMatch(new RegExp(`/shop/orders/${number}\\?t=[A-Za-z0-9_-]{43}`))
+
+      // The return link itself lets a browser in, as it does for a customer whose bank sends
+      // them back in another browser; a made-up one leads nowhere.
+      expect((await stranger.goto(`/shop/orders/return?t=${'0'.repeat(32)}`))?.status()).toBe(404)
+      await stranger.goto(payments.docs[0].redirectUrl)
+      await stranger.waitForURL(`**${url.pathname}`)
+      await expect(stranger.getByTestId('order-result')).toContainText('Paid')
+    } finally {
+      await admin.dispose()
+      await stranger.context().close()
+    }
   })
 
   test('a member’s order shows up in their account, is confirmed by email and ships', async ({
@@ -244,7 +287,7 @@ test.describe('Shop (payload-ecommerce)', () => {
     await expect(page.getByTestId('order-result')).toContainText('Paid')
 
     // payload-mailing: the confirmation arrives in the demo mailbox (the mail queue runs every
-    // five seconds), with a link back to the order.
+    // five seconds). The member it was sent to sees the working link back to the order.
     await expect(async () => {
       await page.goto('/mailbox')
       await expect(
@@ -262,9 +305,29 @@ test.describe('Shop (payload-ecommerce)', () => {
       new RegExp(`/shop/orders/${number}\\?t=[A-Za-z0-9_-]{43}$`),
     )
 
-    // payload-notifications: an admin ships the order and the member hears about it.
+    const orderLink = (await email
+      .getByRole('link', { name: 'Follow your order' })
+      .getAttribute('href'))!
+    const signedOut = await (await browser.newContext()).newPage()
+    await signedOut.goto(new URL(orderLink).pathname + new URL(orderLink).search)
+    await expect(signedOut.getByTestId('order-number')).toHaveText(number)
+    await signedOut.context().close()
+
+    // An admin opening the same message in the mailbox sees the link without its token.
     const admin = await (await browser.newContext()).newPage()
     await signInToAdmin(admin)
+    await admin.goto('/mailbox')
+    await admin
+      .getByRole('list', { name: 'Captured emails' })
+      .getByRole('link', { name: `Your Kiln & Co. order ${number}` })
+      .click()
+    await expect(
+      admin
+        .frameLocator('iframe[title^="Email:"]')
+        .getByRole('link', { name: 'Follow your order' }),
+    ).toHaveAttribute('href', new RegExp(`/shop/orders/${number}\\?t=sent-only-to-the-customer$`))
+
+    // payload-notifications: the admin ships the order and the member hears about it.
     const found = await admin.request.get(
       `/api/orders?where[orderNumber][equals]=${number}&depth=0`,
     )

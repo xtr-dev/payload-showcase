@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { FLAGS_SLUG } from '@/lib/experiments'
 import { MAIL_QUEUES, TEMPLATES } from '@/lib/mailing'
 import { MAIL_OUTBOX_SLUG } from '@/lib/mailOutbox'
+import { ORDER_TOKEN_PLACEHOLDER } from '@/lib/orderLinks'
 import {
   addToCart,
   cancelStaleOrders,
@@ -571,7 +572,7 @@ describe('Shop (payload-ecommerce)', () => {
       ).rejects.toThrow('discount code wasn’t applied')
     })
 
-    it('lets a guest order, pay through the test provider and come back with the token', async () => {
+    it('lets a guest order, pay through the test provider and come back to their order', async () => {
       const session = randomUUID()
       const mug = await product('Speckled mug')
       const before = variantStock(mug, 'Oat')!
@@ -604,7 +605,8 @@ describe('Shop (payload-ecommerce)', () => {
       const payment = await paymentOf(order)
       expect(payment).toMatchObject({ amount: 5735, currency: 'EUR', status: 'pending' })
       expect(payment.member ?? null).toBeNull()
-      expect(payment.redirectUrl).toBe(orderPath(order))
+      // The provider sends the customer back with the payment's return token, not the order's.
+      expect(payment.redirectUrl).toBe(`/shop/orders/return?t=${payment.returnToken}`)
       const invoice = (await payload.findByID({
         collection: 'invoices',
         id: relId(payment.invoice) as number,
@@ -641,7 +643,8 @@ describe('Shop (payload-ecommerce)', () => {
       const token = order.accessToken!
       expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect(redirectTo).not.toContain(token)
-      expect(orderPath(order)).toBe(`/shop/orders/${number}?t=${token}`)
+      expect(orderPath(order)).toBe(`/shop/orders/${number}`)
+      expect(payment.redirectUrl).not.toContain(token)
       const see = (opts: Parameters<typeof getOrderForVisitor>[2]) =>
         getOrderForVisitor(payload, number, opts)
       expect((await see({ token }))?.id).toBe(order.id)
@@ -1064,8 +1067,10 @@ describe('Shop (payload-ecommerce)', () => {
       expect(html).toContain('€68.15')
       expect(html).toContain('€6.80 discount')
       expect(html).toContain('Guus Gast, Strandweg 12, 2042 AA Zandvoort')
-      // The link lets a guest back in: it carries the order's token.
-      expect(html).toContain(orderPath(order))
+      // The outbox keeps the link without the order's token; tests/int/order-token.int.spec.ts
+      // checks that the message as sent carries it.
+      expect(html).toContain(`${orderPath(order)}?t=${ORDER_TOKEN_PLACEHOLDER}`)
+      expect(html).not.toContain(order.accessToken)
 
       // Later changes to the order never send it again.
       await payload.update({ collection: 'orders', id: order.id, data: { status: 'shipped' } })
@@ -1162,8 +1167,10 @@ describe('Shop (payload-ecommerce)', () => {
       expect(html).toContain('2 × Breakfast bowl')
       expect(html).toContain('Tracking number: 3SKILN0099')
       expect(html).toContain('Guus Gast, Strandweg 12, 2042 AA Zandvoort')
-      // The link lets a guest back in: it carries the order's token.
-      expect(html).toContain(orderPath(order))
+      // The outbox keeps the link without the order's token; tests/int/order-token.int.spec.ts
+      // checks that the message as sent carries it.
+      expect(html).toContain(`${orderPath(order)}?t=${ORDER_TOKEN_PLACEHOLDER}`)
+      expect(html).not.toContain(order.accessToken)
     })
 
     it('ships an order even when the shipped email cannot be sent', async () => {

@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 import { Alert, Badge, ButtonLink, Card, Container, cn } from '@/components/ui'
 import { getCurrentUser } from '@/lib/auth'
 import { STUDIO_TIME_ZONE } from '@/lib/format'
+import { getMailboxMessage } from '@/lib/mailbox'
 import { isMailCaptured, MAIL_OUTBOX_SLUG } from '@/lib/mailOutbox'
 import { getPayloadClient } from '@/lib/payload'
 
@@ -21,8 +22,10 @@ const when = (iso: string) =>
 
 /**
  * The demo mailbox: email captured by the development transport instead of being sent (see
- * src/plugins/mailing.ts). Members see mail addressed to them, admins see all of it. The page
- * does not exist when real SMTP delivery is configured.
+ * src/plugins/mailing.ts). Members see mail addressed to them, admins see all of it. A shop
+ * order email shows its working order link only to the customer it was sent to; anyone else,
+ * admins included, sees a placeholder in the link (see src/lib/mailbox.ts). The page does not
+ * exist when real SMTP delivery is configured.
  */
 export default async function MailboxPage({
   searchParams,
@@ -79,6 +82,7 @@ export default async function MailboxPage({
 
   const selectedId = typeof params.id === 'string' ? Number(params.id) : undefined
   const selected = messages.find((m) => m.id === selectedId) ?? messages[0]
+  const body = selected ? await getMailboxMessage(payload, selected, user) : null
 
   return (
     <Container className="py-12 lg:py-16">
@@ -155,7 +159,7 @@ export default async function MailboxPage({
           </Card>
         </div>
 
-        {selected ? (
+        {selected && body ? (
           <Card as="article" className="overflow-hidden" aria-labelledby="message-subject">
             <header className="border-b border-line/70 p-6">
               <h2 id="message-subject" className="text-2xl text-ink">
@@ -183,14 +187,14 @@ export default async function MailboxPage({
             <iframe
               title={`Email: ${selected.subject}`}
               sandbox=""
-              srcDoc={selected.html ?? ''}
+              srcDoc={body.html}
               className="h-[640px] w-full bg-paper"
             />
-            {selected.text && (
+            {body.text && (
               <details className="border-t border-line/70 p-6">
                 <summary className="cursor-pointer font-semibold text-ink">Plain-text part</summary>
                 <pre className="mt-3 font-mono text-sm whitespace-pre-wrap text-ink-soft">
-                  {selected.text}
+                  {body.text}
                 </pre>
               </details>
             )}

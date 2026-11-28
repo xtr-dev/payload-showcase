@@ -151,20 +151,41 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   the payment to the order: succeeded → `processing` / `paid`; failed or cancelled → `cancelled`;
   fully refunded → `refunded`. The plugin restocks and gives the coupon use back on cancel and
   refund. Admins refund from the order's sidebar (`POST /api/orders/:id/refund`).
-- **Order page.** `/shop/orders/[orderNumber]` is where the provider returns the customer. It is
-  shown to the holder of the order's access token (`?t=`), to the signed-in member who placed the
-  order and to admins. Everyone else gets a 404. Orders are never readable by number or id alone,
-  and guest orders not through the API at all.
+- **Order page.** `/shop/orders/[orderNumber]` is shown to the holder of the order's access token
+  (`?t=`, the link in the order emails), to a browser with a grant cookie for that order, to the
+  signed-in member who placed the order and to admins. Everyone else gets a 404. Orders are never
+  readable by number or id alone, and guest orders not through the API at all.
+- **Back from the payment.** The payment's `redirectUrl` is
+  `/shop/orders/return?t={returnToken}`: billing's own return token, not the order's access
+  token, because the URL is stored on the payment (which admins read) and sent to the provider.
+  The route handler behind it finds the payment by that token, sets an order grant cookie and
+  redirects to the plain order page. A grant (`src/lib/orderLinks.ts`) is `<expiry>.<HMAC>` over
+  the order number, signed with the Payload secret; the cookie is httpOnly, limited to that
+  order page's path and valid for an hour. It holds no token, so reading a payment's return
+  token never yields the order's access token. `placeOrderAction` sets the same cookie for the
+  browser that placed the order. A return link stops granting access a day after the payment
+  was started; later, a member signs in and a guest uses the link in their email.
 - **Order link token.** The plugin gives every order a random `accessToken` when it is created
   and checks it with `orders.getOrderByToken({ orderNumber, token })`; the site has no token
   scheme of its own. This is how a guest gets back to their order. The plugin hides the field from
-  REST, GraphQL and the admin panel for everyone, admins included, so only server code can build
-  the link: `orderPath` takes the token from an order read with the Local API, for the redirect
-  after payment (the payment's `redirectUrl`) and for the links in the confirmation and shipped
-  emails. Nothing accepts a token from the browser except to compare it. Workflow runs keep a
-  snapshot of the order that triggered them, so `src/plugins/automation.ts` removes the token
-  before a run is stored. An order created before the plugin had the field has no token and opens
-  only for its member or an admin.
+  REST, GraphQL and the admin panel for everyone, admins included, and the site keeps it out of
+  every other document an admin can read. Nothing accepts a token from the browser except to
+  compare it. Workflow runs keep a snapshot of the order that triggered them, so
+  `src/plugins/automation.ts` removes the token before a run is stored. An order created before
+  the plugin had the field has no token and opens only for its member or an admin.
+- **Order emails.** The link in the confirmation and shipped emails is the only place the token
+  leaves the server. Both are rendered with a placeholder for it (`?t=sent-only-to-the-customer`),
+  so the `emails` document (body, plain-text part and variables) never holds the token. The
+  mailing plugin's `beforeSend` hook (`withOrderLinkTokens` in `src/plugins/mailing.ts`) puts the
+  real token in while the message is handed to the transport, on every attempt, so a retried
+  email works too; if the order cannot be read the send fails instead of mailing a dead link.
+  The hook only fills in the token when every recipient is the order's `customerEmail`, so an
+  admin cannot get it by creating or readdressing an `emails` document. The capturing transport
+  takes the token out again before it stores a message in `mail-outbox`. On `/mailbox` the link
+  is restored only for the signed-in member who placed the order and received the message
+  (`getMailboxMessage` in `src/lib/mailbox.ts`); admins see the placeholder there, in both
+  collections and through the API. `tests/int/order-token.int.spec.ts` sweeps every collection an
+  admin can read for tokens.
 - **Tie-ins.** An orders `afterChange` hook sends the `order-confirmation` email when an order
   becomes paid. When it ships, the hook sends the `order-shipped` email (to the order's
   `customerEmail`, so guests get it too) and notifies the member on the `orders` channel. Each goes
