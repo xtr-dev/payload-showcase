@@ -23,6 +23,7 @@ import {
   TEMPLATES,
 } from '@/lib/mailing'
 import { isMailCaptured, MAIL_OUTBOX_SLUG } from '@/lib/mailOutbox'
+import { fillOrderLinks, ordersWithPlaceholder, redactOrderLinks } from '@/lib/orderLinks'
 import type { Booking, User } from '@/payload-types'
 
 import { addFields, extendCollection } from './utils'
@@ -72,8 +73,13 @@ const fromLabel = (from: SendEmailOptions['from']): string => {
 
 /**
  * A Payload email adapter that delivers nothing: it stores each outgoing message in the
- * `mail-outbox` collection, so development, tests and the demo can show exactly what would
- * have been sent (see the /mailbox page).
+ * `mail-outbox` collection, so development, tests and the demo can show what would have been
+ * sent (see the /mailbox page).
+ *
+ * One thing is not stored as it was sent: the access token in a shop order link. Admins read the
+ * whole outbox, and that token opens an order without signing in, so the stored copy gets the
+ * same placeholder the `emails` collection has. The /mailbox page puts the token back for the
+ * customer the message was sent to (`getMailboxMessage` in src/lib/mailbox.ts).
  */
 const captureAdapter: EmailAdapter = ({ payload }) => ({
   name: 'kiln-capture',
@@ -87,8 +93,8 @@ const captureAdapter: EmailAdapter = ({ payload }) => ({
         cc: toAddresses(message.cc),
         from: fromLabel(message.from),
         subject: String(message.subject ?? ''),
-        html: typeof message.html === 'string' ? message.html : '',
-        text: typeof message.text === 'string' ? message.text : '',
+        html: typeof message.html === 'string' ? redactOrderLinks(message.html) : '',
+        text: typeof message.text === 'string' ? redactOrderLinks(message.text) : '',
         headers: (message.headers as Record<string, string> | undefined) ?? {},
       },
       overrideAccess: true,
@@ -274,6 +280,64 @@ const memberEmails: CollectionAfterChangeHook<User> = async ({
 
 const staffOnly = { read: isAdmin, create: isAdmin, update: isAdmin, delete: isAdmin }
 
+/**
+ * Puts the access token into the order links of a shop order email, at the moment it is handed to
+ * the mail transport. The `emails` document, which admins can read, was rendered with a
+ * placeholder there (see `sendOrderConfirmation` in src/lib/shop.ts), so the token exists only in
+ * the message that leaves the server. Every send attempt comes through here, so a retried email
+ * gets a working link too.
+ *
+ * The token is read from the email's `order`, which the mailing plugin has populated with the
+ * Local API's full access by the time it calls `beforeSend`. When it is missing (the order was
+ * deleted, or the relationship came back as a bare id) the send fails instead of delivering a link
+ * that cannot work; the plugin records the error on the email and retries it.
+ *
+ * The token only goes to the order's own customer: a message with any other recipient, in `to`,
+ * `cc` or `bcc`, is refused the same way. Admins can create and edit `emails` documents, and
+ * without this check an email addressed to themselves and linked to someone's order would be
+ * delivered with that order's token.
+ */
+export const withOrderLinkTokens = (
+  options: SendEmailOptions,
+  email: { order?: unknown },
+): SendEmailOptions => {
+  const html = typeof options.html === 'string' ? options.html : ''
+  const text = typeof options.text === 'string' ? options.text : ''
+  const numbers = ordersWithPlaceholder(`${html}\n${text}`)
+  if (numbers.length === 0) return options
+
+  const order = (email.order && typeof email.order === 'object' ? email.order : {}) as {
+    orderNumber?: unknown
+    accessToken?: unknown
+    customerEmail?: unknown
+  }
+  const { orderNumber: number, accessToken: token, customerEmail } = order
+  if (
+    typeof number !== 'string' ||
+    typeof token !== 'string' ||
+    !token ||
+    numbers.some((n) => n !== number)
+  ) {
+    throw new Error('The order this email links to could not be loaded, so its link was not made')
+  }
+  const customer = typeof customerEmail === 'string' ? customerEmail.trim().toLowerCase() : ''
+  const recipients = [options.to, options.cc, options.bcc].flatMap(toAddresses)
+  if (
+    !customer ||
+    recipients.length === 0 ||
+    recipients.some((r) => r.toLowerCase() !== customer)
+  ) {
+    throw new Error(
+      'An order link is only sent to the address on its order, so its link was not made',
+    )
+  }
+  return {
+    ...options,
+    ...(html ? { html: fillOrderLinks(html, number, token) } : {}),
+    ...(text ? { text: fillOrderLinks(text, number, token) } : {}),
+  }
+}
+
 export const mailing: Plugin[] = [
   withEmailTransport,
   mailingPlugin({
@@ -309,17 +373,22 @@ export const mailing: Plugin[] = [
       }
       return null
     },
-    // Runs just before delivery: gives newsletter emails the standard List-Unsubscribe header.
-    beforeSend: (options, email) => ({
-      ...options,
-      headers:
-        email.templateSlug === TEMPLATES.newsletter
-          ? {
-              ...(options.headers as Record<string, string> | undefined),
-              'List-Unsubscribe': `<${siteUrl()}/account#settings>`,
-            }
-          : options.headers,
-    }),
+    // Runs just before delivery: gives newsletter emails the standard List-Unsubscribe header,
+    // and shop order emails the access token their stored copy leaves out.
+    beforeSend: (options, email) =>
+      withOrderLinkTokens(
+        {
+          ...options,
+          headers:
+            email.templateSlug === TEMPLATES.newsletter
+              ? {
+                  ...(options.headers as Record<string, string> | undefined),
+                  'List-Unsubscribe': `<${siteUrl()}/account#settings>`,
+                }
+              : options.headers,
+        },
+        email as { order?: unknown },
+      ),
     collections: {
       templates: { access: staffOnly },
       emails: {

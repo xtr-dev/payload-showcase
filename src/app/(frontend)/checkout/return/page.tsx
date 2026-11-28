@@ -1,6 +1,7 @@
 import { syncPaymentFromProvider } from '@xtr-dev/payload-billing'
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 
 import { retryBookingPayment } from '@/components/billing/actions'
 import { ReturnPoller } from '@/components/billing/ReturnPoller'
@@ -68,6 +69,9 @@ export default async function CheckoutReturnPage({
       </Container>
     )
   }
+
+  // A shop order's payment has its own way back, which also lets the browser into the order.
+  if (payment.order) redirect(`/shop/orders/return?t=${token}`)
 
   const booking = typeof payment.booking === 'object' ? payment.booking : null
   const session = booking && typeof booking.session === 'object' ? booking.session : null

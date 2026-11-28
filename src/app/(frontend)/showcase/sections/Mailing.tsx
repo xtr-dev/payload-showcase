@@ -61,6 +61,7 @@ export const MailingShowcase = async () => {
         'Queued delivery through Payload jobs; processImmediately for the newsletter confirmation',
         'Newsletter opt-in and opt-out in My studio, honoured for issues that are already scheduled',
         'Captured locally in development: no SMTP needed',
+        'Shop order emails are stored with a placeholder in their order link; a beforeSend hook puts the secret in as the message leaves, so staff reading the emails collection never see it',
       ]}
       usedOn={[
         ['My studio settings', '/account#settings'],

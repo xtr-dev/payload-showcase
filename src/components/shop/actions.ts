@@ -1,10 +1,13 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { cookies } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 
 import { getCurrentUser } from '@/lib/auth'
+import { siteOrigin } from '@/lib/checkout'
 import { getVisitorId, isEnabled } from '@/lib/flags'
+import { ORDER_GRANT_COOKIE, orderGrantCookie, verifyOrderGrant } from '@/lib/orderLinks'
 import { getPayloadClient } from '@/lib/payload'
 import {
   addToCart,
@@ -106,6 +109,10 @@ const CHECKOUT_FIELDS: CheckoutField[] = [
  * Places the order for the visitor's cart and sends them to the payment page. The form supplies
  * an address, an email for guests and a coupon code; the cart, the prices and the totals are
  * taken from the server (see `placeOrder`). Works signed in or as a guest.
+ *
+ * The browser that placed the order also gets a grant cookie for it, so a guest can open the
+ * order page straight away: when nothing is left to pay they are sent there directly, and when
+ * the payment page is left without paying the order page is still theirs to open.
  */
 export async function placeOrderAction(
   _prev: CheckoutFormState,
@@ -120,10 +127,19 @@ export async function placeOrderAction(
   try {
     const sessionId = await cartSession()
     const user = await getCurrentUser()
-    ;({ redirectTo } = await placeOrder(await getPayloadClient(), sessionId, user, {
+    const payload = await getPayloadClient()
+    const placed = await placeOrder(payload, sessionId, user, {
       ...values,
       couponCode: formData.get('couponCode'),
-    }))
+    })
+    redirectTo = placed.redirectTo
+    if (placed.order.orderNumber) {
+      ;(await cookies()).set(
+        orderGrantCookie(payload.secret, placed.order.orderNumber, {
+          secure: siteOrigin().startsWith('https://'),
+        }),
+      )
+    }
   } catch (error) {
     if (error instanceof CheckoutError) {
       return { error: error.message, fieldErrors: error.fields, values }
@@ -137,14 +153,21 @@ export async function placeOrderAction(
 
 /**
  * Puts a cancelled order's items back in the visitor's cart (after a payment that did not go
- * through) and opens the cart. The order is named by its number plus its access token, or belongs to the
- * signed-in member; see `getOrderForVisitor`.
+ * through) and opens the cart. The order is named by its number, and the visitor has to be
+ * allowed to see it: by its access token (when they came from an email link), by the grant
+ * cookie of the browser that placed it, or as the signed-in member; see `getOrderForVisitor`.
  */
 export async function restoreCartAction(formData: FormData): Promise<void> {
   const sessionId = await cartSession()
   const payload = await getPayloadClient()
-  const order = await getOrderForVisitor(payload, formData.get('orderNumber'), {
+  const orderNumber = formData.get('orderNumber')
+  const order = await getOrderForVisitor(payload, orderNumber, {
     token: formData.get('token'),
+    granted: verifyOrderGrant(
+      payload.secret,
+      orderNumber,
+      (await cookies()).get(ORDER_GRANT_COOKIE)?.value,
+    ),
     user: await getCurrentUser(),
   })
   if (!order) notFound()

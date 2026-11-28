@@ -1,5 +1,6 @@
 import { syncPaymentFromProvider } from '@xtr-dev/payload-billing'
 import type { Metadata } from 'next'
+import { cookies } from 'next/headers'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
@@ -12,11 +13,13 @@ import { getCurrentUser } from '@/lib/auth'
 import { paymentLink } from '@/lib/checkout'
 import { isEnabled } from '@/lib/flags'
 import { formatPrice } from '@/lib/format'
+import { ORDER_GRANT_COOKIE, verifyOrderGrant } from '@/lib/orderLinks'
 import { getPayloadClient } from '@/lib/payload'
 import { getOrderForVisitor, includedVat, orderLineLabel, SHIPPING_COUNTRIES } from '@/lib/shop'
 import type { Order } from '@/payload-types'
 
-// The URL can carry the order's access token, so it is never sent on to other sites as a referrer.
+// The URL can carry the order's access token (the link in the order emails), so it is never sent
+// on to other sites as a referrer.
 export const metadata: Metadata = {
   title: 'Your order',
   robots: { index: false },
@@ -33,11 +36,13 @@ const HEADINGS: Record<Order['status'], string> = {
 }
 
 /**
- * An order's confirmation and status page, and where the payment provider sends the customer
- * back to. It is shown to whoever holds the order's access token (`?t=…`, which is how a guest
- * gets back to it), to the signed-in member who placed it and to admins; everyone else gets a
- * 404, the same as for an order number that does not exist. While the payment is still open the
- * page polls, like /checkout/return does for bookings.
+ * An order's confirmation and status page, and where a customer ends up after paying (by way of
+ * the return route next to this page). It is shown to whoever holds the order's access token
+ * (`?t=…`, the link in the order emails), to a browser with a grant cookie for this order (set at
+ * checkout and on the way back from the payment provider, which is how a guest sees it right
+ * after paying), to the signed-in member who placed it and to admins; everyone else gets a 404,
+ * the same as for an order number that does not exist. While the payment is still open the page
+ * polls, like /checkout/return does for bookings.
  */
 export default async function OrderPage({
   params,
@@ -51,7 +56,12 @@ export default async function OrderPage({
   const { t: token } = await searchParams
   const payload = await getPayloadClient()
   const user = await getCurrentUser()
-  const load = () => getOrderForVisitor(payload, orderNumber, { token, user })
+  const granted = verifyOrderGrant(
+    payload.secret,
+    orderNumber,
+    (await cookies()).get(ORDER_GRANT_COOKIE)?.value,
+  )
+  const load = () => getOrderForVisitor(payload, orderNumber, { token, granted, user })
 
   let order = await load()
   if (!order) notFound()

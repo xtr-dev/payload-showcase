@@ -16,6 +16,9 @@ import { paymentLink, siteOrigin } from './checkout'
 import { asMedia, formatPrice } from './format'
 import { MAIL_QUEUES, siteUrl, TEMPLATES } from './mailing'
 import { notifyMember } from './notifications'
+import { ORDER_TOKEN_PLACEHOLDER, orderPath } from './orderLinks'
+
+export { orderPath }
 
 /**
  * The studio shop's storefront logic, built on @xtr-dev/payload-ecommerce.
@@ -28,7 +31,9 @@ import { notifyMember } from './notifications'
  *
  * Checkout (`placeOrder`) creates the order from that cart with the plugin, which prices the lines
  * and applies the coupon itself, and then starts a payment through @xtr-dev/payload-billing. A
- * guest reaches their order afterwards with the order's access token in the order page's URL.
+ * guest reaches their order afterwards with a short-lived grant cookie for that order (set at
+ * checkout and again when the payment provider sends them back), and later with the link in
+ * their confirmation email, which carries the order's access token; see ./orderLinks.ts.
  *
  * Once an order is paid its customer gets a confirmation email, a member is told in their inbox
  * when it ships, and orders left unpaid are cancelled by `cancelStaleOrders`; the hooks and the
@@ -524,39 +529,34 @@ const validateCheckout = (
   }
 }
 
-/**
- * The order page's path with the order's access token as `?t=…`, which is what lets a guest open
- * the page. The token is a random secret the plugin generates per order and only returns to server
- * code, so pass an order that was read there (the Local API's default full access), and only hand
- * the result to the order's own customer. An order without a token gets the bare path, which
- * still works for the signed-in member who placed it.
- */
-export const orderPath = (order: Pick<Order, 'orderNumber' | 'accessToken'>): string => {
-  const path = `/shop/orders/${encodeURIComponent(order.orderNumber ?? '')}`
-  return order.accessToken ? `${path}?t=${encodeURIComponent(order.accessToken)}` : path
-}
-
 const relId = (value: unknown): number | undefined =>
   value && typeof value === 'object' ? (value as { id: number }).id : (value as number | undefined)
 
 /**
  * The order with this number, but only for someone allowed to see it: the holder of its access
- * token, the signed-in member who placed it, or an admin. Anyone else gets null, exactly as for an
- * order number that does not exist, so order numbers cannot be probed.
+ * token, a browser with a valid grant for it, the signed-in member who placed it, or an admin.
+ * Anyone else gets null, exactly as for an order number that does not exist, so order numbers
+ * cannot be probed.
  *
  * The token is checked by the plugin (`getOrderByToken`), which compares it in constant time and
- * refuses a missing or malformed one. The returned document contains the token, so it is for
- * server-side rendering only and must not be sent to a browser as a whole.
+ * refuses a missing or malformed one. `granted` is the caller's word that it verified the
+ * visitor's grant cookie for this order number (`verifyOrderGrant` in ./orderLinks.ts); cookies
+ * are not read here. The returned document contains the token, so it is for server-side rendering
+ * only and must not be sent to a browser as a whole.
  */
 export const getOrderForVisitor = async (
   payload: Payload,
   orderNumber: unknown,
-  { token, user }: { token?: unknown; user?: Pick<User, 'id' | 'role'> | null },
+  {
+    token,
+    granted = false,
+    user,
+  }: { token?: unknown; granted?: boolean; user?: Pick<User, 'id' | 'role'> | null },
 ): Promise<Order | null> => {
   if (typeof orderNumber !== 'string' || !/^[A-Za-z0-9-]{1,60}$/.test(orderNumber)) return null
   const byToken = await getEcommerce(payload).orders.getOrderByToken({ orderNumber, token })
   if (byToken) return byToken
-  if (!user) return null
+  if (!user && granted !== true) return null
   const { docs } = await payload.find({
     collection: 'orders',
     where: { orderNumber: { equals: orderNumber } },
@@ -565,7 +565,58 @@ export const getOrderForVisitor = async (
   })
   const order = docs[0]
   if (!order) return null
-  return user.role === 'admin' || relId(order.user) === user.id ? order : null
+  if (granted === true) return order
+  return user?.role === 'admin' || relId(order.user) === user?.id ? order : null
+}
+
+/**
+ * Where the payment provider sends a shop customer back to. `{returnToken}` is filled in by the
+ * billing plugin with the payment's own return token; the route behind this URL
+ * (src/app/(frontend)/shop/orders/return/route.ts) looks the payment up by it and lets the browser
+ * into the order it paid for. The order's access token is deliberately not part of this URL: it is
+ * stored on the payment and sent to the provider, and both are places staff can read.
+ */
+export const ORDER_RETURN_PATH = '/shop/orders/return?t={returnToken}'
+
+/**
+ * How long after a payment was started its return link still lets a browser into the order. The
+ * link is a bearer secret that ends up in the provider's dashboard and in browser history, so it
+ * stops opening the order once any reasonable checkout is long over.
+ */
+export const ORDER_RETURN_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The shop order a payment return link leads to: the order number to send the browser to, and
+ * whether the link still earns a grant for it. Null when the token is not a return token, or
+ * belongs to no payment or to a payment for something other than a shop order.
+ */
+export const getOrderForPaymentReturn = async (
+  payload: Payload,
+  returnToken: unknown,
+  now: number = Date.now(),
+): Promise<{ orderNumber: string; grant: boolean } | null> => {
+  if (typeof returnToken !== 'string' || !/^[0-9a-f]{32}$/.test(returnToken)) return null
+  const { docs } = await payload.find({
+    collection: 'payments',
+    where: { returnToken: { equals: returnToken } },
+    depth: 0,
+    limit: 1,
+  })
+  const payment = docs[0]
+  const orderId = relId(payment?.order)
+  if (!payment || !orderId) return null
+  const order = await payload.findByID({
+    collection: 'orders',
+    id: orderId,
+    depth: 0,
+    disableErrors: true,
+    select: { orderNumber: true },
+  })
+  if (!order?.orderNumber) return null
+  return {
+    orderNumber: order.orderNumber,
+    grant: now - new Date(payment.createdAt).getTime() < ORDER_RETURN_WINDOW_MS,
+  }
 }
 
 /** "Speckled mug (Cobalt)" for an order line, from its populated product. */
@@ -596,8 +647,9 @@ const invoiceItems = (order: Order) => {
  * Starts the payment for a freshly placed order: an open invoice (for the member, or for a guest
  * under the name and email they gave) and a payment linked to it and to the order. Creating the
  * payment makes the billing plugin ask the provider for a checkout. After paying, the provider
- * sends the customer to the order page, and the payment's status change marks the order paid or
- * cancels it; see `syncOrder` in src/plugins/ecommerce.ts.
+ * sends the customer to the return route (`ORDER_RETURN_PATH`), which takes them to the order
+ * page, and the payment's status change marks the order paid or cancels it; see `syncOrder` in
+ * src/plugins/ecommerce.ts.
  */
 export const beginOrderCheckout = async ({
   payload,
@@ -658,7 +710,7 @@ export const beginOrderCheckout = async ({
       order: order.id,
       // The test provider redirects from a page on this site, so a path works on any host and
       // port; other providers need an absolute URL.
-      redirectUrl: provider === 'test' ? page : `${siteOrigin()}${page}`,
+      redirectUrl: provider === 'test' ? ORDER_RETURN_PATH : `${siteOrigin()}${ORDER_RETURN_PATH}`,
       metadata: { invoice: invoice.number, order: order.orderNumber },
     },
   })
@@ -812,10 +864,12 @@ export const restoreCartFromOrder = async (
 
 /**
  * Sends the order confirmation, rendered from the `order-confirmation` template, to the email on
- * the order (the member's, or the one a guest gave at checkout). The link in it carries the
- * order's access token, read here with full access rather than taken from the caller's copy of
- * the order, which lacks it when it came through the API. Goes out on the priority mail queue,
- * like booking confirmations. Returns the queued `emails` document.
+ * the order (the member's, or the one a guest gave at checkout). The link in it is rendered with a
+ * placeholder instead of the order's access token, because the queued `emails` document keeps the
+ * rendered body and its variables where admins can read them; the real token is filled in when
+ * the message is handed to the mail transport (`withOrderLinkTokens` in src/plugins/mailing.ts).
+ * Goes out on the priority mail queue, like booking confirmations. Returns the queued `emails`
+ * document.
  */
 export const sendOrderConfirmation = async (
   payload: Payload,
@@ -839,7 +893,7 @@ export const sendOrderConfirmation = async (
         preheader: `Order ${doc.orderNumber} is paid. We are wrapping it now.`,
         firstName: address?.firstName ?? 'there',
         orderNumber: doc.orderNumber,
-        orderToken: doc.accessToken ?? '',
+        orderToken: ORDER_TOKEN_PLACEHOLDER,
         items: doc.items.map((item) => `${item.quantity} × ${orderLineLabel(item)}`).join(', '),
         // In euros: the template formats them with the plugin's `formatCurrency` filter.
         shipping: (doc.shipping ?? 0) / 100,
@@ -868,8 +922,8 @@ export const sendOrderConfirmation = async (
  * order: the member's, or the one a guest gave at checkout. For a guest this is the only word they
  * get about shipping, since they have no inbox. Sent at most once per order, also when an admin
  * moves it back and to "shipped" again: the `emails` document it queues is linked to the order,
- * and an order that already has one is skipped. Returns the queued email, or null when nothing was
- * sent.
+ * and an order that already has one is skipped. Its order link gets the access token at send
+ * time, like the confirmation's. Returns the queued email, or null when nothing was sent.
  */
 export const sendOrderShipped = async (
   payload: Payload,
@@ -898,7 +952,7 @@ export const sendOrderShipped = async (
         preheader: `Order ${doc.orderNumber} has left the studio.`,
         firstName: address?.firstName ?? 'there',
         orderNumber: doc.orderNumber,
-        orderToken: doc.accessToken ?? '',
+        orderToken: ORDER_TOKEN_PLACEHOLDER,
         trackingNumber: doc.trackingNumber ?? '',
         items: doc.items.map((item) => `${item.quantity} × ${orderLineLabel(item)}`).join(', '),
         shipTo: [

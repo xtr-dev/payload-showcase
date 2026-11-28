@@ -16,7 +16,7 @@ const STEPS = [
   ],
   [
     'Pay',
-    'The order gets an invoice and a payment from payload-billing. When the payment succeeds, a hook marks the order paid; when it fails, the order is cancelled and the plugin restocks it.',
+    'The order gets an invoice and a payment from payload-billing. When the payment succeeds, a hook marks the order paid; when it fails, the order is cancelled and the plugin restocks it. The provider sends the customer back with the payment’s return token, which lets their browser open the order for an hour.',
   ],
   [
     'Tell',
@@ -76,6 +76,7 @@ export const EcommerceShowcase = async () => {
         'A refused code comes with the plugin’s reason, which the shop turns into its own message: “Sign in to use this code”, “This code works from €40”',
         'An order that loses the last piece to someone else is rejected with its cause, so checkout can say which item and how many are left',
         'An access token on every order, hidden from the API and the admin panel, that lets a guest open their order from the link in their email',
+        'That token stays out of everything staff can read: payments carry billing’s return token instead, and order emails are stored with a placeholder that is filled in only as they are sent',
         'Stock that is taken when an order is placed and put back when it is cancelled or refunded',
         'Secure defaults: the public reads active products only; carts, orders and coupons are closed',
         `Integer cents with VAT included, flat ${formatPrice(SHIPPING_FLAT)} shipping and free from ${formatPrice(FREE_SHIPPING_FROM)}`,
