@@ -660,7 +660,7 @@ export interface Order {
    */
   user?: (number | null) | User;
   /**
-   * Where to reach the customer about this order. Needed for a guest order, which has no user.
+   * Where the customer is reached about this order. Set when the order is placed; it cannot be changed afterwards.
    */
   customerEmail?: string | null;
   items: {
@@ -1265,7 +1265,7 @@ export interface Workflow {
          */
         step: number | AutomationStep;
         /**
-         * Unique identifier for this step within the workflow. Used for dependencies.
+         * Identifier of this step within the workflow, used in expressions (steps.<slug>) and dependencies. Two steps of one workflow cannot share a slug.
          */
         slug: string;
         /**
@@ -1300,13 +1300,6 @@ export interface Workflow {
               id?: string | null;
             }[]
           | null;
-        /**
-         * Position in the visual workflow builder
-         *
-         * @minItems 2
-         * @maxItems 2
-         */
-        position?: [number, number] | null;
         id?: string | null;
       }[]
     | null;
@@ -2773,7 +2766,6 @@ export interface WorkflowsSelect<T extends boolean = true> {
               slug?: T;
               id?: T;
             };
-        position?: T;
         id?: T;
       };
   errorHandling?: T;

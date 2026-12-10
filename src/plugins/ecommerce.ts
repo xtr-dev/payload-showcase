@@ -1,6 +1,15 @@
 import { refundPayment } from '@xtr-dev/payload-billing'
 import { payloadEcommerce, type CollectionExtender } from '@xtr-dev/payload-ecommerce'
-import type { CollectionAfterChangeHook, Endpoint, Payload, Plugin, TaskConfig } from 'payload'
+import {
+  ValidationError,
+  type CollectionAfterChangeHook,
+  type Endpoint,
+  type Field,
+  type FieldHook,
+  type Payload,
+  type Plugin,
+  type TaskConfig,
+} from 'payload'
 
 import { getUser, isAdminUser } from '@/access'
 import { TEMPLATES } from '@/lib/mailing'
@@ -178,7 +187,68 @@ const orderMessages: CollectionAfterChangeHook<Order> = async ({
   return doc
 }
 
-/** Orders get the refund endpoint, its button in the admin sidebar and the customer messages. */
+/**
+ * Refuses a new `customerEmail` on an order that exists. Field access (see `lockCustomerEmail`)
+ * already drops the field from every update made on someone's behalf, so the only writes that
+ * get here with a value are server code using the Local API with its default full access. Those
+ * are refused with an error rather than ignored: no code of the site changes the address, so one
+ * that tries has a bug, and a silently dropped value would hide it. Saving the address the order
+ * already has is not a change and passes.
+ */
+const refuseCustomerEmailChange: FieldHook<Order> = ({ operation, value, originalDoc, req }) => {
+  if (operation !== 'update' || value === undefined) return value
+  const before = originalDoc?.customerEmail ?? null
+  if ((value ?? null) === before) return value
+  throw new ValidationError(
+    {
+      collection: 'orders',
+      errors: [
+        {
+          path: 'customerEmail',
+          message: 'The email address of an order cannot be changed after the order is placed.',
+        },
+      ],
+    },
+    req.t,
+  )
+}
+
+/**
+ * Makes `customerEmail` a write-once field: it is set when the order is created (by checkout, or
+ * by an admin who creates an order by hand) and never changes afterwards.
+ *
+ * The order emails go to this address with a link that opens the order without signing in, and
+ * the site only puts the link's token in a message addressed to it (`withOrderLinkTokens` in
+ * src/plugins/mailing.ts). If the address could be edited, an admin could point a placed order at
+ * their own mailbox, set it to "shipped" and receive the working link, which nobody but the
+ * customer is meant to have.
+ *
+ * - `access.update` returns false for everyone. Payload then leaves the field out of updates
+ *   through REST, GraphQL, the admin panel and the Local API with `overrideAccess: false`, without
+ *   failing the rest of the save, and the panel shows the field read-only on an existing order.
+ * - The field hook covers the Local API with full access, which skips field access.
+ */
+const lockCustomerEmail = (field: Field): Field =>
+  'name' in field && field.name === 'customerEmail' && field.type === 'email'
+    ? {
+        ...field,
+        access: { ...field.access, update: () => false },
+        hooks: {
+          ...field.hooks,
+          beforeChange: [...(field.hooks?.beforeChange ?? []), refuseCustomerEmailChange],
+        },
+        admin: {
+          ...field.admin,
+          description:
+            'Where the customer is reached about this order. Set when the order is placed; it cannot be changed afterwards.',
+        },
+      }
+    : field
+
+/**
+ * Orders get the refund endpoint, its button in the admin sidebar, the customer messages and a
+ * `customerEmail` that cannot be changed once the order exists.
+ */
 const extendOrders: CollectionExtender = (collection) => ({
   ...inShopGroup(collection),
   endpoints: [...(collection.endpoints || []), refundOrderEndpoint],
@@ -187,7 +257,7 @@ const extendOrders: CollectionExtender = (collection) => ({
     afterChange: [...(collection.hooks?.afterChange ?? []), orderMessages],
   },
   fields: [
-    ...collection.fields,
+    ...collection.fields.map(lockCustomerEmail),
     {
       name: 'refundOrder',
       type: 'ui',

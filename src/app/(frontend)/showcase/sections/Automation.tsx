@@ -55,6 +55,7 @@ export const AutomationShowcase = async () => {
         'A custom step: the shop’s own task that releases unpaid orders, run every minute',
         'Idle runs discarded: a minute with no order to release leaves nothing in the run history',
         'Run history with every step’s result, here and in the admin panel',
+        'Redacted fields: a shop order’s access token is kept out of stored runs, step inputs and expressions with the plugin’s redactFields option',
       ]}
       usedOn={[
         ['Run history', '/showcase/automation'],

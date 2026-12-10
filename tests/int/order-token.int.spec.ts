@@ -83,11 +83,19 @@ afterAll(async () => {
 })
 
 /** Calls the REST API the way a signed-in admin's browser or script would. */
-const restAsAdmin = async (path: string): Promise<{ status: number; body: string }> => {
+const restAsAdmin = async (
+  path: string,
+  write?: { method: 'PATCH' | 'POST'; body: unknown },
+): Promise<{ status: number; body: string }> => {
   const res = await handleEndpoints({
     config: payload.config,
     request: new Request(`http://localhost/api${path}`, {
-      headers: { Authorization: `JWT ${adminJwt}` },
+      method: write?.method ?? 'GET',
+      headers: {
+        Authorization: `JWT ${adminJwt}`,
+        ...(write ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: write ? JSON.stringify(write.body) : undefined,
     }),
   })
   return { status: res.status, body: await res.text() }
@@ -605,6 +613,233 @@ describe('the order access token and admins', () => {
     expect(JSON.stringify(after)).not.toContain(token)
     expect(JSON.stringify(await outboxFor(ctx.admin.email, 'A copy'))).not.toContain(token)
     await payload.delete({ collection: 'emails', id: crafted.id })
+  })
+
+  it('keeps an order’s email address as it was placed, whoever tries to change it', async () => {
+    const address = 'placed-by@kiln.test'
+    // Checkout is server code with full access: it sets the address when it creates the order.
+    const placed = await order({ email: address })
+    expect(placed.customerEmail).toBe(address)
+    const number = placed.orderNumber!
+    await pay(await paymentOf(placed))
+    await deliver()
+    const stored = async () =>
+      (await payload.findByID({ collection: 'orders', id: placed.id, depth: 0 })).customerEmail
+
+    // An admin's update is not refused: Payload leaves a field without update access out of the
+    // write and saves the rest, which is also what the admin panel's "Save" sends.
+    const local = await payload.update({
+      collection: 'orders',
+      id: placed.id,
+      data: { customerEmail: ctx.admin.email, notes: 'Leave with the neighbours' },
+      user: ctx.admin,
+      overrideAccess: false,
+    })
+    expect(local).toMatchObject({ customerEmail: address, notes: 'Leave with the neighbours' })
+    expect(await stored()).toBe(address)
+
+    const rest = await restAsAdmin(`/orders/${placed.id}`, {
+      method: 'PATCH',
+      body: { customerEmail: ctx.admin.email, notes: 'Ring twice' },
+    })
+    expect(rest.status).toBe(200)
+    expect(JSON.parse(rest.body).doc).toMatchObject({ customerEmail: address, notes: 'Ring twice' })
+    expect(await stored()).toBe(address)
+
+    // The update mutation requires the delivery address, so it is sent along unchanged.
+    const delivery = `shippingAddress: { firstName: "Guus", lastName: "Gast", address1: "Strandweg 12", city: "Zandvoort", country: "NL" }`
+    const gql = await graphqlAsAdmin(
+      `mutation { updateOrder(id: ${placed.id}, data: { customerEmail: "${ctx.admin.email}", notes: "Back door", ${delivery} }) { customerEmail notes } }`,
+    )
+    expect(JSON.parse(gql.body)).toEqual({
+      data: { updateOrder: { customerEmail: address, notes: 'Back door' } },
+    })
+    expect(await stored()).toBe(address)
+
+    // The admin panel shows the field read-only on an existing order because of this permission.
+    const access = JSON.parse((await restAsAdmin('/access')).body)
+    const emailField = access.collections.orders.fields.customerEmail
+    expect(emailField.update).not.toBe(true)
+    expect(emailField.update?.permission ?? false).toBe(false)
+    expect(emailField.create?.permission ?? emailField.create).toBe(true)
+
+    // Server code with full access skips field access, so there a change is refused outright.
+    for (const customerEmail of [ctx.admin.email, null]) {
+      await expect(
+        payload.update({ collection: 'orders', id: placed.id, data: { customerEmail } }),
+        String(customerEmail),
+      ).rejects.toThrow(/customerEmail|Customer Email/i)
+    }
+    await expect(
+      payload.update({
+        collection: 'orders',
+        where: { id: { equals: placed.id } },
+        data: { customerEmail: ctx.admin.email },
+      }),
+    ).resolves.toMatchObject({ docs: [], errors: [{ id: placed.id }] })
+    expect(await stored()).toBe(address)
+    // Writing back the address the order already has is not a change.
+    await payload.update({
+      collection: 'orders',
+      id: placed.id,
+      data: { customerEmail: address, notes: null },
+    })
+
+    // So the shipped email, and the working link in it, still go to the customer and to nobody
+    // else, also when the admin sends a new address along with the status.
+    const spy = vi.spyOn(payload.email, 'sendEmail')
+    try {
+      await payload.update({
+        collection: 'orders',
+        id: placed.id,
+        data: { status: 'shipped', customerEmail: ctx.admin.email },
+        user: ctx.admin,
+        overrideAccess: false,
+      })
+      await deliver()
+      const shipped = spy.mock.calls
+        .map(([message]) => message as SendEmailOptions)
+        .filter((message) => String(message.subject).includes(number))
+      expect(shipped).toHaveLength(1)
+      expect(shipped[0].to).toEqual([address])
+      expect(shipped[0].subject).toContain('has shipped')
+      expect(shipped[0].html).toContain(`/shop/orders/${number}?t=${placed.accessToken}`)
+      expect(JSON.stringify(spy.mock.calls)).not.toContain(ctx.admin.email)
+    } finally {
+      spy.mockRestore()
+    }
+    const [email] = await emailsFor(placed, TEMPLATES.orderShipped)
+    expect(email.to).toEqual([address])
+    expect(await stored()).toBe(address)
+  })
+
+  it('lets an admin set the email address of an order they create, once', async () => {
+    const { docs } = await payload.find({
+      collection: 'products',
+      where: { title: { equals: 'Breakfast bowl' } },
+      limit: 1,
+    })
+    const bowl = docs[0]
+    const created = await payload.create({
+      collection: 'orders',
+      data: {
+        customerEmail: 'phoned-in@kiln.test',
+        items: [{ product: bowl.id, quantity: 1, price: bowl.price, total: bowl.price }],
+        subtotal: bowl.price,
+        total: bowl.price,
+        status: 'pending',
+        paymentStatus: 'pending',
+        shippingAddress: DELIVERY,
+      },
+      user: ctx.admin,
+      overrideAccess: false,
+    })
+    expect(created.customerEmail).toBe('phoned-in@kiln.test')
+    const full = await payload.findByID({ collection: 'orders', id: created.id, depth: 0 })
+    tokens.push(full.accessToken!)
+
+    const updated = await payload.update({
+      collection: 'orders',
+      id: created.id,
+      data: { customerEmail: ctx.admin.email },
+      user: ctx.admin,
+      overrideAccess: false,
+    })
+    expect(updated.customerEmail).toBe('phoned-in@kiln.test')
+  })
+
+  it('gives a workflow written by an admin no way to read the token from the order', async () => {
+    const placed = await order({ email: 'workflow@kiln.test' })
+    const token = placed.accessToken!
+    await pay(await paymentOf(placed))
+
+    // Three ways a workflow could get at the order: the trigger's document by field name, the
+    // whole document copied into a step input, and a step that reads the order again.
+    const step = async (
+      type: 'create-document' | 'read-document',
+      name: string,
+      config: Record<string, unknown>,
+    ) =>
+      (
+        await payload.create({
+          collection: 'automation-steps',
+          data: { name, type, config },
+          user: ctx.admin,
+          overrideAccess: false,
+        })
+      ).id
+    const readOrder = await step('read-document', 'Probe: read order', {
+      collectionSlug: 'orders',
+      id: '{{trigger.doc.id}}',
+    })
+    const writeLog = await step('create-document', 'Probe: write log', {
+      collectionSlug: 'studio-log',
+      data: {
+        title: 'Token probe',
+        source: 'manual',
+        message:
+          '{{"named:" & $string(trigger.doc.accessToken) & " reread:" & $string(steps.`read-order`.output.doc.accessToken) & " whole:" & $string(trigger.doc) & $string(steps.`read-order`.output.doc)}}',
+      },
+    })
+    const trigger = await payload.create({
+      collection: 'automation-triggers',
+      data: {
+        name: 'Probe: order changed',
+        type: 'collection-hook',
+        collectionSlug: 'orders',
+        hook: 'afterChange',
+      },
+      user: ctx.admin,
+      overrideAccess: false,
+    })
+    const workflow = await payload.create({
+      collection: 'workflows',
+      data: {
+        name: 'Token probe',
+        enabled: true,
+        _status: 'published',
+        triggers: [trigger.id],
+        steps: [
+          { step: readOrder, slug: 'read-order' },
+          { step: writeLog, slug: 'write-log', dependencies: [{ slug: 'read-order' }] },
+        ],
+      },
+      user: ctx.admin,
+      overrideAccess: false,
+    })
+    try {
+      await payload.update({
+        collection: 'orders',
+        id: placed.id,
+        data: { notes: 'Fragile' },
+        user: ctx.admin,
+        overrideAccess: false,
+      })
+    } finally {
+      await payload.update({ collection: 'workflows', id: workflow.id, data: { enabled: false } })
+    }
+
+    const { docs: runs } = await payload.find({
+      collection: 'workflow-runs',
+      where: { workflow: { equals: workflow.id } },
+      depth: 0,
+    })
+    expect(runs).toHaveLength(1)
+    expect(runs[0].status).toBe('completed')
+    // The run did see the order, in its trigger data and in both steps, just not the token.
+    expect(runs[0].triggerData).toMatchObject({ doc: { orderNumber: placed.orderNumber } })
+    expect(runs[0].stepResults?.map((result) => result.status)).toEqual(['succeeded', 'succeeded'])
+    expect(JSON.stringify(runs[0])).not.toContain(token)
+
+    const { docs: log } = await payload.find({
+      collection: 'studio-log',
+      where: { title: { equals: 'Token probe' } },
+    })
+    expect(log).toHaveLength(1)
+    expect(log[0].message).toMatch(/^named: reread: whole:\{/)
+    expect(log[0].message).toContain(placed.orderNumber)
+    expect(log[0].message).not.toContain('accessToken')
+    expect(log[0].message).not.toContain(token)
   })
 
   it('leaves no order token in anything an admin can read', async () => {

@@ -44,9 +44,9 @@ tests/
 
 There are no migrations. The schema is pushed in development/test (`pnpm seed`, `pnpm dev`, Vitest).
 E2E and CI seed the database in development mode first, then run `next start` against it. A plugin
-upgrade that adds a column (billing 0.7 added `discount_amount` to invoices, automation 0.6
-`discard_run_when` to workflows) therefore needs no step here; a deployment that keeps its
-database would need a migration for it.
+upgrade that adds or drops a column (billing 0.7 added `discount_amount` to invoices, automation
+0.6 `discard_run_when` to workflows, automation 0.7 dropped `position` from workflow steps)
+therefore needs no step here; a deployment that keeps its database would need a migration for it.
 
 ## Per-plugin extension points
 
@@ -170,9 +170,25 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   scheme of its own. This is how a guest gets back to their order. The plugin hides the field from
   REST, GraphQL and the admin panel for everyone, admins included, and the site keeps it out of
   every other document an admin can read. Nothing accepts a token from the browser except to
-  compare it. Workflow runs keep a snapshot of the order that triggered them, so
-  `src/plugins/automation.ts` removes the token before a run is stored. An order created before
-  the plugin had the field has no token and opens only for its member or an admin.
+  compare it. An order created before the plugin had the field has no token and opens only for
+  its member or an admin.
+- **Order token and workflows.** A workflow triggered by an order is handed the order as server
+  code reads it, and admins read runs and can write workflows. `src/plugins/automation.ts` names
+  `orders.accessToken` in the automation plugin's `redactFields` option and sets its
+  `hideFromExpressions`: the token is left out of a run's trigger data, of step inputs that copy
+  the order and of the output of document steps on `orders`, and no condition or step input can
+  read it. The plugin does not follow relationships, so an order populated inside another
+  document (the notification the "Shop order paid" workflow creates) would still bring the token
+  into the run; a `workflow-runs` `beforeChange` hook in the same file therefore drops
+  `accessToken` keys at any depth before a run is stored. What is left open: a workflow written
+  by an admin can still read the token in an expression through such a relationship.
+- **Order email address.** `customerEmail` is set when the order is created and cannot be changed
+  afterwards (`lockCustomerEmail` in `src/plugins/ecommerce.ts`). The field's `access.update` is
+  false for everyone, so REST, GraphQL, the admin panel and the Local API with
+  `overrideAccess: false` save the rest of an update and leave the address as it was, and the
+  panel shows it read-only. A field hook refuses a change from server code that uses the Local
+  API with full access. The address decides who receives the order link, so an admin cannot
+  redirect a placed order's emails to themselves.
 - **Order emails.** The link in the confirmation and shipped emails is the only place the token
   leaves the server. Both are rendered with a placeholder for it (`?t=sent-only-to-the-customer`),
   so the `emails` document (body, plain-text part and variables) never holds the token. The
@@ -180,7 +196,8 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   real token in while the message is handed to the transport, on every attempt, so a retried
   email works too; if the order cannot be read the send fails instead of mailing a dead link.
   The hook only fills in the token when every recipient is the order's `customerEmail`, so an
-  admin cannot get it by creating or readdressing an `emails` document. The capturing transport
+  admin cannot get it by creating or readdressing an `emails` document, and `customerEmail`
+  itself is fixed once the order exists. The capturing transport
   takes the token out again before it stores a message in `mail-outbox`. On `/mailbox` the link
   is restored only for the signed-in member who placed the order and received the message
   (`getMailboxMessage` in `src/lib/mailbox.ts`); admins see the placeholder there, in both
