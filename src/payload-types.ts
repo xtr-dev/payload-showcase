@@ -101,7 +101,11 @@ export interface Config {
     'payload-preferences': PayloadPreference;
     'payload-migrations': PayloadMigration;
   };
-  collectionsJoins: {};
+  collectionsJoins: {
+    payments: {
+      refunds: 'refunds';
+    };
+  };
   collectionsSelect: {
     users: UsersSelect<false> | UsersSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
@@ -438,7 +442,14 @@ export interface Payment {
     | number
     | boolean
     | null;
-  refunds?: (number | Refund)[] | null;
+  /**
+   * Refunds of this payment, oldest first
+   */
+  refunds?: {
+    docs?: (number | Refund)[];
+    hasNextPage?: boolean;
+    totalDocs?: number;
+  };
   version?: number | null;
   /**
    * The member who pays.
@@ -656,11 +667,11 @@ export interface Order {
   orderNumber?: string | null;
   accessToken?: string | null;
   /**
-   * User who placed the order (optional for guest orders)
+   * The member who placed the order (empty for a guest order). Set when the order is placed; it cannot be changed afterwards.
    */
   user?: (number | null) | User;
   /**
-   * Where to reach the customer about this order. Needed for a guest order, which has no user.
+   * Where the customer is reached about this order. Set when the order is placed; it cannot be changed afterwards.
    */
   customerEmail?: string | null;
   items: {
@@ -1265,7 +1276,7 @@ export interface Workflow {
          */
         step: number | AutomationStep;
         /**
-         * Unique identifier for this step within the workflow. Used for dependencies.
+         * Identifier of this step within the workflow, used in expressions (steps.<slug>) and dependencies. Two steps of one workflow cannot share a slug.
          */
         slug: string;
         /**
@@ -1300,13 +1311,6 @@ export interface Workflow {
               id?: string | null;
             }[]
           | null;
-        /**
-         * Position in the visual workflow builder
-         *
-         * @minItems 2
-         * @maxItems 2
-         */
-        position?: [number, number] | null;
         id?: string | null;
       }[]
     | null;
@@ -2773,7 +2777,6 @@ export interface WorkflowsSelect<T extends boolean = true> {
               slug?: T;
               id?: T;
             };
-        position?: T;
         id?: T;
       };
   errorHandling?: T;

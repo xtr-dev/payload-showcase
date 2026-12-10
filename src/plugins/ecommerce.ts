@@ -1,6 +1,15 @@
 import { refundPayment } from '@xtr-dev/payload-billing'
 import { payloadEcommerce, type CollectionExtender } from '@xtr-dev/payload-ecommerce'
-import type { CollectionAfterChangeHook, Endpoint, Payload, Plugin, TaskConfig } from 'payload'
+import {
+  ValidationError,
+  type CollectionAfterChangeHook,
+  type Endpoint,
+  type Field,
+  type FieldHook,
+  type Payload,
+  type Plugin,
+  type TaskConfig,
+} from 'payload'
 
 import { getUser, isAdminUser } from '@/access'
 import { TEMPLATES } from '@/lib/mailing'
@@ -178,7 +187,98 @@ const orderMessages: CollectionAfterChangeHook<Order> = async ({
   return doc
 }
 
-/** Orders get the refund endpoint, its button in the admin sidebar and the customer messages. */
+/**
+ * Fields of an order that are set when the order is created (by checkout, or by an admin who
+ * creates an order by hand) and never change afterwards, with the message a refused change gets
+ * and the description the admin panel shows.
+ *
+ * Both decide who gets the link that opens the order without signing in, which nobody but the
+ * customer is meant to have:
+ *
+ * - `customerEmail`: the order emails go to this address, and the site only puts the link's token
+ *   in a message addressed to it (`withOrderLinkTokens` in src/plugins/mailing.ts). If it could be
+ *   edited, an admin could point a placed order at their own mailbox, set it to "shipped" and
+ *   receive the working link.
+ * - `user`: the demo mailbox shows the working link again to the member who placed the order
+ *   (`getMailboxMessage` in src/lib/mailbox.ts). If it could be edited, an admin could make
+ *   themselves the order's member, give their own account the customer's email address and read
+ *   the link there. A guest order has no user and stays that way.
+ */
+const WRITE_ONCE_ORDER_FIELDS = {
+  customerEmail: {
+    message: 'The email address of an order cannot be changed after the order is placed.',
+    description:
+      'Where the customer is reached about this order. Set when the order is placed; it cannot be changed afterwards.',
+  },
+  user: {
+    message: 'The user of an order cannot be changed after the order is placed.',
+    description:
+      'The member who placed the order (empty for a guest order). Set when the order is placed; it cannot be changed afterwards.',
+  },
+} as const satisfies Partial<Record<keyof Order, { message: string; description: string }>>
+
+type WriteOnceOrderField = keyof typeof WRITE_ONCE_ORDER_FIELDS
+
+/**
+ * A field value in a form that can be compared: a relationship as the id of its document, whether
+ * it arrived as an id or populated, and "no value" always as null.
+ */
+const comparable = (value: unknown): string | null => {
+  const id = value && typeof value === 'object' && 'id' in value ? value.id : value
+  return id === undefined || id === null || id === '' ? null : String(id)
+}
+
+/**
+ * Refuses a new value for a write-once field on an order that exists. Field access (see
+ * `writeOnce`) already drops the field from every update made on someone's behalf, so the only
+ * writes that get here with a value are server code using the Local API with its default full
+ * access. Those are refused with an error rather than ignored: no code of the site changes these
+ * fields, so one that tries has a bug, and a silently dropped value would hide it. Saving the
+ * value the order already has is not a change and passes; giving a value to a field that was
+ * empty (a user on a guest order) is a change.
+ */
+const refuseChange =
+  (name: WriteOnceOrderField): FieldHook<Order> =>
+  ({ operation, value, originalDoc, req }) => {
+    if (operation !== 'update' || value === undefined) return value
+    if (comparable(value) === comparable(originalDoc?.[name])) return value
+    throw new ValidationError(
+      {
+        collection: 'orders',
+        errors: [{ path: name, message: WRITE_ONCE_ORDER_FIELDS[name].message }],
+      },
+      req.t,
+    )
+  }
+
+const isWriteOnce = (name: string): name is WriteOnceOrderField => name in WRITE_ONCE_ORDER_FIELDS
+
+/**
+ * Makes the order fields listed in `WRITE_ONCE_ORDER_FIELDS` write-once.
+ *
+ * - `access.update` returns false for everyone. Payload then leaves the field out of updates
+ *   through REST, GraphQL, the admin panel and the Local API with `overrideAccess: false`, without
+ *   failing the rest of the save, and the panel shows the field read-only on an existing order.
+ * - The field hook covers the Local API with full access, which skips field access.
+ */
+const writeOnce = (field: Field): Field => {
+  if (!('name' in field) || !isWriteOnce(field.name)) return field
+  if (field.type !== 'email' && field.type !== 'relationship') return field
+  return {
+    ...field,
+    access: { ...field.access, update: () => false },
+    hooks: {
+      ...field.hooks,
+      beforeChange: [...(field.hooks?.beforeChange ?? []), refuseChange(field.name)],
+    },
+    admin: { ...field.admin, description: WRITE_ONCE_ORDER_FIELDS[field.name].description },
+  } as Field
+}
+
+/**
+ * Orders get the refund endpoint, its button in the admin sidebar, the customer messages, and a
+ * `customerEmail` and `user` that cannot be changed once the order exists.
+ */
 const extendOrders: CollectionExtender = (collection) => ({
   ...inShopGroup(collection),
   endpoints: [...(collection.endpoints || []), refundOrderEndpoint],
@@ -187,7 +287,7 @@ const extendOrders: CollectionExtender = (collection) => ({
     afterChange: [...(collection.hooks?.afterChange ?? []), orderMessages],
   },
   fields: [
-    ...collection.fields,
+    ...collection.fields.map(writeOnce),
     {
       name: 'refundOrder',
       type: 'ui',
@@ -254,6 +354,10 @@ const syncOrder: CollectionAfterChangeHook<Payment> = async ({
 
   // Money arrived for an order that was cancelled in the meantime (it sat unpaid for too long
   // and its stock was released): the order cannot be honoured, so the payment is sent back.
+  // `refundPayment` works on committed data, so it must not run inside an open transaction. Here
+  // it can run in the hook because the SQLite adapter is configured without `transactionOptions`:
+  // the payment is already stored as succeeded when the hook runs. A database with transactions
+  // would have to start this refund after the request commits.
   if (doc.status === 'succeeded' && order.status === 'cancelled') {
     req.payload.logger.warn(
       `Payment ${doc.id} arrived for cancelled order ${order.orderNumber}; refunding it`,

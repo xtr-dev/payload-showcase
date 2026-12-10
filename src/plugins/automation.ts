@@ -201,11 +201,28 @@ const automationJobs: Plugin = (config) => {
 }
 
 /**
- * Field names whose values are left out of everything stored on a workflow run. `accessToken` is
- * a shop order's secret: whoever has it can open the order without signing in, and the ecommerce
- * plugin hides it from the API and the admin panel for everyone.
+ * Fields the automation plugin keeps away from workflows. `accessToken` is a shop order's secret:
+ * whoever has it can open the order without signing in, and the ecommerce plugin hides it from the
+ * API and the admin panel for everyone, admins included. A hook-triggered workflow is handed the
+ * order as server code reads it, with the token, and admins read runs and can write workflows.
+ *
+ * - The field is named rather than left to `hiddenFields: true`. That option would also take
+ *   out `studio-log.booking`, which is only hidden from the public and is useful in runs, which
+ *   only admins read.
+ * - `hideFromExpressions` also removes the token from what conditions and step inputs are
+ *   evaluated against. Without it a workflow could name the field (`{{trigger.doc.accessToken}}`)
+ *   and write it into any document. No workflow of the site needs the token.
+ *
+ * With this the plugin leaves the token out of the stored trigger data, out of step inputs that
+ * copy the order, and out of the output of the document steps when they read or write `orders`.
  */
-const RUN_SECRET_KEYS = new Set(['accessToken'])
+const REDACT_FIELDS = {
+  collections: { orders: ['accessToken'] },
+  hideFromExpressions: true,
+}
+
+/** Keys removed from everything stored on a workflow run, at any depth. See `stripRunSecrets`. */
+const RUN_SECRET_KEYS = new Set(REDACT_FIELDS.collections.orders)
 
 /** A copy of `value` without the RUN_SECRET_KEYS, at any depth. */
 const withoutRunSecrets = (value: unknown): unknown => {
@@ -222,11 +239,14 @@ const withoutRunSecrets = (value: unknown): unknown => {
 }
 
 /**
- * A run stores a snapshot of what triggered it, and for the "Shop order paid" workflow that is
- * the order as the hook received it from server code: with its access token. Runs can be read by
- * admins in the panel and through the API, where the order itself never shows the token, so it
- * is removed before a run is written. The workflow's steps read the hook's own copy while they
- * run and do not use the token; a run that is retried from its snapshot works without it too.
+ * Covers the one place `redactFields` does not reach: an order that is populated inside a
+ * document of another collection. The plugin redacts a step's output by the collection the step
+ * works on, and the "Shop order paid" workflow creates a notification, whose `order` relationship
+ * comes back populated, token included. So the token is also dropped, under any key path, from
+ * every run before it is written.
+ *
+ * This cleans what a run stores. It does not stop a workflow from reading the token through such
+ * a relationship in an expression; the workflows defined in src/seed/automation.ts do not.
  */
 const stripRunSecrets: CollectionBeforeChangeHook = ({ data }) =>
   withoutRunSecrets(data) as typeof data
@@ -260,6 +280,7 @@ export const automation: Plugin[] = [
     stripUserData: true,
     // Look for due scheduled triggers every minute, on the queue automationJobs runs.
     scheduledTriggers: { tick: '* * * * *', queue: AUTOMATION_QUEUE },
+    redactFields: REDACT_FIELDS,
   }),
   keepOrderTokensOutOfRuns,
   automationJobs,
