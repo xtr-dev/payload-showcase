@@ -45,8 +45,12 @@ tests/
 There are no migrations. The schema is pushed in development/test (`pnpm seed`, `pnpm dev`, Vitest).
 E2E and CI seed the database in development mode first, then run `next start` against it. A plugin
 upgrade that adds or drops a column (billing 0.7 added `discount_amount` to invoices, automation
-0.6 `discard_run_when` to workflows, automation 0.7 dropped `position` from workflow steps)
-therefore needs no step here; a deployment that keeps its database would need a migration for it.
+0.6 `discard_run_when` to workflows, automation 0.7 dropped `position` from workflow steps, billing
+0.8 dropped the `payments_rels` table when `payment.refunds` became a join) therefore needs no step
+here; a deployment that keeps its database would need a migration for it. A local `kiln.db` from
+before such an upgrade is brought up to date on the next start; when a dropped table still has rows
+(`payments_rels` does if a payment was refunded), the push asks to confirm the data loss first.
+Answer yes (the refunds themselves are kept), or delete the database files and seed again.
 
 ## Per-plugin extension points
 
@@ -182,13 +186,14 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   into the run; a `workflow-runs` `beforeChange` hook in the same file therefore drops
   `accessToken` keys at any depth before a run is stored. What is left open: a workflow written
   by an admin can still read the token in an expression through such a relationship.
-- **Order email address.** `customerEmail` is set when the order is created and cannot be changed
-  afterwards (`lockCustomerEmail` in `src/plugins/ecommerce.ts`). The field's `access.update` is
-  false for everyone, so REST, GraphQL, the admin panel and the Local API with
-  `overrideAccess: false` save the rest of an update and leave the address as it was, and the
+- **Order email address and user.** `customerEmail` and `user` are set when the order is created
+  and cannot be changed afterwards (`writeOnce` in `src/plugins/ecommerce.ts`). Each field's
+  `access.update` is false for everyone, so REST, GraphQL, the admin panel and the Local API with
+  `overrideAccess: false` save the rest of an update and leave the field as it was, and the
   panel shows it read-only. A field hook refuses a change from server code that uses the Local
-  API with full access. The address decides who receives the order link, so an admin cannot
-  redirect a placed order's emails to themselves.
+  API with full access; giving a guest order a user is a change too. The address decides who
+  receives the order link, and the user decides who the demo mailbox shows it to again, so an
+  admin can neither redirect a placed order's emails to themselves nor become its member.
 - **Order emails.** The link in the confirmation and shipped emails is the only place the token
   leaves the server. Both are rendered with a placeholder for it (`?t=sent-only-to-the-customer`),
   so the `emails` document (body, plain-text part and variables) never holds the token. The

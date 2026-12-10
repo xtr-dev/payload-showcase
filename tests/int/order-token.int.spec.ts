@@ -748,6 +748,109 @@ describe('the order access token and admins', () => {
     expect(updated.customerEmail).toBe('phoned-in@kiln.test')
   })
 
+  it('keeps an order with the member who placed it, whoever tries to change that', async () => {
+    const placed = await order({ user: jonas })
+    const token = placed.accessToken!
+    const number = placed.orderNumber!
+    const workingLink = `/shop/orders/${number}?t=${token}`
+    await pay(await paymentOf(placed))
+    await deliver()
+    const guest = await order({ email: 'no-account@kiln.test' })
+    await pay(await paymentOf(guest))
+    await deliver()
+    const userOf = async (id: number) =>
+      (await payload.findByID({ collection: 'orders', id, depth: 0 })).user ?? null
+
+    // An admin cannot make themselves the order's user, of a member's order or of a guest's: the
+    // field has no update access, so it is left out and the rest of the update is saved.
+    for (const [target, before] of [
+      [placed, jonas.id],
+      [guest, null],
+    ] as const) {
+      const local = await payload.update({
+        collection: 'orders',
+        id: target.id,
+        data: { user: ctx.admin.id, notes: 'Mine now' },
+        user: ctx.admin,
+        overrideAccess: false,
+        depth: 0,
+      })
+      expect(local).toMatchObject({ notes: 'Mine now' })
+      expect(local.user ?? null).toBe(before)
+
+      const rest = await restAsAdmin(`/orders/${target.id}?depth=0`, {
+        method: 'PATCH',
+        body: { user: ctx.admin.id, notes: 'Still mine' },
+      })
+      expect(rest.status).toBe(200)
+      expect(JSON.parse(rest.body).doc.notes).toBe('Still mine')
+      expect(await userOf(target.id)).toBe(before)
+
+      // Server code with full access skips field access, so there a change is refused outright.
+      // Another member, nobody, or a user for a guest order: each is a change.
+      for (const user of [ctx.admin.id, mara.id, null]) {
+        if (user === before) continue
+        await expect(
+          payload.update({ collection: 'orders', id: target.id, data: { user } }),
+          String(user),
+        ).rejects.toThrow(/user/i)
+      }
+      expect(await userOf(target.id)).toBe(before)
+    }
+    // Writing back what the order already has is not a change.
+    await payload.update({ collection: 'orders', id: placed.id, data: { user: jonas.id } })
+    await payload.update({ collection: 'orders', id: guest.id, data: { user: null, notes: null } })
+
+    const delivery = `shippingAddress: { firstName: "Guus", lastName: "Gast", address1: "Strandweg 12", city: "Zandvoort", country: "NL" }`
+    const gql = await graphqlAsAdmin(
+      `mutation { updateOrder(id: ${placed.id}, data: { user: ${ctx.admin.id}, notes: "Back door", ${delivery} }) { user { id } notes } }`,
+    )
+    expect(JSON.parse(gql.body)).toEqual({
+      data: { updateOrder: { user: { id: jonas.id }, notes: 'Back door' } },
+    })
+
+    // The admin panel shows the field read-only on an existing order because of this permission.
+    const access = JSON.parse((await restAsAdmin('/access')).body)
+    const userField = access.collections.orders.fields.user
+    expect(userField.update?.permission ?? false).toBe(false)
+    expect(userField.create?.permission ?? userField.create).toBe(true)
+
+    // The mailbox shows the working link to the member the order belongs to. An admin who takes
+    // the customer's email address for their own account passes the mailbox's address check, but
+    // is still not the order's user, so the link keeps its placeholder: for the member's order
+    // (after moving the member to another address) and for the guest's.
+    const [message] = await outboxFor(jonas.email, number)
+    const [guestMessage] = await outboxFor('no-account@kiln.test', guest.orderNumber!)
+    expect((await getMailboxMessage(payload, message, jonas)).html).toContain(workingLink)
+    const adminEmail = ctx.admin.email
+    const rename = (id: number, email: string) =>
+      payload.update({
+        collection: 'users',
+        id,
+        data: { email },
+        user: ctx.admin,
+        overrideAccess: false,
+      })
+    try {
+      const asGuest = await rename(ctx.admin.id, 'no-account@kiln.test')
+      const shownGuest = await getMailboxMessage(payload, guestMessage, asGuest)
+      expect(shownGuest.html).toContain(ORDER_TOKEN_PLACEHOLDER)
+      expect(JSON.stringify(shownGuest)).not.toContain(guest.accessToken)
+
+      await rename(jonas.id, 'moved-away@kiln.test')
+      const asJonas = await rename(ctx.admin.id, jonas.email)
+      const shown = await getMailboxMessage(payload, message, asJonas)
+      expect(shown.html).toContain(`/shop/orders/${number}?t=${ORDER_TOKEN_PLACEHOLDER}`)
+      expect(JSON.stringify(shown)).not.toContain(token)
+    } finally {
+      await payload.update({ collection: 'users', id: ctx.admin.id, data: { email: adminEmail } })
+      await payload.update({ collection: 'users', id: jonas.id, data: { email: jonas.email } })
+    }
+    // The member still sees the working link, and it still opens the order.
+    expect((await getMailboxMessage(payload, message, jonas)).html).toContain(workingLink)
+    expect((await getOrderForVisitor(payload, number, { token }))?.id).toBe(placed.id)
+  })
+
   it('gives a workflow written by an admin no way to read the token from the order', async () => {
     const placed = await order({ email: 'workflow@kiln.test' })
     const token = placed.accessToken!

@@ -197,9 +197,12 @@ describe('Billing (payload-billing)', () => {
       expect(body.refund.status).toBe('succeeded')
       expect(body.booking.status).toBe('refunded')
 
-      const after = await payload.findByID({ collection: 'payments', id: payment.id })
+      const after = await payload.findByID({ collection: 'payments', id: payment.id, depth: 1 })
       expect(after.status).toBe('refunded')
-      expect(after.refunds).toHaveLength(1)
+      // The payment lists its refunds through a join on `refund.payment`: documents from depth 1.
+      const listed = after.refunds?.docs ?? []
+      expect(listed).toHaveLength(1)
+      expect(listed[0]).toMatchObject({ id: body.refund.id, status: 'succeeded' })
       expect(await seatsLeft(session)).toBe(held + 1)
 
       // A second refund of the same booking is refused: nothing is left to refund.
