@@ -55,7 +55,8 @@ export const AutomationShowcase = async () => {
         'A custom step: the shop’s own task that releases unpaid orders, run every minute',
         'Idle runs discarded: a minute with no order to release leaves nothing in the run history',
         'Run history with every step’s result, here and in the admin panel',
-        'Redacted fields: a shop order’s access token is kept out of stored runs, step inputs and expressions with the plugin’s redactFields option',
+        'Field policy: workflows see four fields of a shop order and nothing else of it, so its access token and the customer’s details never reach a run, a step or an expression',
+        'Run as: the seeded workflows act with full access, a workflow an admin builds acts with that admin’s own',
       ]}
       usedOn={[
         ['Run history', '/showcase/automation'],

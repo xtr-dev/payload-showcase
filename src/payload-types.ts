@@ -1263,6 +1263,17 @@ export interface Workflow {
    */
   enabled?: boolean | null;
   /**
+   * Whose access the steps act with. "Author": the user who last saved this workflow. "Trigger user": the user whose action fired the trigger (public access when nobody was logged in; not available with scheduled and webhook triggers). "System": full access, for workflows that must do what no single user may; saving one needs a permission the site grants. Empty on a workflow saved before this setting existed, which runs as system. A new workflow runs as its author.
+   */
+  runAs?: ('author' | 'trigger-user' | 'system') | null;
+  /**
+   * The user who last saved this workflow. With "Run as: Author" the steps act with this user's access. Set automatically on every save.
+   */
+  runAsAuthor?: {
+    relationTo: 'users';
+    value: number | User;
+  } | null;
+  /**
    * Triggers that can start this workflow. Uses OR logic - workflow runs if ANY trigger fires.
    */
   triggers?: (number | AutomationTrigger)[] | null;
@@ -1679,6 +1690,23 @@ export interface WorkflowRun {
    * User, system, or trigger type that initiated execution
    */
   triggeredBy: string;
+  /**
+   * Whose access the steps of this run acted with. Empty on runs stored before this was recorded; those ran as system.
+   */
+  runAs?: ('author' | 'trigger-user' | 'system') | null;
+  /**
+   * The user this run acted as: the workflow's author, or the user who fired the trigger. Empty for a run as system, and when nobody was logged in.
+   */
+  runAsUser?: {
+    /**
+     * Slug of the user's auth collection
+     */
+    relationTo?: string | null;
+    /**
+     * Id of the user
+     */
+    value?: string | null;
+  };
   /**
    * Error message if workflow execution failed
    */
@@ -2762,6 +2790,8 @@ export interface WorkflowsSelect<T extends boolean = true> {
   readOnly?: T;
   description?: T;
   enabled?: T;
+  runAs?: T;
+  runAsAuthor?: T;
   triggers?: T;
   steps?:
     | T
@@ -2825,6 +2855,13 @@ export interface WorkflowRunsSelect<T extends boolean = true> {
   inputs?: T;
   outputs?: T;
   triggeredBy?: T;
+  runAs?: T;
+  runAsUser?:
+    | T
+    | {
+        relationTo?: T;
+        value?: T;
+      };
   error?: T;
   logs?:
     | T

@@ -32,6 +32,12 @@ import type { SeedContext } from './types'
  *   `trigger.operation` and, for webhooks, the JSON body as `trigger.doc`.
  * - Scheduled triggers expose `trigger.scheduledAt` (the cron occurrence being fired, ISO) and
  *   `trigger.firedAt`.
+ * - A workflow sees only the fields that `FIELD_POLICY` in src/plugins/automation.ts lists for a
+ *   collection. An expression that reads any other field of a trigger document or of a document
+ *   step's output gets no value (the plugin logs a warning that names the path), so a field a
+ *   new step needs has to be added there first.
+ * - These workflows run as `system` (full access), which is what the plugin gives workflows
+ *   defined in code. Workflows built in the admin panel run as their author.
  */
 
 /** Slugs of the seeded workflows, used by the site to find them and their runs. */

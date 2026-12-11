@@ -46,8 +46,8 @@ There are no migrations. The schema is pushed in development/test (`pnpm seed`, 
 E2E and CI seed the database in development mode first, then run `next start` against it. A plugin
 upgrade that adds or drops a column (billing 0.7 added `discount_amount` to invoices, automation
 0.6 `discard_run_when` to workflows, automation 0.7 dropped `position` from workflow steps, billing
-0.8 dropped the `payments_rels` table when `payment.refunds` became a join) therefore needs no step
-here; a deployment that keeps its database would need a migration for it. A local `kiln.db` from
+0.8 dropped the `payments_rels` table when `payment.refunds` became a join, automation 0.8 added
+the nullable `run_as` columns to workflows and workflow runs) therefore needs no step here; a deployment that keeps its database would need a migration for it. A local `kiln.db` from
 before such an upgrade is brought up to date on the next start; when a dropped table still has rows
 (`payments_rels` does if a payment was refunded), the push asks to confirm the data loss first.
 Answer yes (the refunds themselves are kept), or delete the database files and seed again.
@@ -177,15 +177,30 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   compare it. An order created before the plugin had the field has no token and opens only for
   its member or an admin.
 - **Order token and workflows.** A workflow triggered by an order is handed the order as server
-  code reads it, and admins read runs and can write workflows. `src/plugins/automation.ts` names
-  `orders.accessToken` in the automation plugin's `redactFields` option and sets its
-  `hideFromExpressions`: the token is left out of a run's trigger data, of step inputs that copy
-  the order and of the output of document steps on `orders`, and no condition or step input can
-  read it. The plugin does not follow relationships, so an order populated inside another
-  document (the notification the "Shop order paid" workflow creates) would still bring the token
-  into the run; a `workflow-runs` `beforeChange` hook in the same file therefore drops
-  `accessToken` keys at any depth before a run is stored. What is left open: a workflow written
-  by an admin can still read the token in an expression through such a relationship.
+  code reads it, and admins read runs and can write workflows. `FIELD_POLICY` in
+  `src/plugins/automation.ts` (the automation plugin's `fieldPolicy` option) therefore gives
+  `orders` an allowlist: workflows see an order's number, payment status and each line's product
+  and quantity. The token, the customer's email address, name and addresses are not on it, so
+  they are absent from a run's trigger data, from step inputs and outputs, from the jobs that run
+  the steps, and from what conditions and step inputs are evaluated against. The plugin applies
+  the rule wherever an order turns up, also populated inside another document (the notification
+  "Shop order paid" creates, a payment an admin's workflow reads), so no hook on `workflow-runs`
+  is needed to clean up after it. The other collections the seeded workflows read have allowlists
+  of the fields those workflows use; credentials elsewhere (a payment's return token, push
+  subscription keys, a guest cart's session id) and the copies of customer details on invoices
+  and in the mail outbox are denied by name. The policy does not reach data handed to manual,
+  webhook and scheduled triggers or the output of custom and HTTP steps; on this site none of
+  those carries a document (`tests/int/automation-policy.int.spec.ts` sweeps the runs of every
+  trigger type for tokens and customer details). What stays visible: a user's email address,
+  which the morning report needs for the admins, so a workflow that reads `users` sees members'
+  addresses too.
+- **Whose access a workflow has.** The seeded workflows run as `system`, with full access, and
+  are locked by the plugin: nobody edits them, their triggers or their steps through the panel or
+  the API. A workflow an admin builds runs as its author: its steps act with the access that
+  admin has when the run starts, so it cannot read or query an order's token, and it stops
+  working where its author stops being allowed (a demoted admin's workflow can no longer write
+  the studio log). `runAs.allowSystem` answers false for everyone, so no admin can save a
+  full-access workflow.
 - **Order email address and user.** `customerEmail` and `user` are set when the order is created
   and cannot be changed afterwards (`writeOnce` in `src/plugins/ecommerce.ts`). Each field's
   `access.update` is false for everyone, so REST, GraphQL, the admin panel and the Local API with
