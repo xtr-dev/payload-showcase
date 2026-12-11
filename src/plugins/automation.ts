@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'crypto'
 
+import type { WorkflowsPluginConfig } from '@xtr-dev/payload-automation'
 import {
   CreateDocumentStepTask,
   DeleteDocumentStepTask,
@@ -9,19 +10,12 @@ import {
   UpdateDocumentStepTask,
   workflowsPlugin,
 } from '@xtr-dev/payload-automation/server'
-import type {
-  CollectionBeforeChangeHook,
-  CollectionConfig,
-  Endpoint,
-  JobsConfig,
-  Plugin,
-} from 'payload'
+import type { CollectionConfig, Endpoint, JobsConfig, Plugin } from 'payload'
 
 import { anyone, isAdmin, isAdminField } from '@/access'
 import { AUTOMATION_QUEUE, automationWorkflows, DEV_WEBHOOK_SECRET } from '@/seed/automation'
 
 import { CancelStaleOrdersStepTask } from './ecommerce'
-import { extendCollection } from './utils'
 
 /**
  * @xtr-dev/payload-automation
@@ -201,63 +195,89 @@ const automationJobs: Plugin = (config) => {
 }
 
 /**
- * Fields the automation plugin keeps away from workflows. `accessToken` is a shop order's secret:
- * whoever has it can open the order without signing in, and the ecommerce plugin hides it from the
- * API and the admin panel for everyone, admins included. A hook-triggered workflow is handed the
- * order as server code reads it, with the token, and admins read runs and can write workflows.
+ * What workflows may see of the site's documents. The plugin applies a collection's rule wherever
+ * one of its documents enters a workflow: the trigger document of a hook, the output of the
+ * document steps, and documents populated inside either through relationships, at any depth. A
+ * field a rule leaves out is absent from stored runs, from step inputs and outputs, from the jobs
+ * that run the steps, and from what conditions and step inputs are evaluated against, so no
+ * workflow can copy it into another document. That holds for the workflows seeded from code and
+ * for the ones admins build in the panel, whatever access they run with.
  *
- * - The field is named rather than left to `hiddenFields: true`. That option would also take
- *   out `studio-log.booking`, which is only hidden from the public and is useful in runs, which
- *   only admins read.
- * - `hideFromExpressions` also removes the token from what conditions and step inputs are
- *   evaluated against. Without it a workflow could name the field (`{{trigger.doc.accessToken}}`)
- *   and write it into any document. No workflow of the site needs the token.
+ * Runs are read by every admin and kept as history, so a collection that a workflow of the site
+ * reads gets an allowlist with exactly the fields those workflows use (src/seed/automation.ts).
+ * A field added to such a collection later stays hidden until it is listed here. `id`,
+ * `createdAt` and `updatedAt` are always kept by the plugin and need no entry.
  *
- * With this the plugin leaves the token out of the stored trigger data, out of step inputs that
- * copy the order, and out of the output of the document steps when they read or write `orders`.
+ * - `orders`: the order number (named in the low-stock warning), the payment status (the trigger
+ *   condition of "Shop order paid") and each line's product and quantity (which products to check
+ *   and how many pieces were sold). Not listed, and therefore never in a run: `accessToken`,
+ *   which opens the order without signing in and which the ecommerce plugin hides from everyone,
+ *   admins included; the customer's email address, name and addresses; the amounts.
+ * - `bookings`: the status (trigger condition, and what the digest and morning report count),
+ *   the session, and the member as an id only. A hook hands over the booking with its member
+ *   populated, and the `users` rule below would show that member's email address; `member.id`
+ *   narrows the populated user to its id, which is all "Booking confirmed" uses.
+ * - `sessions`: the workshop (to read its title) and the start time.
+ * - `workshops`: the title.
+ * - `products`: the title and the stock figures the low-stock check compares.
+ * - `users`: the email address, which the morning report is sent to. A workflow finds the admins
+ *   by querying on `role`; a query does not need the field to be visible. The rule cannot tell
+ *   an admin from a member, so a workflow that reads `users`, or a document that points at a
+ *   user and has no rule narrowing it, does see members' addresses.
+ * - `studio-log`: the title and message, which the digest and morning report email. The log is
+ *   public, apart from the booking an entry is about.
+ * - `emails` and `notifications`: nothing. The workflows only count them or create them, and both
+ *   hold message bodies and recipients.
+ * - `site-settings`: the opening hours.
+ *
+ * Collections no workflow of the site reads have no allowlist: a workflow an admin builds may
+ * read them, with that admin's access. Two kinds of field are denied there by name:
+ *
+ * - Values that work as a credential: a payment's return token (it lets a browser open the order
+ *   the payment is for), the URLs that carry it and the provider's raw answer, which repeats
+ *   them and, with a real provider, holds whatever that provider sends back; a push
+ *   subscription's endpoint and keys; and the session id that identifies a guest's cart.
+ * - The copies of an order's customer details that sit one relationship away from the order: an
+ *   invoice's customer and billing address, and the recipients and bodies in the mail outbox.
+ *   Without these, reading a payment with its invoice would bring back the email address the
+ *   `orders` rule leaves out.
+ *
+ * `hiddenFields` additionally leaves out every field the config itself hides or guards with
+ * read access (password hashes and reset tokens, a webhook trigger's secret hash), so a field
+ * that is hidden when it is added to a collection is hidden from workflows without an entry here.
+ * `hideFromExpressions` makes the denied and hidden fields unreadable in conditions and step
+ * inputs as well; fields left out by an allowlist always are.
+ *
+ * The plugin cannot apply these rules to data it cannot tie to a collection: the data handed to
+ * a manual, webhook or scheduled trigger, and the output of custom steps and of the HTTP request
+ * step. On this site those carry no document: the digest's manual trigger gets the address of
+ * the admin who asked for it, the kiln webhook the controller's reading, the HTTP step the
+ * pager's answer, and the custom step that cancels unpaid orders returns order numbers only. A
+ * custom step that returns documents must clean them itself with the plugin's
+ * `applyFieldPolicy`.
  */
-const REDACT_FIELDS = {
-  collections: { orders: ['accessToken'] },
-  hideFromExpressions: true,
-}
-
-/** Keys removed from everything stored on a workflow run, at any depth. See `stripRunSecrets`. */
-const RUN_SECRET_KEYS = new Set(REDACT_FIELDS.collections.orders)
-
-/** A copy of `value` without the RUN_SECRET_KEYS, at any depth. */
-const withoutRunSecrets = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(withoutRunSecrets)
-  // Only plain objects are walked; a Date or other class instance is stored as it is.
-  if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) {
-    return value
-  }
-  return Object.fromEntries(
-    Object.entries(value)
-      .filter(([key]) => !RUN_SECRET_KEYS.has(key))
-      .map(([key, child]) => [key, withoutRunSecrets(child)]),
-  )
-}
-
-/**
- * Covers the one place `redactFields` does not reach: an order that is populated inside a
- * document of another collection. The plugin redacts a step's output by the collection the step
- * works on, and the "Shop order paid" workflow creates a notification, whose `order` relationship
- * comes back populated, token included. So the token is also dropped, under any key path, from
- * every run before it is written.
- *
- * This cleans what a run stores. It does not stop a workflow from reading the token through such
- * a relationship in an expression; the workflows defined in src/seed/automation.ts do not.
- */
-const stripRunSecrets: CollectionBeforeChangeHook = ({ data }) =>
-  withoutRunSecrets(data) as typeof data
-
-const keepOrderTokensOutOfRuns = extendCollection('workflow-runs', (collection) => ({
-  ...collection,
-  hooks: {
-    ...collection.hooks,
-    beforeChange: [...(collection.hooks?.beforeChange ?? []), stripRunSecrets],
+export const FIELD_POLICY = {
+  collections: {
+    orders: { allow: ['orderNumber', 'paymentStatus', 'items.product', 'items.quantity'] },
+    bookings: { allow: ['status', 'session', 'member.id'] },
+    sessions: { allow: ['workshop', 'startsAt'] },
+    workshops: { allow: ['title'] },
+    products: { allow: ['title', 'inventory', 'variants.inventory'] },
+    users: { allow: ['email'] },
+    'studio-log': { allow: ['title', 'message'] },
+    emails: { allow: [] },
+    notifications: { allow: [] },
+    payments: { deny: ['returnToken', 'redirectUrl', 'checkoutUrl', 'providerData'] },
+    refunds: { deny: ['providerData'] },
+    invoices: { deny: ['customerInfo', 'billingAddress'] },
+    'mail-outbox': { deny: ['to', 'cc', 'html', 'text', 'headers'] },
+    'push-subscriptions': { deny: ['endpoint', 'p256dh', 'auth'] },
+    carts: { deny: ['sessionId'] },
   },
-}))
+  globals: { 'site-settings': { allow: ['openingHours'] } },
+  hiddenFields: true,
+  hideFromExpressions: true,
+} satisfies NonNullable<WorkflowsPluginConfig['fieldPolicy']>
 
 export const automation: Plugin[] = [
   studioLogPlugin,
@@ -280,8 +300,20 @@ export const automation: Plugin[] = [
     stripUserData: true,
     // Look for due scheduled triggers every minute, on the queue automationJobs runs.
     scheduledTriggers: { tick: '* * * * *', queue: AUTOMATION_QUEUE },
-    redactFields: REDACT_FIELDS,
+    fieldPolicy: FIELD_POLICY,
+    // Whose access a workflow's steps act with is the workflow's "Run as" setting:
+    // - The workflows seeded from code run as `system`, with full access. They need it: "Shop
+    //   order paid" reads guest orders and "Booking confirmed" writes notifications for members,
+    //   in requests made by visitors who may do neither.
+    // - A workflow an admin builds in the panel runs as its author, the admin who last saved
+    //   it, with that account's access at the time of the run. That is the plugin's default.
+    // Nobody may save a `system` workflow through the panel or the API. The site has one staff
+    // role, and what an admin may not do is exactly what must stay closed to workflows they
+    // write: with full access a read step could search orders on their access token and learn it
+    // from the number of matches. Granting this would also not make the seeded workflows
+    // editable: the plugin locks those, their triggers and their steps for everyone, whatever
+    // this function answers; they are changed in src/seed/automation.ts.
+    runAs: { allowSystem: () => false },
   }),
-  keepOrderTokensOutOfRuns,
   automationJobs,
 ]
