@@ -1,0 +1,40 @@
+# Keeps the build context small and keeps local state and secrets out of the image.
+.git
+.github
+.idea
+.vscode
+
+# Installed and built inside the image, for the image's own platform and libc.
+node_modules
+.next
+out
+build
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets and local settings. PAYLOAD_SECRET and the rest come from the container's environment.
+.env*
+!.env.example
+*.pem
+
+# Local databases with their write-ahead logs, and uploads. The image builds its own seeded
+# database and seed media (see the Dockerfile), so nothing from a developer's machine gets in.
+*.db
+*.db-*
+/media
+/.e2e
+
+# Tests and their output; the image only needs what `next build` and `pnpm seed` read.
+/tests
+/coverage
+/test-results
+/playwright-report
+/blob-report
+/playwright
+
+# Not used by the build.
+/docs
+*.md
+LICENSE
+Dockerfile
+.dockerignore
