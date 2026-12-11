@@ -571,7 +571,13 @@ export interface Invoice {
    */
   amount?: number | null;
   dueDate?: string | null;
+  /**
+   * When the invoice was paid, or when a payment arrived for an invoice that was already void or uncollectible
+   */
   paidAt?: string | null;
+  /**
+   * The payment that paid the invoice. On a void or uncollectible invoice: a payment that arrived after the invoice was closed
+   */
   payment?: (number | null) | Payment;
   /**
    * Internal notes
@@ -678,6 +684,9 @@ export interface Order {
   items: {
     product: number | Product;
     variant?: string | null;
+    /**
+     * A whole number of at least 1.
+     */
     quantity: number;
     /**
      * Price at time of purchase
@@ -802,6 +811,9 @@ export interface Product {
          * Price override for this variant
          */
         price?: number | null;
+        /**
+         * Units of this variant in stock. When filled in, every order for the variant is checked against it and takes from it, also when "Track Quantity" is off for the product, and 0 means sold out. Leave empty to follow the product: its quantity when the product tracks one, no limit otherwise.
+         */
         inventory?: number | null;
         id?: string | null;
       }[]
@@ -1902,7 +1914,7 @@ export interface FeatureFlag {
    */
   rolloutPercentage?: number | null;
   /**
-   * Define variants for A/B testing
+   * Define variants for A/B testing. Weights are percentages and may add up to at most 100.
    */
   variants?:
     | {
@@ -1911,7 +1923,7 @@ export interface FeatureFlag {
          */
         name: string;
         /**
-         * Weight for this variant (all weights should sum to 100)
+         * Percentage of users who get this variant. If the weights add up to less than 100, the first variant also gets the remainder.
          */
         weight: number;
         /**
@@ -1986,6 +1998,9 @@ export interface Cart {
     | {
         product: number | Product;
         variant?: string | null;
+        /**
+         * A whole number of at least 1.
+         */
         quantity: number;
         id?: string | null;
       }[]
@@ -1998,6 +2013,10 @@ export interface Cart {
    * Set to 30 days after the cart was last changed. The cart helpers ignore a cart past this date.
    */
   expiresAt?: string | null;
+  /**
+   * Set while an order is being made from this cart, and for 15 minutes after one was made. Managed by createOrderFromCart.
+   */
+  checkoutClaimedAt?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -2703,6 +2722,7 @@ export interface CartsSelect<T extends boolean = true> {
       };
   subtotal?: T;
   expiresAt?: T;
+  checkoutClaimedAt?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -3199,6 +3219,10 @@ export interface TaskProcessEmail {
      * The ID of the email to process and send
      */
     emailId: string;
+    /**
+     * Send only while the email still has this number of attempts (set by the plugin; leave empty to send whenever the email is pending)
+     */
+    attempts?: number | null;
   };
   output: {
     success?: boolean | null;
@@ -3275,7 +3299,11 @@ export interface TaskHttpRequestStep {
       headerValue?: string | null;
     };
     /**
-     * Number of retry attempts on failure (max: 5)
+     * Fail the step when the response status is 4xx or 5xx. Turn off to let the step succeed and test the status in a condition of a later step.
+     */
+    failOnErrorStatus?: boolean | null;
+    /**
+     * Number of times the request is sent again within one attempt of the step, after a network error, a timeout or (with "fail on error status") a 408, 429 or 5xx response (max: 5)
      */
     retries?: number | null;
     /**

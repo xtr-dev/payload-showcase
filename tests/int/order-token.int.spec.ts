@@ -32,6 +32,7 @@ import {
   getOrderForVisitor,
   ORDER_RETURN_WINDOW_MS,
   placeOrder,
+  type ShopOrder,
 } from '@/lib/shop'
 import type { Email, Order, Payment, User } from '@/payload-types'
 import { withOrderLinkTokens } from '@/plugins/mailing'
@@ -113,7 +114,7 @@ const graphqlAsAdmin = async (query: string): Promise<{ status: number; body: st
   return { status: res.status, body: await res.text() }
 }
 
-const paymentOf = async (order: Order): Promise<Payment> =>
+const paymentOf = async (order: Pick<Order, 'id'>): Promise<Payment> =>
   (
     await payload.find({
       collection: 'payments',
@@ -131,7 +132,7 @@ const pay = async (payment: Payment): Promise<void> => {
   )!
   const req = await createLocalReq({}, payload)
   req.json = async () => ({
-    paymentId: payment.providerId,
+    providerId: payment.providerId,
     scenarioId: 'instant-success',
     method: 'ideal',
   })
@@ -145,7 +146,7 @@ const pay = async (payment: Payment): Promise<void> => {
 }
 
 /** Places an order for one breakfast bowl, as `user` or as a guest with `email`. */
-const order = async ({ user, email }: { user?: User; email?: string }): Promise<Order> => {
+const order = async ({ user, email }: { user?: User; email?: string }): Promise<ShopOrder> => {
   const session = randomUUID()
   const { docs } = await payload.find({
     collection: 'products',
@@ -161,7 +162,7 @@ const order = async ({ user, email }: { user?: User; email?: string }): Promise<
   return placed.order
 }
 
-const emailsFor = async (placed: Order, templateSlug: string): Promise<Email[]> =>
+const emailsFor = async (placed: Pick<Order, 'id'>, templateSlug: string): Promise<Email[]> =>
   (
     await payload.find({
       collection: 'emails',

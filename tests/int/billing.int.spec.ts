@@ -51,7 +51,7 @@ const request = async (
 /** Pays (or declines) a test-provider payment the way its checkout page does. */
 const settle = async (payment: Payment, scenarioId: string): Promise<Payment> => {
   const res = await endpoint('/payload-billing/test/process', 'post').handler(
-    await request({ body: { paymentId: payment.providerId, scenarioId, method: 'ideal' } }),
+    await request({ body: { providerId: payment.providerId, scenarioId, method: 'ideal' } }),
   )
   expect(res.status).toBe(200)
   const initial = payment.status

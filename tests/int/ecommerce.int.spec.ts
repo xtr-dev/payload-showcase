@@ -29,6 +29,7 @@ import {
   shippingFor,
   STALE_ORDER_MINUTES,
   ShopError,
+  type ShopOrder,
   toCartSession,
 } from '@/lib/shop'
 import type { Coupon, Invoice, Order, Payment, Product, User } from '@/payload-types'
@@ -81,7 +82,7 @@ const request = async (
   return req
 }
 
-const paymentOf = async (order: Order): Promise<Payment> =>
+const paymentOf = async (order: Pick<Order, 'id'>): Promise<Payment> =>
   (
     await payload.find({
       collection: 'payments',
@@ -98,7 +99,7 @@ const settle = async (payment: Payment, scenarioId: string): Promise<Payment> =>
     (e: Endpoint) => e.path === '/payload-billing/test/process' && e.method === 'post',
   )!
   const res = await process.handler(
-    await request({ body: { paymentId: payment.providerId, scenarioId, method: 'ideal' } }),
+    await request({ body: { providerId: payment.providerId, scenarioId, method: 'ideal' } }),
   )
   expect(res.status).toBe(200)
   // The test provider applies the outcome after the scenario's delay (none for instant-success).
@@ -110,7 +111,8 @@ const settle = async (payment: Payment, scenarioId: string): Promise<Payment> =>
   throw new Error(`Payment ${payment.id} was not settled`)
 }
 
-const reload = (order: Order) => payload.findByID({ collection: 'orders', id: order.id, depth: 0 })
+const reload = (order: Pick<Order, 'id'>) =>
+  payload.findByID({ collection: 'orders', id: order.id, depth: 0 })
 
 const usageOf = async (code: string) =>
   (await payload.find({ collection: 'coupons', where: { code: { equals: code } } })).docs[0]
@@ -132,7 +134,7 @@ const variantStock = (p: Product, name: string) =>
 const orderFromCart = async (
   sessionId: string,
   { couponCode, user }: { couponCode?: string; user?: User } = {},
-): Promise<Order> => {
+): Promise<ShopOrder> => {
   const cart = await getCartView(payload, sessionId)
   const quote = await quoteCart(payload, cart, { couponCode, user })
   if (user) await payload.update({ collection: 'carts', id: cart.id!, data: { user: user.id } })
@@ -434,7 +436,8 @@ describe('Shop (payload-ecommerce)', () => {
     await addToCart(payload, session, { productId: bowl.id, quantity: 1 })
     const order = await orderFromCart(session, { couponCode: 'STUDIO5', user: mara })
     expect(order).toMatchObject({ subtotal: 5850, discount: 500, total: 5350 + SHIPPING_FLAT })
-    expect(typeof order.user === 'object' ? order.user?.id : order.user).toBe(mara.id)
+    // The plugin's order result names the customer by id.
+    expect(order.user).toBe(mara.id)
 
     await addToCart(payload, session, { productId: bowl.id, quantity: 2 })
     const cart = await getCartView(payload, session)
@@ -810,6 +813,65 @@ describe('Shop (payload-ecommerce)', () => {
       expect(orderRefusal({ type: 'coupon', reason: 'expired' })).toBe(
         'Your discount code wasn’t applied. This code has expired.',
       )
+      // The kinds of refusal the plugin added in 0.4.0 and 0.5.0.
+      expect(orderRefusal({ type: 'cart', reason: 'already_ordered' })).toBe(
+        'This cart has already been ordered. Check your email for the confirmation before ordering again.',
+      )
+      expect(orderRefusal({ type: 'cart', reason: 'checkout_in_progress' })).toBe(
+        'Your order is already being placed. Give it a moment and check your cart.',
+      )
+      expect(
+        orderRefusal({ type: 'line', reason: 'product_unavailable', product: bowl.id }, lines),
+      ).toBe('“Breakfast bowl” is no longer for sale. Remove it from your cart and try again.')
+      expect(orderRefusal({ type: 'line', reason: 'unknown_variant', product: 987_654 })).toBe(
+        'One of your items is no longer for sale. Remove it from your cart and try again.',
+      )
+      expect(
+        orderRefusal({ type: 'line', reason: 'invalid_quantity', product: bowl.id, quantity: 1.5 }),
+      ).toBe('Quantities have to be whole numbers. Change the quantity in your cart and try again.')
+      // A subtotal the server passed wrongly is not the customer's to fix, so it stays vague.
+      expect(
+        orderRefusal({ type: 'amount', reason: 'subtotal_mismatch', expected: 1, received: 2 }),
+      ).toBe('We couldn’t place your order. Please try again.')
+    })
+
+    it('refuses a second order from a cart that was just ordered, and a cart change during checkout', async () => {
+      const session = randomUUID()
+      const bowl = await product('Breakfast bowl')
+      await addToCart(payload, session, { productId: bowl.id, quantity: 1 })
+      const cartId = (await getCartView(payload, session)).id!
+      const { orders } = getEcommerce(payload)
+      const first = await orderFromCart(session)
+      expect(first.orderNumber).toBeTruthy()
+
+      // The same request again (a double click that got past the form): no second order.
+      const again = await orders
+        .createOrderFromCart({
+          cartId,
+          owner: { sessionId: session },
+          orderData: { shippingAddress: ADDRESS, customerEmail: 'guest@kiln.test', shipping: 0 },
+        })
+        .catch((error: unknown) => error)
+      expect(getOrderRejection(again)).toEqual({ type: 'cart', reason: 'already_ordered' })
+
+      // Another visitor's session cannot order or change this cart by its id.
+      await expect(
+        orders.createOrderFromCart({
+          cartId,
+          owner: { sessionId: randomUUID() },
+          orderData: { shippingAddress: ADDRESS, customerEmail: 'guest@kiln.test', shipping: 0 },
+        }),
+      ).rejects.toThrow()
+
+      // The cart is usable again for the next order.
+      await addToCart(payload, session, { productId: bowl.id, quantity: 2 })
+      expect((await getCartView(payload, session)).count).toBe(2)
+      await setCartLineQuantity(payload, session, { productId: bowl.id, quantity: 0 })
+      expect((await getCartView(payload, session)).count).toBe(0)
+
+      // Cancelling puts the bowl back, so the tests after this one start from the seeded stock.
+      await orders.updateOrderStatus({ orderId: first.id, status: 'cancelled' })
+      expect((await product('Breakfast bowl')).inventory?.quantity).toBe(bowl.inventory?.quantity)
     })
 
     it('tells the customer why when stock or a coupon runs out during checkout', async () => {
@@ -984,7 +1046,7 @@ describe('Shop (payload-ecommerce)', () => {
       return reload(order)
     }
 
-    const confirmationsFor = async (order: Order) =>
+    const confirmationsFor = async (order: Pick<Order, 'id'>) =>
       (
         await payload.find({
           collection: 'emails',
@@ -996,7 +1058,7 @@ describe('Shop (payload-ecommerce)', () => {
         })
       ).docs
 
-    const shippedEmailsFor = async (order: Order) =>
+    const shippedEmailsFor = async (order: Pick<Order, 'id'>) =>
       (
         await payload.find({
           collection: 'emails',
@@ -1019,7 +1081,7 @@ describe('Shop (payload-ecommerce)', () => {
         })
       ).docs
 
-    const orderNotifications = async (order: Order, event?: string) =>
+    const orderNotifications = async (order: Pick<Order, 'id'>, event?: string) =>
       (
         await payload.find({
           collection: 'notifications',

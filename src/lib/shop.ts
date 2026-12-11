@@ -5,6 +5,7 @@ import {
   resolveUnitPrice,
   type CouponRefusalReason,
   type OrderRejection,
+  type OrderResult,
 } from '@xtr-dev/payload-ecommerce'
 import { sendEmail } from '@xtr-dev/payload-mailing'
 import type { Payload, PayloadRequest } from 'payload'
@@ -19,6 +20,14 @@ import { notifyMember } from './notifications'
 import { ORDER_TOKEN_PLACEHOLDER, orderPath } from './orderLinks'
 
 export { orderPath }
+
+/**
+ * An order as the plugin's order helpers return it: the order's own fields, with `user` and
+ * `coupon` as ids and each line's product reduced to its id, title, slug, SKU and pictures. This
+ * is what the storefront works with; code that needs the whole product, user or coupon document
+ * reads it itself.
+ */
+export type ShopOrder = OrderResult<Order>
 
 /**
  * The studio shop's storefront logic, built on @xtr-dev/payload-ecommerce.
@@ -168,7 +177,10 @@ const EMPTY_CART: CartView = { id: null, lines: [], subtotal: 0, count: 0, block
  */
 export const getCartView = async (payload: Payload, sessionId: string): Promise<CartView> => {
   const { cart: carts } = getEcommerce(payload)
-  const cart = await carts.getCart(undefined, sessionId)
+  // The whole cart document with its products, not the plugin's customer-safe cart: the pages
+  // show "Only 2 left" and cap the quantity input at the stock, which needs the stock numbers the
+  // safe result leaves out. The document stays on the server; pages render picked fields of it.
+  const cart = await carts.getCart(undefined, sessionId, { fullDocument: true })
   if (!cart?.items?.length) return cart ? { ...EMPTY_CART, id: cart.id } : EMPTY_CART
 
   const items = cart.items.filter((item) => item.product && typeof item.product === 'object')
@@ -294,6 +306,29 @@ const assertOrderable = async (
   }
 }
 
+/**
+ * Tells whether a line of the plugin's cart result is the line for this product and glaze. The
+ * result names a line's variant as an object, where the plugin's `isSameCartLine` compares names.
+ */
+const isViewLine = (
+  line: { product: { id: number | string }; variant?: { name: string } },
+  productId: number | null,
+  variant: string | null,
+): boolean =>
+  isSameCartLine({ product: line.product.id, variant: line.variant?.name }, productId, variant)
+
+/**
+ * Turns the plugin's refusal of a cart change into a message for the visitor. The site checks a
+ * line before it asks the plugin to store it, so these are the cases it cannot see coming: the
+ * cart is being checked out in another tab at this moment, or the product was taken off sale
+ * between the check and the write. Any other error is passed on unchanged.
+ */
+const rethrowCartRefusal = (error: unknown): never => {
+  const rejection = getOrderRejection(error)
+  if (rejection) throw new ShopError(orderRefusal(rejection))
+  throw error
+}
+
 /** Adds units of a product to this session's cart, creating the cart when there is none. */
 export const addToCart = async (
   payload: Payload,
@@ -308,16 +343,17 @@ export const addToCart = async (
 
   const { cart: carts } = getEcommerce(payload)
   const cart = await carts.getCart(undefined, sessionId)
-  const inCart =
-    cart?.items?.find((item) => isSameCartLine(item, product.id, variant))?.quantity ?? 0
+  const inCart = cart?.items.find((item) => isViewLine(item, product.id, variant))?.quantity ?? 0
   await assertOrderable(payload, product, variant, inCart + quantity)
 
-  await carts.addToCart({
-    productId: product.id,
-    quantity,
-    variant: variant ?? undefined,
-    sessionId,
-  })
+  await carts
+    .addToCart({
+      productId: product.id,
+      quantity,
+      variant: variant ?? undefined,
+      sessionId,
+    })
+    .catch(rethrowCartRefusal)
 }
 
 /**
@@ -336,17 +372,24 @@ export const setCartLineQuantity = async (
 
   const { cart: carts } = getEcommerce(payload)
   const cart = await carts.getCart(undefined, sessionId)
-  const line = cart?.items?.find((item) => isSameCartLine(item, productId, variant))
+  const line = cart?.items.find((item) => isViewLine(item, productId, variant))
   if (!cart || !line || !productId) throw new ShopError('That item is not in your cart.')
 
+  // The cart was found by this session's id; `owner` makes the plugin check that again on the
+  // write, so a cart id can never act on another visitor's cart.
+  const owner = { sessionId }
   if (quantity === 0) {
-    await carts.removeFromCart({ cartId: cart.id, productId, variant })
+    await carts
+      .removeFromCart({ cartId: cart.id, owner, productId, variant })
+      .catch(rethrowCartRefusal)
     return
   }
   // Removing a product that is no longer for sale is always possible; changing its quantity is not.
   const { product } = await resolveLine(payload, { productId, variant, quantity })
   await assertOrderable(payload, product, variant, quantity)
-  await carts.updateCartItem({ cartId: cart.id, productId, quantity, variant })
+  await carts
+    .updateCartItem({ cartId: cart.id, owner, productId, quantity, variant })
+    .catch(rethrowCartRefusal)
 }
 
 export interface Quote {
@@ -541,8 +584,9 @@ const relId = (value: unknown): number | undefined =>
  * The token is checked by the plugin (`getOrderByToken`), which compares it in constant time and
  * refuses a missing or malformed one. `granted` is the caller's word that it verified the
  * visitor's grant cookie for this order number (`verifyOrderGrant` in ./orderLinks.ts); cookies
- * are not read here. The returned document contains the token, so it is for server-side rendering
- * only and must not be sent to a browser as a whole.
+ * are not read here. Whichever way the visitor qualifies, the order comes back in the shape of
+ * the plugin's order helpers (`ShopOrder`). It contains the token, so it is for server-side
+ * rendering only and must not be sent to a browser as a whole.
  */
 export const getOrderForVisitor = async (
   payload: Payload,
@@ -552,21 +596,41 @@ export const getOrderForVisitor = async (
     granted = false,
     user,
   }: { token?: unknown; granted?: boolean; user?: Pick<User, 'id' | 'role'> | null },
-): Promise<Order | null> => {
+): Promise<ShopOrder | null> => {
   if (typeof orderNumber !== 'string' || !/^[A-Za-z0-9-]{1,60}$/.test(orderNumber)) return null
-  const byToken = await getEcommerce(payload).orders.getOrderByToken({ orderNumber, token })
+  const { orders } = getEcommerce(payload)
+  const byToken = await orders.getOrderByToken({ orderNumber, token })
   if (byToken) return byToken
   if (!user && granted !== true) return null
   const { docs } = await payload.find({
     collection: 'orders',
     where: { orderNumber: { equals: orderNumber } },
-    depth: 2,
+    depth: 0,
     limit: 1,
   })
   const order = docs[0]
   if (!order) return null
-  if (granted === true) return order
-  return user?.role === 'admin' || relId(order.user) === user?.id ? order : null
+  const allowed = granted === true || user?.role === 'admin' || relId(order.user) === user?.id
+  return allowed ? orders.getOrder(order.id) : null
+}
+
+/**
+ * The discount code an order was placed with, for the order page; null when it had none or the
+ * coupon was deleted since. The plugin's order result names the coupon by id only.
+ */
+export const getOrderCouponCode = async (
+  payload: Payload,
+  order: Pick<ShopOrder, 'coupon'>,
+): Promise<string | null> => {
+  if (!order.coupon) return null
+  const coupon = await payload.findByID({
+    collection: 'coupons',
+    id: order.coupon,
+    depth: 0,
+    disableErrors: true,
+    select: { code: true },
+  })
+  return coupon?.code ?? null
 }
 
 /**
@@ -619,9 +683,15 @@ export const getOrderForPaymentReturn = async (
   }
 }
 
-/** "Speckled mug (Cobalt)" for an order line, from its populated product. */
-export const orderLineLabel = (item: Order['items'][number]): string => {
-  const title = typeof item.product === 'object' ? item.product.title : 'Item'
+/**
+ * "Speckled mug (Cobalt)" for an order line, from its populated product. Takes a line of an order
+ * document and of the plugin's order result alike; a product that was deleted since has no title.
+ */
+export const orderLineLabel = (item: {
+  product: number | { title?: string | null }
+  variant?: string | null
+}): string => {
+  const title = (typeof item.product === 'object' && item.product.title) || 'Item'
   return item.variant ? `${title} (${item.variant})` : title
 }
 
@@ -738,6 +808,25 @@ export const orderRefusal = (
   if (rejection.type === 'coupon') {
     return `Your discount code wasn’t applied. ${couponRefusal(rejection)}`
   }
+  if (rejection.type === 'cart') {
+    // The same cart is being ordered twice: a double click, or checkout open in two tabs.
+    return rejection.reason === 'already_ordered'
+      ? 'This cart has already been ordered. Check your email for the confirmation before ordering again.'
+      : 'Your order is already being placed. Give it a moment and check your cart.'
+  }
+  if (rejection.type === 'amount') {
+    // A subtotal passed by server code did not match the cart's lines. The site passes none, so
+    // this would be a bug here and not something the customer can fix.
+    return 'We couldn’t place your order. Please try again.'
+  }
+  if (rejection.type === 'line') {
+    if (rejection.reason === 'invalid_quantity') {
+      return 'Quantities have to be whole numbers. Change the quantity in your cart and try again.'
+    }
+    const title = lines.find((line) => String(line.product.id) === String(rejection.product))
+      ?.product.title
+    return `${title ? `“${title}”` : 'One of your items'} is no longer for sale. Remove it from your cart and try again.`
+  }
   const ofProduct = lines.filter((line) => String(line.product.id) === String(rejection.product))
   // A variant is only named on the rejection when it keeps its own stock; otherwise the product's
   // shared stock is short and the product is named without a glaze.
@@ -773,7 +862,7 @@ export const placeOrder = async (
   sessionId: string,
   user: Pick<User, 'id' | 'email'> | null | undefined,
   raw: Record<string, unknown>,
-): Promise<{ order: Order; redirectTo: string }> => {
+): Promise<{ order: ShopOrder; redirectTo: string }> => {
   const form = validateCheckout(raw, user)
   const cart = await getCartView(payload, sessionId)
   if (!cart.id || cart.lines.length === 0) throw new ShopError('Your cart is empty.')
@@ -795,10 +884,12 @@ export const placeOrder = async (
   })
 
   const { orders } = getEcommerce(payload)
-  let order: Order
+  let order: ShopOrder
   try {
     order = await orders.createOrderFromCart({
       cartId: cart.id,
+      // The cart was loaded by this session's id; the plugin checks the same before it orders.
+      owner: { sessionId },
       orderData: {
         customerEmail: form.email,
         shippingAddress: {
@@ -843,7 +934,10 @@ export const placeOrder = async (
 export const restoreCartFromOrder = async (
   payload: Payload,
   sessionId: string,
-  order: Order,
+  order: {
+    status: Order['status']
+    items: { product: number | { id: number }; variant?: string | null; quantity: number }[]
+  },
 ): Promise<number> => {
   if (order.status !== 'cancelled') throw new ShopError('This order can’t be changed any more.')
   let restored = 0
