@@ -7,6 +7,10 @@ const __filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(__filename)
 
 const nextConfig: NextConfig = {
+  // The Docker image builds with NEXT_OUTPUT=standalone, which writes a self-contained server to
+  // .next/standalone. It is opt-in because `next start` (pnpm start, the e2e server) does not
+  // serve a standalone build.
+  output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
   images: {
     localPatterns: [
       {

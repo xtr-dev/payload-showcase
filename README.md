@@ -67,9 +67,77 @@ The `/showcase` page explains each one.
 | `pnpm test`                                       | Both test suites                                                                                       |
 | `pnpm generate:types` / `pnpm generate:importmap` | Regenerate `src/payload-types.ts` / the admin import map                                               |
 | `pnpm generate:vapid`                             | Print a VAPID key pair for optional web push (paste into `.env`)                                       |
+| `bash scripts/docker-smoke.sh <image>`            | Start the Docker image on a throwaway volume and check that it answers                                 |
 
 The first `pnpm test:e2e` builds the app; set `E2E_SKIP_BUILD=1` to reuse an existing build.
 Run `pnpm exec playwright install chromium` once beforehand.
+
+## Run with Docker
+
+The image holds the built site and a copy of the demo data. It contains no secret: pass
+`PAYLOAD_SECRET` when you start it, and keep the same value across restarts, or every login and
+order link stops working.
+
+```sh
+docker build -t kiln-showcase .
+docker run -p 3000:3000 -v kiln-data:/data -e PAYLOAD_SECRET=<long random string> kiln-showcase
+```
+
+Generate the secret once with `openssl rand -hex 32`. The site is then at http://localhost:3000
+with the seeded logins above. Those logins are public, so change the admin's password on a server
+that others can reach.
+
+Everything the site stores is in `/data`, so mount a volume there:
+
+| Path                                             | What                                           | Variable       |
+| ------------------------------------------------ | ---------------------------------------------- | -------------- |
+| `/data/kiln.db`, `kiln.db-wal` and `kiln.db-shm` | The SQLite database and its write-ahead log    | `DATABASE_URL` |
+| `/data/media/`                                   | Uploaded images                                | `MEDIA_DIR`    |
+| `/data/before-reseed/`                           | The previous database and media after a reseed | none           |
+
+The server runs as uid 1000. A named volume works as it is; a host directory mounted on `/data`
+has to be writable by that user.
+
+On the first start the container copies the demo data into the empty volume. Later starts keep
+what is there. The demo data was generated when the image was built and its workshop sessions are
+dated from that day, so an image that is weeks old starts with sessions in the past.
+
+To reseed, start the container once with `-e RESEED_ON_START=true` (this deletes the database and
+the uploads), or remove the volume.
+
+The site has no migrations, so a newer image may expect tables or columns that the database on
+the volume lacks. The container compares the two before it starts the server. When they differ it
+logs each difference and follows `ON_SCHEMA_CHANGE`:
+
+| Value            | What happens                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| `fail` (default) | The container exits and the data is untouched. Add what the log lists by hand, or pick one of the others. |
+| `reseed`         | The old database and media move to `/data/before-reseed/` and the site starts from the demo data.         |
+| `ignore`         | The site starts as it is. Pages that use what is missing answer 500.                                      |
+
+Use `reseed` for a demo whose data may be thrown away.
+
+The other variables in `.env.example` work the same way in the container. The image is built
+without `NEXT_PUBLIC_SERVER_URL` and `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, so both are read when the
+container starts and one image serves any host. Without `NEXT_PUBLIC_SERVER_URL` the site uses
+relative URLs, and links in emails point to `http://localhost:3000`: set it to the public origin
+on a real host. `GET /api/health` answers 200 when the site can query its database; the image's
+health check calls it.
+
+`bash scripts/docker-smoke.sh kiln-showcase` starts the image on a throwaway volume and checks
+that it answers. CI runs it on every pull request.
+
+### Published image
+
+Pushing a version tag publishes `ghcr.io/xtr-dev/payload-showcase` for `linux/amd64`, after the
+same smoke test has passed:
+
+```sh
+git tag v1.2.3 && git push origin v1.2.3
+```
+
+This gives the image the tags `1.2.3`, `1.2` and `latest`. A pre-release tag such as
+`v1.2.3-rc.1` publishes `1.2.3-rc.1` only.
 
 ## Contributing
 

@@ -17,6 +17,8 @@ src/
   components/{layout,workshops,booking,membership,auth,shop}/
   app/(frontend)/            the public site and account area
   app/(payload)/             Payload admin and API (generated; don't edit)
+  app/api/health/            health check used by the Docker image
+docker/                      container entrypoint and the data check that runs before the server
 tests/
   helpers/                   payload.ts (Local API on temp SQLite), e2e.ts (sign-in helpers)
   int/*.int.spec.ts          Vitest
@@ -61,6 +63,15 @@ A local `kiln.db` from
 before such an upgrade is brought up to date on the next start; when a dropped table still has rows
 (`payments_rels` does if a payment was refunded), the push asks to confirm the data loss first.
 Answer yes (the refunds themselves are kept), or delete the database files and seed again.
+
+The Docker image cannot push a schema either: it runs the production server. Its build runs
+`pnpm seed` in development mode and ships the resulting database and media as a template.
+`docker/prepare-data.mjs` runs before the server in the container. It copies the template to the
+data volume when there is no database, and on later starts compares the tables, columns and
+indexes of the database on the volume with the template's. When they differ it logs each
+difference and, depending on `ON_SCHEMA_CHANGE`, stops the container (the default), reseeds from
+the template or starts anyway. So after an upgrade that changes the schema the container says
+what is missing instead of answering 500 on every page. See "Run with Docker" in the README.
 
 ## Per-plugin extension points
 
