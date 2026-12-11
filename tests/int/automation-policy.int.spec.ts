@@ -21,6 +21,7 @@ import { FIELD_POLICY } from '@/plugins/automation'
 import { seed, type SeedContext } from '@/seed'
 import {
   DEV_WEBHOOK_SECRET,
+  EMAIL_ADMINS_STEP,
   KILN_ALERT_THRESHOLD_C,
   KILN_ALERT_WEBHOOK_PATH,
   KILN_PAGER_STEP,
@@ -37,6 +38,9 @@ import { getTestPayload, type TestPayload } from '../helpers/payload'
  *   booking and the documents its steps read, and nothing else of them. In particular an order's
  *   access token and the customer's email address never reach a stored run or a job, whichever
  *   trigger started the run and whatever its steps return.
+ * - No workflow sees a user's email address, a member's or an admin's: not by reading `users`,
+ *   not through a relationship, and not by mailing the admins, which a custom step does without
+ *   showing the workflow who they are.
  * - Run as: the seeded workflows act with full access, a workflow an admin builds acts as that
  *   admin, and nobody can save a full-access workflow through the API.
  *
@@ -56,11 +60,7 @@ let pager: http.Server
 const tokens: string[] = []
 /** Return tokens of their payments, which open the order for a day. Same rule. */
 const returnTokens: string[] = []
-/**
- * What identifies the customers of those orders, and the members' email addresses. Same rule.
- * No workflow in this file reads a member from `users`, which is the one way the policy would
- * show a member's address.
- */
+/** What identifies the customers of those orders. Same rule. */
 const customerDetails: string[] = []
 
 const GUEST_EMAIL = 'guest-policy@kiln.test'
@@ -162,7 +162,7 @@ const paidOrder = async (title: string, user?: User): Promise<Order> => {
 /** Creates a step the way an admin does in the panel: through the API, with access control. */
 const stepAs = async (
   user: User,
-  type: 'create-document' | 'read-document',
+  type: 'create-document' | 'read-document' | typeof EMAIL_ADMINS_STEP,
   name: string,
   config: Record<string, unknown>,
 ) =>
@@ -174,6 +174,18 @@ const stepAs = async (
       overrideAccess: false,
     })
   ).id
+
+/** The captured mail with this subject, as the server reads the outbox. */
+const outboxWithSubject = async (subject: Record<string, string>) =>
+  (
+    await payload.find({
+      collection: 'mail-outbox',
+      where: { subject },
+      sort: '-createdAt',
+      depth: 0,
+      limit: 100,
+    })
+  ).docs
 
 const triggerAs = async (user: User, data: Partial<AutomationTrigger> & { name: string }) =>
   (
@@ -207,13 +219,7 @@ beforeAll(async () => {
   payload = t.payload
   ctx = await seed(payload)
   mara = ctx.members[0]
-  customerDetails.push(
-    GUEST_EMAIL,
-    DELIVERY.lastName,
-    DELIVERY.address1,
-    DELIVERY.postalCode,
-    ...ctx.members.map((member) => member.email),
-  )
+  customerDetails.push(GUEST_EMAIL, DELIVERY.lastName, DELIVERY.address1, DELIVERY.postalCode)
 })
 
 afterAll(async () => {
@@ -289,13 +295,21 @@ describe('seeded workflows', () => {
     expect(keysOf(output(run, 'read-products').docs[0])).toEqual(
       [...ALWAYS_KEPT, 'inventory', 'title', 'variants'].sort(),
     )
-    expect(keysOf(output(run, 'find-admin').doc)).toEqual([...ALWAYS_KEPT, 'email'].sort())
+    // The admin to warn was found by a query on `role`; the run holds their id and no more.
+    expect(output(run, 'find-admin').doc.id).toBe(ctx.admin.id)
+    expect(keysOf(output(run, 'find-admin').doc)).toEqual(ALWAYS_KEPT)
     expect(keysOf(output(run, 'write-studio-log').doc)).toEqual(
       [...ALWAYS_KEPT, 'message', 'title'].sort(),
     )
     expect(keysOf(output(run, 'warn-low-stock').doc)).toEqual(ALWAYS_KEPT)
 
-    for (const hidden of [order.accessToken!, mara.email, DELIVERY.lastName, DELIVERY.address1]) {
+    for (const hidden of [
+      order.accessToken!,
+      mara.email,
+      ctx.admin.email,
+      DELIVERY.lastName,
+      DELIVERY.address1,
+    ]) {
       expect(JSON.stringify(run)).not.toContain(hidden)
     }
 
@@ -306,6 +320,7 @@ describe('seeded workflows', () => {
       depth: 0,
     })
     expect(warnings).toHaveLength(1)
+    expect(warnings[0].recipient).toBe(ctx.admin.id)
     expect(JSON.stringify(warnings[0].message)).toContain(`After order ${order.orderNumber}`)
   })
 
@@ -546,6 +561,164 @@ describe('a workflow built by an admin', () => {
     expect(await notes()).toBe(1)
   })
 
+  it('gets no email address from users, read directly or reached through a relationship', async () => {
+    const everyone = (await payload.find({ collection: 'users', depth: 0, pagination: false })).docs
+    expect(everyone.length).toBeGreaterThan(ctx.members.length)
+    const invoices = await payload.find({
+      collection: 'invoices',
+      where: { customer: { equals: mara.id } },
+      depth: 0,
+    })
+    expect(invoices.totalDocs).toBeGreaterThan(0)
+
+    // The seeded admin may read every user and every invoice, so access control is not what
+    // keeps the addresses out of this run.
+    const readUsers = await stepAs(ctx.admin, 'read-document', 'Probe: read users', {
+      collectionSlug: 'users',
+      limit: 200,
+      depth: 2,
+    })
+    const readOneUser = await stepAs(ctx.admin, 'read-document', 'Probe: read one user', {
+      collectionSlug: 'users',
+      id: mara.id,
+      depth: 2,
+    })
+    const readInvoices = await stepAs(ctx.admin, 'read-document', 'Probe: read invoices', {
+      collectionSlug: 'invoices',
+      where: { customer: { equals: mara.id } },
+      depth: 2,
+    })
+    const readBookings = await stepAs(ctx.admin, 'read-document', 'Probe: read bookings', {
+      collectionSlug: 'bookings',
+      where: { member: { equals: mara.id } },
+      depth: 2,
+    })
+    const writeLog = await stepAs(ctx.admin, 'create-document', 'Probe: write addresses', {
+      collectionSlug: 'studio-log',
+      data: {
+        title: 'Address probe',
+        source: 'manual',
+        message:
+          '{{"users:" & $string($count(steps.`read-users`.output.docs)) & ' +
+          '" emails:" & $join(steps.`read-users`.output.docs.email, ",") & ' +
+          '$string(steps.`read-user`.output.doc.email) & ' +
+          '$string(steps.`read-invoices`.output.docs[0].customer.email) & ' +
+          '$string(steps.`read-bookings`.output.docs[0].member.email) & ' +
+          '" names:" & $join(steps.`read-users`.output.docs.name, ",") & ' +
+          '" whole:" & $string(steps)}}',
+      },
+    })
+    const manual = await triggerAs(ctx.admin, { name: 'Probe: addresses by hand', type: 'manual' })
+    const probing = await payload.create({
+      collection: 'workflows',
+      data: {
+        name: 'Address probe',
+        enabled: true,
+        _status: 'published',
+        triggers: [manual],
+        steps: [
+          { step: readUsers, slug: 'read-users' },
+          { step: readOneUser, slug: 'read-user' },
+          { step: readInvoices, slug: 'read-invoices' },
+          { step: readBookings, slug: 'read-bookings' },
+          {
+            step: writeLog,
+            slug: 'write-log',
+            dependencies: [
+              { slug: 'read-users' },
+              { slug: 'read-user' },
+              { slug: 'read-invoices' },
+              { slug: 'read-bookings' },
+            ],
+          },
+        ],
+      },
+      user: ctx.admin,
+      overrideAccess: false,
+    })
+    const run = await runManually(probing, ctx.admin)
+    expect(run.status).toBe('completed')
+    expect(run.stepResults?.map((step) => step.status)).toEqual(Array(5).fill('succeeded'))
+
+    // The workflow did read the users, all of them: it got who they are and nothing about them.
+    const users = output(run, 'read-users').docs as Record<string, unknown>[]
+    expect(users.map((user) => user.id).sort()).toEqual(everyone.map((user) => user.id).sort())
+    expect(users.map(keysOf)).toEqual(users.map(() => ALWAYS_KEPT))
+    expect(output(run, 'read-user').doc).toMatchObject({ id: mara.id })
+    expect(keysOf(output(run, 'read-user').doc)).toEqual(ALWAYS_KEPT)
+
+    // Reached through a relationship, a user is cut down the same way.
+    const invoice = output(run, 'read-invoices').docs[0]
+    expect(invoice.customer).toMatchObject({ id: mara.id })
+    expect(keysOf(invoice.customer)).toEqual(ALWAYS_KEPT)
+    expect(invoice).not.toHaveProperty('customerInfo')
+    const booking = output(run, 'read-bookings').docs[0]
+    expect(booking.member).toEqual({ id: mara.id })
+
+    // And no expression could name an address or a name.
+    const { docs: log } = await payload.find({
+      collection: 'studio-log',
+      where: { title: { equals: 'Address probe' } },
+    })
+    expect(log).toHaveLength(1)
+    expect(log[0].message).toMatch(new RegExp(`^users:${everyone.length} emails: names: whole:\\{`))
+    for (const user of everyone) {
+      expect(log[0].message).not.toContain(user.email)
+      expect(JSON.stringify(run)).not.toContain(user.email)
+    }
+  })
+
+  it('can mail the admins without learning who they are, and nobody else', async () => {
+    const manual = await triggerAs(ctx.admin, { name: 'Probe: mail by hand', type: 'manual' })
+    const mailing = async (name: string, subject: string, adminId?: number) =>
+      payload.create({
+        collection: 'workflows',
+        data: {
+          name,
+          enabled: true,
+          _status: 'published',
+          triggers: [manual],
+          steps: [
+            {
+              step: await stepAs(ctx.admin, EMAIL_ADMINS_STEP, name, {
+                subject,
+                text: 'Sent by a workflow an admin built.',
+                ...(adminId === undefined ? {} : { adminId }),
+              }),
+              slug: 'mail',
+            },
+          ],
+        },
+        user: ctx.admin,
+        overrideAccess: false,
+      })
+    const admins = (
+      await payload.find({
+        collection: 'users',
+        where: { role: { equals: 'admin' } },
+        depth: 0,
+        pagination: false,
+      })
+    ).docs
+
+    const toAll = await runManually(await mailing('Mail the admins', 'Probe: to admins'), ctx.admin)
+    expect(toAll.status).toBe('completed')
+    expect(output(toAll, 'mail')).toEqual({ recipients: admins.length })
+    const [delivered] = await outboxWithSubject({ equals: 'Probe: to admins' })
+    expect([...delivered.to].sort()).toEqual(admins.map((admin) => admin.email).sort())
+    for (const admin of admins) expect(JSON.stringify(toAll)).not.toContain(admin.email)
+
+    // The step narrows its recipients to one admin, never to someone who is not one.
+    const toMember = await runManually(
+      await mailing('Mail a member', 'Probe: to a member', mara.id),
+      ctx.admin,
+    )
+    expect(toMember.status).toBe('failed')
+    expect(toMember.stepResults?.[0].error).toContain(`User ${mara.id} is not a studio admin`)
+    expect(await outboxWithSubject({ equals: 'Probe: to a member' })).toEqual([])
+    expect(JSON.stringify(toMember)).not.toContain(mara.email)
+  })
+
   it('cannot be given full access by an admin', async () => {
     const manual = await triggerAs(ctx.admin, { name: 'Probe: system by hand', type: 'manual' })
     const data = {
@@ -593,14 +766,20 @@ describe('a workflow built by an admin', () => {
 })
 
 describe('triggers and steps the field policy does not reach', () => {
-  it('manual trigger: the digest stores the address it was asked to mail, and no document', async () => {
+  it('manual trigger: the digest stores who asked for it as an id, and mails only them', async () => {
     const summary = await runStudioDigest(payload, ctx.admin)
     expect(summary.status).toBe('completed')
+    expect(summary.emailed).toBe(true)
     const run = await payload.findByID({ collection: 'workflow-runs', id: summary.id, depth: 0 })
     expect((run.triggerData as { data: unknown }).data).toEqual({
-      sendTo: ctx.admin.email,
+      requestedBy: ctx.admin.id,
       requestedAt: expect.any(String),
     })
+    expect(output(run, 'email-digest')).toEqual({ recipients: 1 })
+    expect(JSON.stringify(run)).not.toContain(ctx.admin.email)
+
+    const [delivered] = await outboxWithSubject({ equals: 'Kiln & Co. studio digest' })
+    expect(delivered.to).toEqual([ctx.admin.email])
   })
 
   it('webhook trigger and HTTP step: the kiln alert stores the reading and the pager’s answer', async () => {
@@ -632,13 +811,19 @@ describe('triggers and steps the field policy does not reach', () => {
     expect(JSON.stringify(run)).not.toContain(DEV_WEBHOOK_SECRET)
   })
 
-  it('scheduled triggers and the custom step: order numbers and admin addresses only', async () => {
+  it('scheduled triggers and the custom steps: order numbers and a recipient count only', async () => {
     // An order that was never paid, old enough for "Release unpaid orders" to cancel it.
     const unpaid = await placeOrderFor('Breakfast bowl')
     await payload.db.updateOne({
       collection: 'orders',
       id: unpaid.id,
       data: { createdAt: new Date(Date.now() - (STALE_ORDER_MINUTES + 5) * 60_000).toISOString() },
+    })
+
+    // A second admin, so that "the admins" is more than the one the seed creates.
+    await payload.create({
+      collection: 'users',
+      data: { name: 'Noor', email: 'noor-admin@kiln.test', password: 'password123', role: 'admin' },
     })
 
     // The next 07:00 studio time is due for the morning report, and for the every-minute
@@ -660,16 +845,38 @@ describe('triggers and steps the field policy does not reach', () => {
 
     const [morning] = await runsOf(WORKFLOW_SLUGS.morningReport)
     expect(morning.status).toBe('completed')
-    // The admins the report is mailed to are read from `users`: their address and no more.
-    const admins = output(morning, 'find-admins').docs as Record<string, unknown>[]
-    expect(admins.length).toBeGreaterThan(0)
-    expect(admins.map(keysOf)).toEqual(admins.map(() => [...ALWAYS_KEPT, 'email'].sort()))
-    expect(admins.map((admin) => admin.email)).toContain(ctx.admin.email)
+    expect(morning.stepResults?.map((step) => [step.slug, step.status])).toEqual([
+      ['find-classes-today', 'succeeded'],
+      ['count-pending-bookings', 'succeeded'],
+      ['write-studio-log', 'succeeded'],
+      ['email-admins', 'succeeded'],
+    ])
+
+    // The report reached every admin, in one message.
+    const admins = (
+      await payload.find({
+        collection: 'users',
+        where: { role: { equals: 'admin' } },
+        depth: 0,
+        pagination: false,
+      })
+    ).docs
+    expect(admins.length).toBeGreaterThanOrEqual(2)
+    const reports = await outboxWithSubject({ like: 'Morning report:' })
+    expect(reports).toHaveLength(1)
+    expect([...reports[0].to].sort()).toEqual(admins.map((admin) => admin.email).sort())
+    expect(reports[0].text).toContain('waiting for payment.')
+
+    // The run knows what was sent and to how many, not to whom.
+    const emailStep = morning.stepResults!.find((step) => step.slug === 'email-admins')!
+    expect(emailStep.input).toEqual({ subject: reports[0].subject, text: reports[0].text })
+    expect(emailStep.output).toEqual({ recipients: admins.length })
+    for (const admin of admins) expect(JSON.stringify(morning)).not.toContain(admin.email)
   })
 })
 
 describe('everything stored about runs', () => {
-  it('holds no order token and no customer details', async () => {
+  it('holds no order token, no customer details and no email address of any user', async () => {
     expect(tokens.length).toBeGreaterThanOrEqual(3)
     expect(returnTokens.length).toBeGreaterThanOrEqual(2)
 
@@ -686,6 +893,13 @@ describe('everything stored about runs', () => {
     expect(tokens.filter((token) => stored.includes(token))).toEqual([])
     expect(returnTokens.filter((token) => stored.includes(token))).toEqual([])
     expect(customerDetails.filter((detail) => stored.includes(detail))).toEqual([])
+    // Members and admins alike, the admins the morning report and the digest were mailed to
+    // included.
+    const users = (await payload.find({ collection: 'users', depth: 0, pagination: false })).docs
+    expect(users.some((user) => user.role === 'admin')).toBe(true)
+    expect(users.some((user) => user.role === 'member')).toBe(true)
+    expect(users.map((user) => user.email).filter((email) => stored.includes(email))).toEqual([])
+    expect(stored).not.toMatch(/"email\\?":/)
     // No document kept either field under its own name with some other value. (The name
     // `accessToken` itself is stored once, as the query of the step that was refused.)
     expect(stored).not.toMatch(/"accessToken\\?":\s*\\?"/)
@@ -697,5 +911,6 @@ describe('everything stored about runs', () => {
       'items.product',
       'items.quantity',
     ])
+    expect(FIELD_POLICY.collections.users.allow).toEqual([])
   })
 })

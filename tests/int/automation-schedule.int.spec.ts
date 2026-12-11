@@ -155,7 +155,7 @@ describe('firing', () => {
     const runs = await reportRuns()
     expect(runs).toHaveLength(1)
     expect(runs[0].status).toBe('completed')
-    expect(runs[0].stepResults?.map((s) => s.status)).toEqual(Array(5).fill('succeeded'))
+    expect(runs[0].stepResults?.map((s) => s.status)).toEqual(Array(4).fill('succeeded'))
 
     const { docs } = await payload.find({
       collection: 'studio-log',

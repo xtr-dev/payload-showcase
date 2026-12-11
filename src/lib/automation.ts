@@ -217,7 +217,9 @@ export const runStudioDigest = async (
     payload,
     String(workflow.id),
     'manual',
-    { sendTo: user.email, requestedAt: new Date().toISOString() },
+    // The admin's id, not their address: trigger data is stored with the run, and the workflow's
+    // email step looks the address up from the id.
+    { requestedBy: user.id, requestedAt: new Date().toISOString() },
     req,
   )
   if (result.status === 'failed') {

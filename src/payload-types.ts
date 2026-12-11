@@ -172,6 +172,7 @@ export interface Config {
       'delete-document': TaskDeleteDocument;
       'send-email': TaskSendEmail;
       'cancel-stale-orders': TaskCancelStaleOrders;
+      'email-studio-admins': TaskEmailStudioAdmins;
       'automation-scheduled-triggers': TaskAutomationScheduledTriggers;
       inline: {
         input: unknown;
@@ -1154,6 +1155,7 @@ export interface PayloadJob {
           | 'delete-document'
           | 'send-email'
           | 'cancel-stale-orders'
+          | 'email-studio-admins'
           | 'automation-scheduled-triggers';
         taskID: string;
         input?:
@@ -1200,6 +1202,7 @@ export interface PayloadJob {
         | 'delete-document'
         | 'send-email'
         | 'cancel-stale-orders'
+        | 'email-studio-admins'
         | 'automation-scheduled-triggers'
       )
     | null;
@@ -1468,7 +1471,8 @@ export interface AutomationStep {
     | 'update-document'
     | 'delete-document'
     | 'send-email'
-    | 'cancel-stale-orders';
+    | 'cancel-stale-orders'
+    | 'email-studio-admins';
   /**
    * Step configuration in JSON format. String values can use JSONata expressions for dynamic data (e.g., "trigger.doc.id")
    */
@@ -3614,6 +3618,29 @@ export interface TaskCancelStaleOrders {
       | number
       | boolean
       | null;
+  };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskEmail-studio-admins".
+ */
+export interface TaskEmailStudioAdmins {
+  input: {
+    subject: string;
+    /**
+     * Plain text body.
+     */
+    text: string;
+    /**
+     * Mail only the admin with this user id. Leave empty to mail every admin. Fails when the user is not an admin.
+     */
+    adminId?: number | null;
+  };
+  output: {
+    /**
+     * How many admins the message was sent to.
+     */
+    recipients?: number | null;
   };
 }
 /**

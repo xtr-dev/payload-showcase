@@ -191,9 +191,22 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   and in the mail outbox are denied by name. The policy does not reach data handed to manual,
   webhook and scheduled triggers or the output of custom and HTTP steps; on this site none of
   those carries a document (`tests/int/automation-policy.int.spec.ts` sweeps the runs of every
-  trigger type for tokens and customer details). What stays visible: a user's email address,
-  which the morning report needs for the admins, so a workflow that reads `users` sees members'
-  addresses too.
+  trigger type for tokens, customer details and users' email addresses).
+- **Email addresses and workflows.** `users` has an empty allowlist, so a workflow gets a user's
+  id and nothing else, whether it reads `users` itself or reaches a user through a relationship
+  (a booking's member, an invoice's customer). It can still find users with a query, for
+  instance on `role`. The two seeded workflows that mail staff, the morning report and the
+  studio digest, use a custom step, `EmailAdminsStepTask` in `src/plugins/automation.ts`
+  (step type `email-studio-admins`): it takes a subject and a text, looks up the admins'
+  addresses on the server (all admins, or the one whose id it is given; an id that is not an
+  admin's fails the step) and returns only how many it mailed. A run of either workflow therefore
+  stores the message and a recipient count, and the digest's trigger data holds the id of the
+  admin who asked, not their address. The built-in send-email step stays available to workflows
+  admins build, for addresses they type in themselves; a run stores that step's `to` and the
+  mail server's answer, so it is not used for addresses taken from `users`. While mail is
+  captured instead of sent, the message and its recipients are in `mail-outbox` like any other
+  captured mail; admins read that collection, and the policy denies workflows its recipients and
+  bodies.
 - **Whose access a workflow has.** The seeded workflows run as `system`, with full access, and
   are locked by the plugin: nobody edits them, their triggers or their steps through the panel or
   the API. A workflow an admin builds runs as its author: its steps act with the access that

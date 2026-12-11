@@ -82,6 +82,13 @@ export const UNPAID_ORDER_MINUTES = 30
  */
 const CANCEL_STALE_ORDERS_STEP = 'cancel-stale-orders'
 
+/**
+ * Slug of the custom step that mails the studio's admins (EmailAdminsStepTask in
+ * src/plugins/automation.ts). Workflows cannot read email addresses, so staff mail is sent with
+ * this step, which looks the addresses up itself, instead of the built-in send-email step.
+ */
+export const EMAIL_ADMINS_STEP = 'email-studio-admins'
+
 /** Slug of the kiln alert's HTTP step, which calls the pager and is retried when that fails. */
 export const KILN_PAGER_STEP = 'page-technician'
 
@@ -432,10 +439,11 @@ export const automationWorkflows = ({
       {
         name: 'Email digest',
         slug: STUDIO_DIGEST_EMAIL_STEP,
-        type: 'send-email',
+        type: EMAIL_ADMINS_STEP,
         dependencies: ['write-studio-log'],
         input: {
-          to: '{{trigger.data.sendTo}}',
+          // Only the admin who asked: the manual trigger is given their user id.
+          adminId: '{{trigger.data.requestedBy}}',
           subject: 'Kiln & Co. studio digest',
           text: '{{steps.`write-studio-log`.output.doc.message}}',
         },
@@ -491,17 +499,6 @@ export const automationWorkflows = ({
         },
       },
       {
-        name: 'Find studio admins',
-        slug: 'find-admins',
-        type: 'read-document',
-        input: {
-          collectionSlug: 'users',
-          where: { role: { equals: 'admin' } },
-          limit: 10,
-          depth: 0,
-        },
-      },
-      {
         name: 'Write studio log',
         slug: 'write-studio-log',
         type: 'create-document',
@@ -530,11 +527,10 @@ export const automationWorkflows = ({
       {
         name: 'Email admins',
         slug: 'email-admins',
-        type: 'send-email',
-        dependencies: ['write-studio-log', 'find-admins'],
-        condition: 'steps.`find-admins`.output.totalDocs > 0',
+        // No recipients here: the step finds the admins itself, so the run holds no address.
+        type: EMAIL_ADMINS_STEP,
+        dependencies: ['write-studio-log'],
         input: {
-          to: '{{$join(steps.`find-admins`.output.docs.email, ", ")}}',
           subject: '{{steps.`write-studio-log`.output.doc.title}}',
           text: '{{steps.`write-studio-log`.output.doc.message & "\\n\\nKiln & Co. automation"}}',
         },

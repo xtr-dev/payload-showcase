@@ -10,10 +10,15 @@ import {
   UpdateDocumentStepTask,
   workflowsPlugin,
 } from '@xtr-dev/payload-automation/server'
-import type { CollectionConfig, Endpoint, JobsConfig, Plugin } from 'payload'
+import type { CollectionConfig, Endpoint, JobsConfig, Plugin, TaskConfig } from 'payload'
 
 import { anyone, isAdmin, isAdminField } from '@/access'
-import { AUTOMATION_QUEUE, automationWorkflows, DEV_WEBHOOK_SECRET } from '@/seed/automation'
+import {
+  AUTOMATION_QUEUE,
+  automationWorkflows,
+  DEV_WEBHOOK_SECRET,
+  EMAIL_ADMINS_STEP,
+} from '@/seed/automation'
 
 import { CancelStaleOrdersStepTask } from './ecommerce'
 
@@ -27,9 +32,11 @@ import { CancelStaleOrdersStepTask } from './ecommerce'
  *   over HTTP (retried up to twice when the pager fails) and logs the alert.
  * - "Opening hours changed": a site-settings afterChange hook.
  * - "Studio digest": a manual trigger, run from server code by admins (src/lib/automation.ts).
+ *   Mails the admin who asked through the custom `EmailAdminsStepTask` below.
  * - "Morning kiln-room report": a scheduled (cron) trigger, every morning at 07:00 studio time;
  *   fired by the plugin's `automation-scheduled-triggers` job task on the `automation` queue,
- *   which `automationJobs` below runs every minute.
+ *   which `automationJobs` below runs every minute. Mails every admin through
+ *   `EmailAdminsStepTask`.
  * - "Shop order paid": an orders afterChange hook; logs the order and, when a product in it is
  *   down to its low-stock threshold, warns the admin in their inbox.
  * - "Release unpaid orders": a scheduled trigger every minute with a custom step
@@ -195,6 +202,83 @@ const automationJobs: Plugin = (config) => {
 }
 
 /**
+ * A custom payload-automation step that mails the studio's admins: all of them, or the one whose
+ * id is given as `adminId`. The morning report and the studio digest send their email with it.
+ *
+ * It exists so that no workflow has to be shown an email address in order to send staff mail.
+ * A workflow that looked the admins up itself would need `users.email` in `FIELD_POLICY`, and
+ * that rule cannot tell an admin from a member, so every workflow could then read every member's
+ * address. The built-in send-email step would also keep the addresses: a run stores each step's
+ * resolved input (its `to`) and its output (the mail server's answer, which repeats the accepted
+ * recipients). This step takes the subject and the text, finds the recipients on the server and
+ * returns how many there were, so neither the run nor the job that ran the step holds an
+ * address.
+ *
+ * `adminId` only narrows the recipients among the admins. An id that is not an admin's fails
+ * the step, so a workflow cannot use it to mail a member.
+ */
+export const EmailAdminsStepTask: TaskConfig<typeof EMAIL_ADMINS_STEP> = {
+  slug: EMAIL_ADMINS_STEP,
+  inputSchema: [
+    { name: 'subject', type: 'text', required: true },
+    { name: 'text', type: 'textarea', required: true, admin: { description: 'Plain text body.' } },
+    {
+      name: 'adminId',
+      type: 'number',
+      admin: {
+        description:
+          'Mail only the admin with this user id. Leave empty to mail every admin. Fails when the user is not an admin.',
+      },
+    },
+  ],
+  outputSchema: [
+    {
+      name: 'recipients',
+      type: 'number',
+      admin: { description: 'How many admins the message was sent to.' },
+    },
+  ],
+  handler: async ({ input, req }) => {
+    const { subject, text, adminId } = input ?? {}
+    if (typeof subject !== 'string' || !subject || typeof text !== 'string' || !text) {
+      return { errorMessage: 'A subject and a text are required', state: 'failed' }
+    }
+    const only = adminId === undefined || adminId === null ? null : Number(adminId)
+    if (only !== null && !Number.isFinite(only)) {
+      return { errorMessage: 'adminId is not a user id', state: 'failed' }
+    }
+
+    // Read with full access whatever the workflow runs as: the addresses never leave this
+    // function, and who the admins are is not for the workflow's author to narrow or widen.
+    const { docs } = await req.payload.find({
+      collection: 'users',
+      where: {
+        and: [{ role: { equals: 'admin' } }, ...(only === null ? [] : [{ id: { equals: only } }])],
+      },
+      select: { email: true },
+      pagination: false,
+      depth: 0,
+      overrideAccess: true,
+    })
+    const addresses = docs.map((admin) => admin.email).filter(Boolean)
+    if (only !== null && addresses.length === 0) {
+      return { errorMessage: `User ${only} is not a studio admin`, state: 'failed' }
+    }
+    if (addresses.length === 0) return { output: { recipients: 0 }, state: 'succeeded' }
+
+    try {
+      await req.payload.sendEmail({ to: addresses.join(', '), subject, text })
+    } catch (error) {
+      // A mail server names the address it refuses, and a step's error is stored on the run.
+      let message = error instanceof Error ? error.message : 'Failed to send email'
+      for (const address of addresses) message = message.replaceAll(address, '[admin]')
+      return { errorMessage: message, state: 'failed' }
+    }
+    return { output: { recipients: addresses.length }, state: 'succeeded' }
+  },
+}
+
+/**
  * What workflows may see of the site's documents. The plugin applies a collection's rule wherever
  * one of its documents enters a workflow: the trigger document of a hook, the output of the
  * document steps, and documents populated inside either through relationships, at any depth. A
@@ -214,16 +298,18 @@ const automationJobs: Plugin = (config) => {
  *   which opens the order without signing in and which the ecommerce plugin hides from everyone,
  *   admins included; the customer's email address, name and addresses; the amounts.
  * - `bookings`: the status (trigger condition, and what the digest and morning report count),
- *   the session, and the member as an id only. A hook hands over the booking with its member
- *   populated, and the `users` rule below would show that member's email address; `member.id`
- *   narrows the populated user to its id, which is all "Booking confirmed" uses.
+ *   the session, and the member as an id only, which is all "Booking confirmed" uses. A hook
+ *   hands over the booking with its member populated; `member.id` says so on the booking itself
+ *   instead of relying on the `users` rule below.
  * - `sessions`: the workshop (to read its title) and the start time.
  * - `workshops`: the title.
  * - `products`: the title and the stock figures the low-stock check compares.
- * - `users`: the email address, which the morning report is sent to. A workflow finds the admins
- *   by querying on `role`; a query does not need the field to be visible. The rule cannot tell
- *   an admin from a member, so a workflow that reads `users`, or a document that points at a
- *   user and has no rule narrowing it, does see members' addresses.
+ * - `users`: nothing but the id. No workflow can read an email address, a name or a role from
+ *   `users`, directly or through a relationship that points at a user (a booking's member, an
+ *   invoice's customer). A workflow can still find users by querying, for instance on `role`: a
+ *   query does not need the field to be visible, and "Shop order paid" finds the admin to notify
+ *   that way. Mail to the admins goes through `EmailAdminsStepTask` above, which looks their
+ *   addresses up itself.
  * - `studio-log`: the title and message, which the digest and morning report email. The log is
  *   public, apart from the booking an entry is about.
  * - `emails` and `notifications`: nothing. The workflows only count them or create them, and both
@@ -250,9 +336,10 @@ const automationJobs: Plugin = (config) => {
  *
  * The plugin cannot apply these rules to data it cannot tie to a collection: the data handed to
  * a manual, webhook or scheduled trigger, and the output of custom steps and of the HTTP request
- * step. On this site those carry no document: the digest's manual trigger gets the address of
- * the admin who asked for it, the kiln webhook the controller's reading, the HTTP step the
- * pager's answer, and the custom step that cancels unpaid orders returns order numbers only. A
+ * step. On this site those carry no document and no address: the digest's manual trigger gets
+ * the id of the admin who asked for it, the kiln webhook the controller's reading, the HTTP step
+ * the pager's answer, the custom step that cancels unpaid orders returns order numbers only and
+ * the one that mails the admins returns how many it mailed. A
  * custom step that returns documents must clean them itself with the plugin's
  * `applyFieldPolicy`.
  */
@@ -263,7 +350,7 @@ export const FIELD_POLICY = {
     sessions: { allow: ['workshop', 'startsAt'] },
     workshops: { allow: ['title'] },
     products: { allow: ['title', 'inventory', 'variants.inventory'] },
-    users: { allow: ['email'] },
+    users: { allow: [] },
     'studio-log': { allow: ['title', 'message'] },
     emails: { allow: [] },
     notifications: { allow: [] },
@@ -293,6 +380,7 @@ export const automation: Plugin[] = [
       DeleteDocumentStepTask,
       SendEmailStepTask,
       CancelStaleOrdersStepTask,
+      EmailAdminsStepTask,
     ],
     seedWorkflows: automationWorkflows({ webhookSecret }),
     // Runs store `users:<id>` as triggeredBy instead of an email, and keep the acting user out of
