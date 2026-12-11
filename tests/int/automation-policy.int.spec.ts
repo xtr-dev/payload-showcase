@@ -8,7 +8,7 @@ import { createLocalReq, type Endpoint, type Payload, type PayloadRequest } from
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { runStudioDigest } from '@/lib/automation'
-import { addToCart, placeOrder, STALE_ORDER_MINUTES } from '@/lib/shop'
+import { addToCart, placeOrder, STALE_ORDER_MINUTES, type ShopOrder } from '@/lib/shop'
 import type {
   AutomationTrigger,
   Order,
@@ -101,7 +101,7 @@ const relId = (value: unknown) =>
 const output = (run: WorkflowRun, slug: string): Record<string, any> =>
   run.stepResults?.find((step) => step.slug === slug)?.output as Record<string, unknown>
 
-const paymentOf = async (order: Order): Promise<Payment> =>
+const paymentOf = async (order: Pick<Order, 'id'>): Promise<Payment> =>
   (
     await payload.find({
       collection: 'payments',
@@ -119,7 +119,7 @@ const pay = async (payment: Payment): Promise<void> => {
   )!
   const req = await createLocalReq({}, payload)
   req.json = async () => ({
-    paymentId: payment.providerId,
+    providerId: payment.providerId,
     scenarioId: 'instant-success',
     method: 'ideal',
   })
@@ -133,7 +133,7 @@ const pay = async (payment: Payment): Promise<void> => {
 }
 
 /** Places an order for one piece of `title`, as `user` or as a guest. */
-const placeOrderFor = async (title: string, user?: User): Promise<Order> => {
+const placeOrderFor = async (title: string, user?: User): Promise<ShopOrder> => {
   const session = randomUUID()
   const { docs } = await payload.find({
     collection: 'products',

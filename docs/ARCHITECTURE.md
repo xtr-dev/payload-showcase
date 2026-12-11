@@ -47,7 +47,17 @@ E2E and CI seed the database in development mode first, then run `next start` ag
 upgrade that adds or drops a column (billing 0.7 added `discount_amount` to invoices, automation
 0.6 `discard_run_when` to workflows, automation 0.7 dropped `position` from workflow steps, billing
 0.8 dropped the `payments_rels` table when `payment.refunds` became a join, automation 0.8 added
-the nullable `run_as` columns to workflows and workflow runs) therefore needs no step here; a deployment that keeps its database would need a migration for it. A local `kiln.db` from
+the nullable `run_as` columns to workflows and workflow runs, ecommerce 0.4 added
+`checkout_claimed_at` to carts) therefore needs no step here; a deployment that keeps its database
+has to change the schema itself before the new build serves requests, because `next start` does
+not push it. For ecommerce 0.4 that is one statement. Without it every page answers 500, because
+the header reads the visitor's cart:
+
+```sh
+sqlite3 kiln.db 'ALTER TABLE carts ADD COLUMN checkout_claimed_at text;'
+```
+
+A local `kiln.db` from
 before such an upgrade is brought up to date on the next start; when a dropped table still has rows
 (`payments_rels` does if a payment was refunded), the push asks to confirm the data loss first.
 Answer yes (the refunds themselves are kept), or delete the database files and seed again.
@@ -129,9 +139,15 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   its own `inventory` is counted on its own.
 - **Cart.** The plugin's helpers bypass access control, because a guest cart belongs to nobody the
   API can identify. So the cart is always the one stored under the visitor's httpOnly `kiln_vid`
-  cookie (set by `src/proxy.ts`): no action or page accepts a cart id. Product ids from the browser
+  cookie (set by `src/proxy.ts`): no action or page accepts a cart id, and every write passes the
+  session as the plugin's `owner`, so the plugin checks it again. Product ids from the browser
   are read with the public access rule, quantities are whole numbers from 1 to 10 per line, and
-  prices and totals are always worked out on the server.
+  prices and totals are always worked out on the server. The cart pages read the cart with
+  `{ fullDocument: true }`, because they show how many units are left, which the plugin's
+  customer-safe cart leaves out; the document is rendered on the server and never sent whole.
+- **Orders on pages.** `getOrderForVisitor` and `placeOrder` return the plugin's order result
+  (`ShopOrder`): `user` and `coupon` are ids and a line's product is its title, slug, SKU and
+  pictures. The order page reads the coupon's code separately (`getOrderCouponCode`).
 - **Totals.** Prices include VAT, so no `calculateTax` hook is set and an order's `tax` is 0; pages
   show "incl. 21% VAT". Shipping is the site's: €6.95, free from €75 (`shippingFor`). A coupon code
   is previewed with the plugin's `validateCoupon` (`quoteCart`) and applied by the plugin when the
@@ -141,8 +157,11 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
 - **Rejected orders.** The cart and the coupon are checked before checkout, but another order can
   take the last units or the coupon's last use in between. The plugin then rejects the order with
   an error that carries its cause. `placeOrder` reads it with `getOrderRejection(error)` and
-  `orderRefusal` words it: which product is short and how many are left, or why the code no longer
-  applies. Any other error is logged and the customer gets a general message.
+  `orderRefusal` words it: which product is short and how many are left, why the code no longer
+  applies, that a product was taken off sale, or that this cart is already being ordered (the
+  plugin claims a cart while it makes an order from it, so a double submit creates one order).
+  The cart actions word the plugin's refusal of a cart change the same way. Any other error is
+  logged and the customer gets a general message.
 - **Checkout.** `/shop/checkout` → `placeOrder`: validates the address (and a guest's email), sets
   the cart's `user` to the signed-in member or nobody, and calls `createOrderFromCart`, which
   prices the lines, applies the coupon and takes the stock. `beginOrderCheckout` then creates an

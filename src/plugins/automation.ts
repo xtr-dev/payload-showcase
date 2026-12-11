@@ -174,6 +174,29 @@ const pagerUrlPlugin: Plugin = (config) => {
 }
 
 /**
+ * The internal addresses an HTTP request step may call. Since automation 0.9.0 the step refuses
+ * loopback and private addresses, because whoever writes a workflow picks the URL the server
+ * calls. The kiln alert workflow calls the site's own mock pager, which `pagerUrlPlugin` above
+ * addresses as `localhost`, so the server's loopback has to be allowed or the demo's only HTTP
+ * step fails with "Request refused". Both the name and the addresses are listed: the integration
+ * tests start their pager on 127.0.0.1. When PUBLIC_KILN_PAGER_URL names another host, that host
+ * is allowed too; for a pager on the public internet the entry changes nothing.
+ *
+ * This also lets a workflow an admin builds call any port on the server's own loopback. A site
+ * that runs something private next to its server should point the workflow at a real pager and
+ * leave this option out.
+ */
+const internalHttpHosts = (): string[] => {
+  const hosts = new Set(['localhost', '127.0.0.1', '::1'])
+  const configured = process.env.PUBLIC_KILN_PAGER_URL
+  if (configured && URL.canParse(configured)) {
+    // An IPv6 address is written in brackets in a URL and without them in the allow list.
+    hosts.add(new URL(configured).hostname.replace(/^\[|\]$/g, ''))
+  }
+  return [...hosts]
+}
+
+/**
  * Runs the automation queue every minute, without dropping other plugins' crons. The plugin's
  * scheduled-triggers task is registered with a Payload `schedule` on this queue; Payload's
  * autoRun handles that schedule (queues the task) and then runs the queue, so scheduled
@@ -389,6 +412,7 @@ export const automation: Plugin[] = [
     // Look for due scheduled triggers every minute, on the queue automationJobs runs.
     scheduledTriggers: { tick: '* * * * *', queue: AUTOMATION_QUEUE },
     fieldPolicy: FIELD_POLICY,
+    httpStep: { allowInternalAddresses: internalHttpHosts() },
     // Whose access a workflow's steps act with is the workflow's "Run as" setting:
     // - The workflows seeded from code run as `system`, with full access. They need it: "Shop
     //   order paid" reads guest orders and "Booking confirmed" writes notifications for members,

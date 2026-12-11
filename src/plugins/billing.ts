@@ -57,6 +57,13 @@ export const checkoutProvider = (): 'mollie' | 'test' => (env.mollieApiKey ? 'mo
 const providers: Array<PaymentProvider | undefined> = [
   testProvider({
     enabled: true,
+    // The deployed demo runs under `next start`, which sets NODE_ENV=production, and since
+    // billing 0.10.0 the test provider refuses to work there unless this is set: its endpoints
+    // settle a payment for anyone who has the payment's checkout URL, without authentication.
+    // That is what a public demo is for. Every visitor pays with simulated money, no real
+    // payment is taken through this provider, and the data is reseeded. A site that charges
+    // real money must leave this off.
+    allowInProduction: true,
     // Payment URLs are built from PAYLOAD_SERVER_URL / NEXT_PUBLIC_SERVER_URL; checkout turns
     // them into site-relative links, so the test checkout also works on other ports (e2e).
     testModeIndicators: { showWarningBanners: true, showTestBadges: true, consoleWarnings: false },
