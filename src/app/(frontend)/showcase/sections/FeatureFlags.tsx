@@ -155,6 +155,14 @@ export const FeatureFlagsShowcase = async () => {
               </tbody>
             </table>
           </div>
+          <p className="mt-3 text-sm text-ink-soft" data-testid="hero-results-admin">
+            The admin panel charts exposures and conversions per day, with four weeks of generated
+            demo history, under{' '}
+            <Link href="/admin/experiment-results" className={linkClass}>
+              Experiment results
+            </Link>
+            . The read-only viewer login can open it.
+          </p>
         </Card>
 
         <Card as="section" aria-labelledby="flag-list-heading" className="p-6">

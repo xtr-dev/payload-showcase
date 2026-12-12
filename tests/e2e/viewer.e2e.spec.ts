@@ -38,6 +38,8 @@ test.describe('the viewer in the admin panel', () => {
       // feature flags
       ['/admin/collections/feature-flags', 'Feature Flags'],
       [`/admin/collections/feature-flags/${await firstId(page, 'feature-flags')}`, /.+/],
+      ['/admin/collections/experiment-events', 'Experiment events'],
+      ['/admin/experiment-results', 'Experiment results'],
       // mailing: templates, emails and the outbox
       ['/admin/collections/email-templates', 'Email Templates'],
       ['/admin/collections/emails', 'Emails'],

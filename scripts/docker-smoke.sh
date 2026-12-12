@@ -16,6 +16,8 @@
 # - the read-only viewer cannot sign in, or can change a workshop,
 # - demo data that was seeded 30 days ago is installed with its first workshop session in the
 #   past, or the workshop's page does not list that session,
+# - that 30 days old data is installed with its experiment history outside the last 30 days, so
+#   the experiment results page of the admin panel would open empty,
 # - a restart moves the dates of the installed data again.
 #
 # Usage: bash scripts/docker-smoke.sh <image> [host port, default 3000]
@@ -162,9 +164,10 @@ echo "ADMIN_PASSWORD: public admin password refused, the set one works, the view
 docker stop "$NAME" >/dev/null
 
 # --- Demo data from an image that is 30 days old ------------------------------------------------
-# A copy of the image's template with `seeded-at` and every session start set 30 days back, which
-# is what a container started 30 days after the build finds. The sessions are moved here in SQL
-# and not with docker/shift-dates.mjs, so the check does not rely on the code under test.
+# A copy of the image's template with `seeded-at`, every session start and every experiment event
+# set 30 days back, which is what a container started 30 days after the build finds. They are
+# moved here in SQL and not with docker/shift-dates.mjs, so the check does not rely on the code
+# under test.
 docker volume create "$AGED_SEED_VOLUME" >/dev/null
 docker volume create "$AGED_VOLUME" >/dev/null
 docker run --rm --user 0 --entrypoint node --volume "$AGED_SEED_VOLUME:/aged" "$IMAGE" \
@@ -176,6 +179,8 @@ docker run --rm --user 0 --entrypoint node --volume "$AGED_SEED_VOLUME:/aged" "$
     fs.writeFileSync("/aged/seeded-at", new Date(seededAt.getTime() - 30 * 86_400_000).toISOString())
     const db = new DatabaseSync("/aged/kiln.db")
     db.prepare("UPDATE sessions SET starts_at = strftime(?, starts_at, ?)")
+      .run("%Y-%m-%dT%H:%M:%fZ", "-30 days")
+    db.prepare("UPDATE experiment_events SET created_at = strftime(?, created_at, ?)")
       .run("%Y-%m-%dT%H:%M:%fZ", "-30 days")
     const { first } = db.prepare("SELECT min(starts_at) AS first FROM sessions").get()
     db.close()
@@ -227,6 +232,23 @@ page="$(curl --silent --fail --max-time 60 "$BASE_URL/workshops/$slug")" ||
 grep --quiet --ignore-case "datetime=\"$starts_at\"" <<<"$page" ||
   fail "/workshops/$slug does not list the session of $starts_at"
 echo "GET /workshops/$slug lists it."
+
+# The seed generates 1,325 visitors for the homepage experiment over the 28 days before the seed
+# day (src/seed/experimentEvents.ts). The results endpoint counts the last 30 days by default,
+# for the viewer over the seeded events only, so it finds all of them when their dates moved.
+viewer_token="$(curl --silent --max-time 60 --header 'Content-Type: application/json' \
+  --data '{"email":"viewer@kiln.test","password":"kiln-viewer"}' "$BASE_URL/api/users/login" |
+  sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
+[[ -n "$viewer_token" ]] || fail "the viewer could not sign in to the aged demo data"
+results="$(curl --silent --fail --max-time 60 --header "Authorization: JWT $viewer_token" \
+  "$BASE_URL/api/experiment-events/results?experiment=home-hero")" ||
+  fail "GET /api/experiment-events/results failed"
+grep --quiet --fixed-strings '"totals":{"exposures":1325,"visitors":1325,"conversions":147}' <<<"$results" ||
+  fail "the experiment results of the last 30 days do not hold the seeded history: ${results:0:300}"
+status="$(curl --silent --output /dev/null --max-time 60 --write-out '%{http_code}' \
+  --cookie "payload-token=$viewer_token" "$BASE_URL/admin/experiment-results")"
+[[ "$status" == "200" ]] || fail "GET /admin/experiment-results answered $status for the viewer"
+echo "Experiment results: the seeded history is inside the last 30 days."
 
 docker restart "$NAME" >/dev/null
 wait_until_healthy

@@ -2,6 +2,7 @@ import { payloadFeatureFlags } from '@xtr-dev/payload-feature-flags'
 import type { CollectionConfig, Endpoint, Plugin } from 'payload'
 
 import { isAdmin } from '@/access'
+import { resultsEndpoint } from '@/analytics/endpoint'
 import {
   assignVariant,
   EVENTS_SLUG,
@@ -10,6 +11,7 @@ import {
   isVariant,
   previewCookie,
   recordExperimentEvent,
+  RESULTS_VIEW_PATH,
   VISITOR_COOKIE,
 } from '@/lib/experiments'
 
@@ -61,7 +63,8 @@ const trackEndpoint: Endpoint = {
 
 /**
  * Exposures and conversions of the homepage hero A/B test. Written only by the tracking endpoint
- * (Local API); admins can read and clear them.
+ * (Local API) and by the seed; admins can read and clear them. The admin panel sums them up
+ * under Experiments → Experiment results (src/components/admin/experiments).
  */
 const ExperimentEvents: CollectionConfig = {
   slug: EVENTS_SLUG,
@@ -73,7 +76,12 @@ const ExperimentEvents: CollectionConfig = {
     defaultColumns: ['experiment', 'variant', 'type', 'visitorId', 'createdAt'],
   },
   access: { read: isAdmin, create: () => false, update: () => false, delete: isAdmin },
-  endpoints: [trackEndpoint],
+  endpoints: [trackEndpoint, resultsEndpoint],
+  // For the experiment results (src/analytics/sqlite.ts), which count the events of one
+  // experiment and type per day: with this index a period is a range scan instead of a read of
+  // every event of the experiment. A database kept by the Docker image gets it at the next start
+  // (docker/prepare-data.mjs).
+  indexes: [{ fields: ['experiment', 'type', 'createdAt'] }],
   fields: [
     { name: 'experiment', type: 'text', required: true, index: true },
     { name: 'variant', type: 'text', required: true, index: true },
@@ -91,9 +99,30 @@ const ExperimentEvents: CollectionConfig = {
   ],
 }
 
+/**
+ * Adds the events collection, the results view at /admin/experiment-results and its link in the
+ * panel's menu. The view decides for itself who sees what (ExperimentResultsView).
+ */
 const addExperimentEvents: Plugin = (config) => ({
   ...config,
   collections: [...(config.collections ?? []), ExperimentEvents],
+  admin: {
+    ...config.admin,
+    components: {
+      ...config.admin?.components,
+      afterNavLinks: [
+        ...(config.admin?.components?.afterNavLinks ?? []),
+        '@/components/admin/experiments/ResultsNavLink#ResultsNavLink',
+      ],
+      views: {
+        ...config.admin?.components?.views,
+        experimentResults: {
+          Component: '@/components/admin/experiments/ExperimentResultsView#ExperimentResultsView',
+          path: RESULTS_VIEW_PATH,
+        },
+      },
+    },
+  },
 })
 
 export const featureFlags: Plugin[] = [

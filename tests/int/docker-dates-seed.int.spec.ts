@@ -127,6 +127,34 @@ describe('shiftDemoDates on the seeded database', () => {
     expect(timestamps).toBeGreaterThan(300)
   })
 
+  it('moves the seeded experiment events with everything else, keeping their days apart', () => {
+    // The experiment results view groups these by UTC day (src/analytics/sqlite.ts), so the
+    // shift must keep every event's time of day and move all of them by the same whole days.
+    const old = column(before, 'experiment_events', 'created_at')
+    const moved = column(after, 'experiment_events', 'created_at')
+    expect(old).toHaveLength(1472)
+    const perDay = (cells: Cell[]) => {
+      const counts = new Map<string, number>()
+      for (const cell of cells) {
+        const day = cell.value.slice(0, 10)
+        counts.set(day, (counts.get(day) ?? 0) + 1)
+      }
+      return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b))
+    }
+    for (const [index, cell] of old.entries()) {
+      expect(new Date(moved[index].value).getTime() - new Date(cell.value).getTime()).toBe(
+        DAYS * DAY_MS,
+      )
+    }
+    const dayAfter = (day: string) =>
+      new Date(Date.parse(`${day}T00:00:00.000Z`) + DAYS * DAY_MS).toISOString().slice(0, 10)
+    expect(perDay(moved)).toEqual(perDay(old).map(([day, count]) => [dayAfter(day), count]))
+    // Still the 28 whole days before the day the data is dated from, none after it.
+    const datedFrom = new Date(seededAt.getTime() + DAYS * DAY_MS).toISOString()
+    expect(perDay(moved)).toHaveLength(28)
+    expect(moved.every((cell) => cell.value < `${datedFrom.slice(0, 10)}T00:00:00.000Z`)).toBe(true)
+  })
+
   it('leaves no text that names the old date of a session', () => {
     const sessions = column(before, 'sessions', 'starts_at').map((cell) => new Date(cell.value))
     expect(sessions.length).toBeGreaterThan(10)
