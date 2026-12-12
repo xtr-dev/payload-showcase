@@ -33,14 +33,14 @@ export const NotificationsShowcase = async () => {
     <ShowcaseSection
       id="notifications"
       pkg="@xtr-dev/payload-notifications"
-      title="An inbox for members"
-      intro="Members get in-app notifications for bookings, reminders and studio news, with a header bell, channels they choose, and optional web push."
+      title="The member inbox"
+      intro="Each member has an inbox on their My studio page for booking updates, class reminders and studio news. A bell in the site header shows how many notifications are unread."
       features={[
-        'Personal notifications (“booking confirmed”, sent when a booking is paid or refunded) and broadcasts (“kiln firing schedule changed”)',
-        'Rich-text messages written by staff in the Payload admin',
-        'Read and unread state, an unread count in the header and “mark all as read”',
-        'Channels (Bookings, Class reminders, Studio news) with per-member opt-outs: the plugin’s channel subscriptions, changed in the account settings or over REST',
-        'Optional web push via the plugin’s service worker, switched on by VAPID keys',
+        'A personal notification goes to one member, such as “Booking confirmed” when their booking is paid. A broadcast goes to every member, such as “Kiln firing schedule changed”.',
+        'Staff write messages as rich text in the admin panel.',
+        'Each notification is read or unread. The header shows the unread count, and “Mark all as read” clears it.',
+        'There are four channels: Bookings, Orders, Class reminders and Studio news. A member can turn off the last two in My studio or over REST, which is stored as the plugin’s channel subscriptions.',
+        'When the server has VAPID keys, members can also get notifications as web push, through the plugin’s service worker.',
       ]}
       usedOn={[
         ['My studio inbox', '/account#notifications'],
@@ -103,7 +103,7 @@ export const NotificationsShowcase = async () => {
 
         <div>
           <p className="text-sm font-semibold text-ink">
-            Other plugins notify members with one call:
+            Site code notifies a member with one call:
           </p>
           <pre className="mt-2 overflow-x-auto rounded-card bg-ink p-4 font-mono text-sm text-paper">
             <code>{SNIPPET}</code>

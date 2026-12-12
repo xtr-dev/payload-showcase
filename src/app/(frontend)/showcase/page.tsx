@@ -11,7 +11,7 @@ import { NotificationsShowcase } from './sections/Notifications'
 
 export const metadata: Metadata = {
   title: 'Plugin showcase',
-  description: 'Which xtr-dev Payload CMS plugin powers which part of the Kiln & Co. demo site.',
+  description: 'What each xtr-dev Payload CMS plugin does on the Kiln & Co. demo site.',
 }
 
 const SECTIONS = [
@@ -29,15 +29,16 @@ export default function ShowcasePage() {
       <section className="grain bg-ink text-paper">
         <Container className="py-16 lg:py-24">
           <p className="text-sm font-semibold tracking-[0.14em] text-ochre uppercase">
-            Behind the glaze
+            Plugin showcase
           </p>
           <h1 className="mt-3 max-w-3xl text-4xl leading-[1.05] sm:text-5xl lg:text-6xl">
-            A real studio site, built from Payload plugins.
+            What six Payload plugins do on this site
           </h1>
           <p className="mt-6 max-w-2xl text-lg text-paper/80">
-            Kiln &amp; Co. is a fictional pottery studio. Everything that isn’t pages and classes
-            (payments, email, notifications, experiments, workflows and the shop) comes from an
-            open-source xtr-dev plugin for Payload CMS.
+            Kiln &amp; Co. is a fictional pottery studio. Its workshops, sessions and bookings are
+            ordinary Payload CMS collections. Payments, email, notifications, feature flags,
+            workflows and the shop each come from an open-source xtr-dev plugin. This page has a
+            section for each plugin: what it does here and where to see it.
           </p>
           <nav aria-label="Plugins" className="mt-10">
             <ul className="flex flex-wrap gap-2">

@@ -15,7 +15,7 @@ const STEPS = [
   ],
   [
     'Return',
-    'The provider sends the visitor back to /checkout/return with the payment’s return token. The page waits until the provider reports the result.',
+    'The provider sends the visitor back to /checkout/return with a token that identifies the payment. The page waits until the provider reports the result.',
   ],
   [
     'Confirm',
@@ -64,20 +64,22 @@ export const BillingShowcase = async () => {
     <ShowcaseSection
       id="billing"
       pkg="@xtr-dev/payload-billing"
-      title="Bookings and memberships, paid"
-      intro="Every workshop seat and membership goes through a real checkout, with payments, invoices and refunds tracked in Payload."
+      title="How bookings, memberships and shop orders are paid"
+      intro="Every workshop seat, membership and shop order goes through a checkout. Payload keeps the payments, invoices and refunds."
       features={[
-        'Local test provider out of the box; Mollie with an API key, Stripe webhooks with a Stripe key',
-        'An invoice and a payment for each booking, membership month and shop order',
-        'Shop invoices list the items at their normal prices, with a coupon as the invoice’s discount',
-        'Guest invoices carry the name and email from checkout; a member’s are copied from their account',
-        'A return page that finds the payment by its return token',
-        'Admin refunds that release the seat back to the session',
-        'Members see only their own payments and invoices',
+        'Checkout runs on the plugin’s test provider, which simulates the payment. With MOLLIE_API_KEY set it goes through Mollie instead.',
+        'A Stripe key registers the Stripe provider and its webhook. Checkout does not use Stripe, because that needs a Stripe.js payment form, which this demo does not have.',
+        'A booking, a membership or a shop order gets an invoice and a payment when it is checked out.',
+        'A shop invoice lists the items at their normal prices. A discount code appears as the invoice’s discount.',
+        'A guest’s invoice carries the name and email they gave at checkout. A member’s invoice takes both from their account.',
+        'After paying, the visitor lands on a return page that finds the payment by a token in the URL.',
+        'When an admin refunds a booking, its seat goes back on sale.',
+        'Members see only their own payments and invoices.',
       ]}
       usedOn={[
         ['Workshop booking', '/workshops'],
         ['Membership', '/membership'],
+        ['Shop', '/shop'],
         ['My studio', '/account'],
       ]}
       status="live"
@@ -85,7 +87,7 @@ export const BillingShowcase = async () => {
     >
       <Card className="p-6 sm:p-8" data-testid="billing-showcase">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-display text-2xl text-ink">How a booking is paid</h3>
+          <h3 className="font-display text-2xl text-ink">One booking, step by step</h3>
           <Badge tone="glaze">Checkout: {provider === 'test' ? 'test provider' : 'Mollie'}</Badge>
         </div>
         <ol className="mt-6 space-y-4">
@@ -135,8 +137,8 @@ export const BillingShowcase = async () => {
         </div>
 
         <p className="mt-6 text-sm text-ink-soft">
-          The test provider is simulated: its checkout page lets you pick a payment method and an
-          outcome (paid, declined, cancelled…) and no money moves. Sign in as{' '}
+          The test provider’s checkout page lets you pick a payment method and an outcome (paid,
+          declined, cancelled…). No money moves. Sign in as{' '}
           <code className="font-mono">mara@kiln.test</code> for a payment history with a partial
           refund, or as <code className="font-mono">admin@kiln.test</code> and open a paid booking
           in the{' '}
@@ -146,9 +148,7 @@ export const BillingShowcase = async () => {
           >
             admin
           </Link>{' '}
-          to refund it. Set <code className="font-mono">MOLLIE_API_KEY</code> to check out through
-          Mollie instead. Stripe is wired for its webhooks only: its provider returns a
-          PaymentIntent that needs a Stripe.js payment form, which this demo doesn’t ship.
+          to refund it.
         </p>
       </Card>
     </ShowcaseSection>

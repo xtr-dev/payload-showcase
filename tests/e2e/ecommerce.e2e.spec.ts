@@ -421,7 +421,7 @@ test.describe('Shop (payload-ecommerce)', () => {
     const section = page.locator('#ecommerce')
     await expect(section.getByText('Live', { exact: true })).toBeVisible()
     const demo = section.getByTestId('ecommerce-showcase')
-    await expect(demo).toContainText('From cart to doorstep')
+    await expect(demo).toContainText('What happens to an order')
     await expect(demo).toContainText('Products for sale')
     await section.getByRole('link', { name: 'Visit the shop' }).click()
     await page.waitForURL('**/shop')

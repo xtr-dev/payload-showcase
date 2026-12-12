@@ -140,8 +140,7 @@ const templates = (featured: Workshop | undefined) => [
         ],
       },
       {
-        quote:
-          'Can’t make it after all? Let us know, and we’ll offer your seat to the waiting list.',
+        quote: 'Can’t make it after all? Let us know, so someone else can have your seat.',
       },
       [{ a: 'See your booking', href: '{{siteUrl}}/account' }],
     ),

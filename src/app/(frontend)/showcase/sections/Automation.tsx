@@ -10,6 +10,7 @@ import {
   automationWorkflows,
   KILN_ALERT_THRESHOLD_C,
   KILN_ALERT_WEBHOOK_PATH,
+  UNPAID_ORDER_MINUTES,
   WORKFLOW_SLUGS,
 } from '@/seed/automation'
 
@@ -40,23 +41,21 @@ export const AutomationShowcase = async () => {
     <ShowcaseSection
       id="automation"
       pkg="@xtr-dev/payload-automation"
-      title="Workflows that run themselves"
-      intro="Studio routines as code-defined workflows that build on the other plugins: a confirmed booking gets a what-to-bring note in the member’s inbox and a studio log entry, a hot kiln pages the technician and posts studio news, and every morning a report on the day ahead lands in the studio log."
+      title="Workflows started by a booking, a webhook or a schedule"
+      intro="Seven workflows, defined in code, do the studio’s routine jobs. They run when a booking or a shop order is paid, when the kiln reports a high temperature, when the opening hours change, and on a schedule."
       features={[
-        'Collection-hook trigger with a JSONata condition: a booking moving to paid',
-        'Works with mailing and notifications: checks their confirmation email and inbox message, adds tips without duplicating either',
-        'Webhook trigger behind a hashed secret: kiln alerts that page the technician and broadcast studio news',
-        'Global-hook trigger: opening hours changed in Site settings',
-        'Scheduled (cron) trigger in the studio’s timezone: a morning report at 07:00, fired by Payload’s job scheduler',
-        'Schedules run from the moment the server starts: instrumentation.ts boots Payload with its job crons, no first visitor needed',
-        'Manual run from server code, behind an admin-only button',
-        'Read, create, send-email and HTTP request steps, with dependencies, step conditions and step outputs',
-        'Step retries, error handling and a run timeout, declared with each workflow in code: the pager call is tried up to three times before the alert run fails',
-        'A custom step: the shop’s own task that releases unpaid orders, run every minute',
-        'Idle runs discarded: a minute with no order to release leaves nothing in the run history',
-        'Run history with every step’s result, here and in the admin panel',
-        'Field policy: workflows see four fields of a shop order and nothing else of it, so its access token and the customer’s details never reach a run, a step or an expression',
-        'Run as: the seeded workflows act with full access, a workflow an admin builds acts with that admin’s own',
+        'A collection hook with a JSONata condition starts a workflow when a booking moves to paid.',
+        'That workflow checks that the mailing plugin queued the confirmation email and the notifications plugin posted the inbox message. Then it sends the member a what-to-bring note, unless it sent one before.',
+        `A webhook behind a hashed secret takes kiln readings. A reading at or above ${KILN_ALERT_THRESHOLD_C} °C pages the technician and posts studio news to the members.`,
+        'A global hook starts a workflow when the opening hours change in Site settings.',
+        'A cron trigger in the studio’s timezone writes a morning report at 07:00. Payload’s job scheduler fires it, and instrumentation.ts boots Payload with its job crons when the server starts, so schedules do not wait for the first visitor.',
+        'A manual trigger runs the studio digest from server code, behind a button that only admins see.',
+        'The steps read documents, create documents, call an HTTP endpoint and send email through a custom step. A step can depend on other steps, carry a condition and use the output of earlier steps.',
+        'Each workflow declares its error handling and a run timeout in code. The pager call also declares retries: it is tried up to three times before the alert run fails.',
+        `A second custom step cancels shop orders left unpaid for ${UNPAID_ORDER_MINUTES} minutes. It runs every minute, and a run that cancelled nothing is discarded, so it leaves nothing in the run history.`,
+        'Every other run is kept with the result of each step, on this page and in the admin panel.',
+        'A field policy lets workflows see four fields of a shop order and nothing else. The order’s secret access token and the customer’s details never reach a run, a step or an expression.',
+        'The seeded workflows act with full access. A workflow that an admin builds in the admin panel acts with that admin’s own access.',
       ]}
       usedOn={[
         ['Run history', '/showcase/automation'],
@@ -69,11 +68,12 @@ export const AutomationShowcase = async () => {
       <div className="space-y-6">
         <Card as="section" className="p-6" aria-labelledby="automation-workflows-heading">
           <h3 id="automation-workflows-heading" className="text-2xl text-ink">
-            Seven workflows, seeded from code
+            The seven workflows
           </h3>
           <p className="mt-2 text-sm text-ink-soft">
-            Defined in <code className="font-mono">src/seed/automation.ts</code> and created by the
-            plugin on boot. They are read-only in the admin panel.
+            They are defined in <code className="font-mono">src/seed/automation.ts</code>. The
+            plugin creates them when the server starts, updates them when that file changes, and
+            keeps them read-only in the admin panel.
           </p>
           <ul className="mt-4 space-y-3">
             {WORKFLOWS.map((workflow) => (
@@ -130,7 +130,7 @@ export const AutomationShowcase = async () => {
 
         <Card as="section" className="p-6" aria-labelledby="automation-try-heading">
           <h3 id="automation-try-heading" className="text-2xl text-ink">
-            Try it
+            Start a run yourself
           </h3>
           <ul className="prose-kiln mt-3 text-base">
             <li>
@@ -165,18 +165,10 @@ export const AutomationShowcase = async () => {
           )}
         </Card>
 
-        <Alert tone="warning" title="Not shown, because it doesn’t work yet">
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            <li>
-              Manual triggers can only be started from server code. The admin panel has no run
-              button, so the digest button above calls the plugin’s server API.
-            </li>
-            <li>
-              Seeded workflows are created once and not updated when their code changes. Delete{' '}
-              <code className="font-mono">kiln.db*</code> and run{' '}
-              <code className="font-mono">pnpm seed</code> to pick up changes.
-            </li>
-          </ul>
+        <Alert tone="warning" title="What the plugin cannot do yet">
+          A manual trigger can only be started from server code. The admin panel has no run button,
+          so the “Run the studio digest now” button that admins get on this page calls the plugin’s
+          server API.
         </Alert>
       </div>
     </ShowcaseSection>

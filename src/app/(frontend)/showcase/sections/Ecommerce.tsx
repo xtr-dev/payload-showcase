@@ -8,23 +8,23 @@ import { ShowcaseSection } from '../ShowcaseSection'
 const STEPS = [
   [
     'Cart',
-    'Adding a mug creates a cart for the browser’s visitor cookie. The plugin’s helpers keep its lines and subtotal; the site never takes a cart id or a price from the request.',
+    'Adding a mug creates a cart for the browser’s visitor cookie. The plugin’s helpers keep its lines and subtotal, and the site never takes a cart id or a price from the request.',
   ],
   [
     'Checkout',
-    'A guest or a member gives an address. The plugin turns the cart into an order: it prices the lines from the products, applies the coupon and takes the stock.',
+    'A guest or a member gives an address. The plugin turns the cart into an order: it prices the lines from the products, applies the discount code and takes the stock.',
   ],
   [
     'Pay',
     'The order gets an invoice and a payment from payload-billing. When the payment succeeds, a hook marks the order paid; when it fails, the order is cancelled and the plugin restocks it. The provider sends the customer back with the payment’s return token, which lets their browser open the order for an hour.',
   ],
   [
-    'Tell',
+    'Notify',
     'A paid order is confirmed by email (payload-mailing). When an admin sets it to shipped, a second email goes out, to guests too, and a member also hears about it in their inbox (payload-notifications).',
   ],
   [
-    'Watch',
-    `Two payload-automation workflows keep an eye on the shelf: one warns the admin when a sold product runs low, the other releases orders left unpaid for ${STALE_ORDER_MINUTES} minutes.`,
+    'Automate',
+    `Two payload-automation workflows run in the background. One warns the admin when a product in a paid order runs low on stock, and the other cancels orders left unpaid for ${STALE_ORDER_MINUTES} minutes.`,
   ],
 ] as const
 
@@ -66,21 +66,21 @@ export const EcommerceShowcase = async () => {
     <ShowcaseSection
       id="ecommerce"
       pkg="@xtr-dev/payload-ecommerce"
-      title="A studio shop"
-      intro="Mugs, bowls, tools and clay: products with glazes and stock, a cart for guests and members, discount codes and orders, wired to the other five plugins."
+      title="The studio shop"
+      intro="The shop sells the studio’s mugs, bowls, tools and clay. Products, carts, discount codes and orders come from the ecommerce plugin. The other five plugins take the payment, send the emails and inbox messages, switch the shop on and watch the stock."
       features={[
-        'Products with variants that carry their own price and stock, and categories to browse by',
-        'A cart per browser that works without an account, changed only through server actions',
-        'Orders created from the cart on the server: prices, coupon and stock are the plugin’s work',
-        'Coupons: a percentage, a fixed amount with a minimum, and free shipping',
-        'A refused code comes with the plugin’s reason, which the shop turns into its own message: “Sign in to use this code”, “This code works from €40”',
-        'An order that loses the last piece to someone else is rejected with its cause, so checkout can say which item and how many are left',
-        'An access token on every order, hidden from the API and the admin panel, that lets a guest open their order from the link in their email',
-        'That token stays out of everything staff can read: payments carry billing’s return token instead, and order emails are stored with a placeholder that is filled in only as they are sent',
-        'An order’s email address and member are fixed once the order is placed, so nobody can redirect its emails, and the link in them, to another mailbox or account',
-        'Stock that is taken when an order is placed and put back when it is cancelled or refunded',
-        'Secure defaults: the public reads active products only; carts, orders and coupons are closed',
-        `Integer cents with VAT included, flat ${formatPrice(SHIPPING_FLAT)} shipping and free from ${formatPrice(FREE_SHIPPING_FROM)}`,
+        'A product can have variants with their own stock and price: the Speckled mug comes in three glazes, and the cobalt one costs more. Products are grouped in categories.',
+        'Each browser has a cart that works without an account. Only server actions change it.',
+        'The plugin creates the order from the cart on the server and sets the prices, the discount and the stock itself.',
+        'There are three kinds of discount code: a percentage, a fixed amount with a minimum order, and free shipping.',
+        'When a code is refused, the plugin gives a reason and the shop turns it into a message of its own, such as “This code works from €40.”',
+        'An order that loses the last piece to someone else is rejected with its cause, so checkout can say which item it was.',
+        'Every order has an access token, hidden from the API and the admin panel. The link in the order email carries it, which is how a guest opens their order.',
+        'That token stays out of everything staff can read. Payments carry a separate return token from the billing plugin, and order emails are stored with a placeholder that is filled in only as they are sent.',
+        'An order’s email address and member are fixed once the order is placed, so nobody can redirect its emails, and the link in them, to another mailbox or account.',
+        'Stock is taken when an order is placed and put back when it is cancelled or refunded.',
+        'Visitors can read categories and active products, and nothing else. A member can read their own cart and orders. Only admins can read discount codes.',
+        `Prices are stored in whole cents and include VAT. Shipping costs ${formatPrice(SHIPPING_FLAT)} and is free from ${formatPrice(FREE_SHIPPING_FROM)}.`,
       ]}
       usedOn={[
         ['Shop', '/shop'],
@@ -92,7 +92,7 @@ export const EcommerceShowcase = async () => {
       tone="bisque"
     >
       <Card className="p-6 sm:p-8" data-testid="ecommerce-showcase">
-        <h3 className="font-display text-2xl text-ink">From cart to doorstep</h3>
+        <h3 className="font-display text-2xl text-ink">What happens to an order</h3>
         <ol className="mt-6 space-y-4">
           {STEPS.map(([title, text], i) => (
             <li key={title} className="grid grid-cols-[2rem_1fr] gap-3">

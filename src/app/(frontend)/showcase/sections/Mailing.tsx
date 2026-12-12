@@ -51,17 +51,18 @@ export const MailingShowcase = async () => {
     <ShowcaseSection
       id="mailing"
       pkg="@xtr-dev/payload-mailing"
-      title="Emails from templates"
-      intro="Booking confirmations, class reminders, a welcome email and a monthly newsletter, written as rich-text templates in the admin panel and delivered through Payload’s job queue."
+      title="The emails the studio sends"
+      intro="Every email the site sends is a template that staff edit in the admin panel. Payload’s job queue delivers it, straight away or at a scheduled time."
       features={[
-        'Seven Liquid templates with variables, filters and conditionals, wrapped in a shared Kiln & Co. layout',
-        'Rich-text template editing in the admin panel, with a live preview from sample variables',
-        'Booking confirmations sent from site code with sendEmail when payment settles, on their own priority queue',
-        'Class reminders scheduled 24 hours before each session, and the newsletter scheduled for the 1st of the month',
-        'Queued delivery through Payload jobs; processImmediately for the newsletter confirmation',
-        'Newsletter opt-in and opt-out in My studio, honoured for issues that are already scheduled',
-        'Captured locally in development: no SMTP needed',
-        'Shop order emails are stored with a placeholder in their order link; a beforeSend hook puts the secret in as the message leaves, so staff reading the emails collection never see it',
+        'Seven templates: booking confirmation, class reminder, welcome email, newsletter, newsletter confirmation, shop order confirmation and order shipped.',
+        'The templates are written in Liquid, with variables, filters and conditionals, and share one Kiln & Co. layout.',
+        'Staff edit a template as rich text in the admin panel and see a live preview filled with sample variables.',
+        'A booking confirmation is sent with sendEmail when the booking is paid, on a priority queue.',
+        'A class reminder is scheduled for 24 hours before the session. The seed schedules one newsletter for the 1st of next month.',
+        'Payload’s job queue delivers the email. The newsletter confirmation skips the queue with processImmediately.',
+        'Members subscribe to and unsubscribe from the newsletter in My studio. Unsubscribing also takes them off an issue that is already scheduled.',
+        'Without SMTP settings no email leaves the server. Every message is captured and can be read in the demo mailbox.',
+        'A shop order email is stored with a placeholder where the secret of its order link goes. A beforeSend hook fills it in as the message leaves, so staff who read the emails collection never see the secret.',
       ]}
       usedOn={[
         ['My studio settings', '/account#settings'],

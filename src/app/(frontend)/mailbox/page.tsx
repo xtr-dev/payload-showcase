@@ -86,10 +86,7 @@ export default async function MailboxPage({
 
   return (
     <Container className="py-12 lg:py-16">
-      <p className="text-sm font-semibold tracking-[0.14em] text-clay uppercase">
-        Captured, not sent
-      </p>
-      <h1 className="mt-2 text-4xl text-ink sm:text-5xl">Demo mailbox</h1>
+      <h1 className="text-4xl text-ink sm:text-5xl">Demo mailbox</h1>
       <p className="mt-4 max-w-2xl text-lg text-ink-soft">
         {isAdmin
           ? 'Every email the site has sent, as the capturing transport received it.'

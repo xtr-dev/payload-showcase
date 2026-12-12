@@ -11,7 +11,7 @@ test.describe('home', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get your hands in the clay.')
     const featured = page.getByRole('region', { name: 'Start here' })
     await expect(featured.getByRole('article')).toHaveCount(3)
-    await expect(page.getByRole('region', { name: /Made by our students/ })).toBeVisible()
+    await expect(page.getByRole('region', { name: /What our students say/ })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Main' }).first()).toBeVisible()
   })
 })

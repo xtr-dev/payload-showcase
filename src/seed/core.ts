@@ -205,7 +205,7 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
         eyebrow: 'New to pottery?',
         heading: 'Your first bowl is one evening away.',
         subheading:
-          'No experience needed. We provide the clay, the wheel and the patience — you bring curiosity. Seats are limited to eight per class.',
+          'No experience needed. We provide the clay, a wheel and an apron, and we fire and glaze your best piece afterwards. The class has eight seats.',
         ctaLabel: 'Book a beginner class',
         ctaHref: `/workshops/${workshops[0].slug}`,
       },
@@ -214,7 +214,7 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
       about: {
         heading: 'A small studio with a big kiln',
         body: richText(
-          'Kiln & Co. started in 2019 in a former boat shed. Today it is a working studio with eight wheels, a glaze kitchen and two electric kilns, run by potters Ilse and Noor.',
+          'Kiln & Co. started in 2019 in a former boat shed. Today it is a working studio with eight wheels, a glaze kitchen and three kilns (gas, electric and wood), run by potters Ilse and Noor.',
           'We keep classes small so there is time for everyone, and we fire everything you make in our own kilns. Members use the studio during opening hours and help shape what we teach next.',
         ),
         image: aboutImage.id,
@@ -228,7 +228,7 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
     data: {
       siteName: 'Kiln & Co.',
       tagline: 'Pottery workshops & studio membership by the sea',
-      announcement: 'New: the Six-Week Wheel Course starts again next week — four seats left.',
+      announcement: 'New dates for the Six-Week Wheel Course are open for booking.',
       contact: {
         email: 'hello@kiln.test',
         phone: '+31 23 000 0000',
