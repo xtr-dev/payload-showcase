@@ -56,6 +56,19 @@ const columnsOf = (table: string): string[] => {
   }
 }
 
+/** Names of the indexes made with CREATE INDEX on a table of the database on the volume. */
+const indexesOf = (table: string): string[] => {
+  const db = new DatabaseSync(dataFile, { readOnly: true })
+  try {
+    return db
+      .prepare("SELECT name FROM pragma_index_list(?) WHERE origin = 'c' ORDER BY name")
+      .all(table)
+      .map((index) => String(index.name))
+  } finally {
+    db.close()
+  }
+}
+
 const prepareData = (env: Record<string, string> = {}) =>
   spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', SCRIPT], {
     encoding: 'utf8',
@@ -125,6 +138,49 @@ describe('docker/prepare-data.mjs', () => {
     expect(result.stdout).toContain('Keeping the database')
     expect(result.stdout).not.toContain('starting anyway')
     expect(columnsOf('carts_items')).toEqual(['id', 'product_id', 'quantity', 'title'])
+  })
+
+  it('creates a new plain index on a kept database, also on a column it has just added', () => {
+    createDatabase(
+      path.join(dir, 'seed', 'kiln-next.db'),
+      `${TEMPLATE_SCHEMA}
+       CREATE INDEX products_title_idx ON products (title);
+       CREATE INDEX carts_items_title_quantity_idx ON carts_items (title, quantity);`,
+    )
+    fs.renameSync(path.join(dir, 'seed', 'kiln-next.db'), path.join(dir, 'seed', 'kiln.db'))
+    createDatabase(dataFile, OLD_SCHEMA)
+
+    const result = prepareData()
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('index products_title_idx')
+    expect(result.stdout).toContain('index carts_items_title_quantity_idx')
+    expect(result.stdout).toContain('Keeping the database')
+    expect(indexesOf('products')).toEqual(['products_title_idx'])
+    expect(indexesOf('carts_items')).toEqual(['carts_items_title_quantity_idx'])
+    // The rows are untouched, and a second start finds nothing left to do.
+    const db = new DatabaseSync(dataFile, { readOnly: true })
+    expect(db.prepare('SELECT count(*) AS n FROM carts_items').get()?.n).toBe(1)
+    db.close()
+    const second = prepareData()
+    expect(second.stdout).not.toContain('Added to')
+    expect(second.stdout).toContain('Keeping the database')
+  })
+
+  it('does not create a unique index, which stored rows could violate, and stops', () => {
+    createDatabase(
+      path.join(dir, 'seed', 'kiln-next.db'),
+      `${TEMPLATE_SCHEMA}
+       CREATE UNIQUE INDEX products_title_idx ON products (title);`,
+    )
+    fs.renameSync(path.join(dir, 'seed', 'kiln-next.db'), path.join(dir, 'seed', 'kiln.db'))
+    createDatabase(dataFile, OLD_SCHEMA)
+
+    const result = prepareData()
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain('missing: index products_title_idx')
+    expect(result.stderr).toContain('Not starting')
+    expect(indexesOf('products')).toEqual([])
   })
 
   it('does not add what could invalidate stored rows, and stops the container', () => {

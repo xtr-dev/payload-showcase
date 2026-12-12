@@ -1,0 +1,300 @@
+/*
+ * Styles of the experiment results page in the admin panel (ExperimentResultsView). Everything
+ * is under `.xr` and takes surfaces, text and borders from Payload's theme variables, so the
+ * page follows the panel's light and dark themes.
+ */
+
+/*
+ * One colour per variant, by its position in the experiment (./series.ts). The two sets are the
+ * same hues stepped for a light and for a dark surface; their order keeps neighbouring colours
+ * apart for colour-blind readers.
+ */
+.xr {
+  --xr-series-1: #257de0;
+  --xr-series-2: #f47230;
+  --xr-series-3: #00b894;
+  --xr-series-4: #f2a600;
+  --xr-series-5: #ee7fac;
+  --xr-series-6: #008a17;
+  --xr-series-7: #6a4ce2;
+  --xr-series-8: #ec4647;
+  padding-bottom: calc(var(--base) * 3);
+}
+
+html[data-theme='dark'] .xr {
+  --xr-series-1: #338ced;
+  --xr-series-2: #e76624;
+  --xr-series-3: #00a888;
+  --xr-series-4: #d28e05;
+  --xr-series-5: #e24d8b;
+  --xr-series-6: #0aac23;
+  --xr-series-7: #9887ef;
+  --xr-series-8: #eb6263;
+}
+
+.xr h1 {
+  margin: calc(var(--base) * 1.5) 0 calc(var(--base) * 0.5);
+}
+
+.xr h2 {
+  margin: calc(var(--base) * 2) 0 calc(var(--base) * 0.5);
+  font-size: 1.5rem;
+}
+
+.xr h3 {
+  margin: calc(var(--base) * 1.5) 0 calc(var(--base) * 0.5);
+  font-size: 1.15rem;
+}
+
+.xr p,
+.xr li {
+  max-width: 46rem;
+  line-height: 1.55;
+}
+
+.xr p {
+  margin: 0 0 calc(var(--base) * 0.6);
+}
+
+.xr a:not(.xr-pill) {
+  text-decoration: underline;
+}
+
+.xr-lead {
+  color: var(--theme-elevation-800);
+}
+
+.xr-muted {
+  color: var(--theme-elevation-650);
+}
+
+.xr-status {
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--theme-elevation-250);
+  border-radius: 999px;
+  color: var(--theme-elevation-800);
+  font-size: 0.8rem;
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+.xr-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: calc(var(--base) * 0.75) 0;
+}
+
+.xr-pill {
+  padding: 0.35rem 0.85rem;
+  border: 1px solid var(--theme-elevation-250);
+  border-radius: 999px;
+  color: var(--theme-text);
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.xr-pill:hover {
+  border-color: var(--theme-elevation-500);
+}
+
+.xr-pill[aria-current='true'] {
+  border-color: var(--theme-text);
+  background: var(--theme-text);
+  color: var(--theme-bg);
+}
+
+.xr-empty {
+  padding: calc(var(--base) * 1.25);
+  border: 1px dashed var(--theme-elevation-250);
+  border-radius: 6px;
+  color: var(--theme-elevation-800);
+}
+
+.xr-warning {
+  padding: calc(var(--base) * 0.75) var(--base);
+  border: 1px solid var(--theme-warning-500);
+  border-radius: 6px;
+  background: var(--theme-warning-100);
+}
+
+/* Wide content scrolls sideways inside its own box instead of widening the page. */
+.xr-scroll {
+  overflow-x: auto;
+}
+
+.xr-scroll--days {
+  max-height: 330px;
+  overflow-y: auto;
+  border: 1px solid var(--theme-elevation-150);
+  border-radius: 6px;
+}
+
+.xr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.xr-table th,
+.xr-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--theme-elevation-150);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.xr-table th:first-child {
+  text-align: left;
+}
+
+.xr-table thead th {
+  color: var(--theme-elevation-800);
+  font-weight: 600;
+}
+
+.xr-table tbody th {
+  font-weight: 400;
+}
+
+.xr-table tfoot th,
+.xr-table tfoot td {
+  border-bottom: 0;
+  font-weight: 600;
+}
+
+/* The header and the totals stay in view while the days scroll between them. */
+.xr-scroll--days thead th {
+  position: sticky;
+  top: 0;
+  background: var(--theme-bg);
+}
+
+.xr-scroll--days tfoot th,
+.xr-scroll--days tfoot td {
+  position: sticky;
+  bottom: 0;
+  border-top: 1px solid var(--theme-elevation-250);
+  background: var(--theme-bg);
+}
+
+.xr-variant {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.xr-swatch {
+  flex: none;
+  width: 28px;
+  height: 10px;
+}
+
+.xr-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.xr-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: calc(var(--base) * 1.5);
+}
+
+.xr-panel {
+  min-width: 0;
+}
+
+.xr-chart {
+  display: block;
+  width: 100%;
+  min-width: 520px;
+  max-width: 640px;
+  height: auto;
+}
+
+.xr-chart text {
+  fill: var(--theme-elevation-800);
+  font-size: 12px;
+}
+
+.xr-chart .xr-chart__end-label {
+  fill: var(--theme-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.xr-chart__grid {
+  stroke: var(--theme-elevation-150);
+  stroke-width: 1;
+}
+
+.xr-chart__baseline {
+  stroke: var(--theme-elevation-400);
+  stroke-width: 1;
+}
+
+.xr-chart__line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.xr-chart__interval {
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+
+/* A ring in the surface colour keeps a dot readable where it sits on a line. */
+.xr-chart__end {
+  stroke: var(--theme-bg);
+  stroke-width: 2;
+}
+
+/* Today's count so far: an open dot, apart from the line of the whole days. */
+.xr-chart__today {
+  fill: var(--theme-bg);
+  stroke-width: 2;
+}
+
+.xr-chart__day {
+  fill: transparent;
+}
+
+.xr-chart__day:hover {
+  fill: var(--theme-elevation-500);
+  fill-opacity: 0.12;
+}
+
+.xr-method {
+  margin-top: calc(var(--base) * 2.5);
+  padding-top: calc(var(--base) * 0.5);
+  border-top: 1px solid var(--theme-elevation-150);
+}
+
+.xr-method ul {
+  margin: 0 0 var(--base);
+  padding-left: 1.2rem;
+}
+
+.xr-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.xr-note {
+  font-size: 0.85rem;
+}

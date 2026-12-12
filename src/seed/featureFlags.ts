@@ -3,6 +3,7 @@ import type { Payload } from 'payload'
 import { EVENTS_SLUG, FLAGS_SLUG } from '@/lib/experiments'
 import type { FeatureFlag } from '@/payload-types'
 
+import { seedExperimentEvents } from './experimentEvents'
 import type { SeedContext } from './types'
 
 type FlagSeed = Omit<FeatureFlag, 'id' | 'createdAt' | 'updatedAt'>
@@ -56,9 +57,10 @@ export const FLAG_SEEDS: FlagSeed[] = [
 ]
 
 /**
- * Seeds the feature flags. Flags are upserted by name, so the seed also works without `reset` on
- * a database that already has them. With `reset`, all flags and recorded experiment events are
- * removed first.
+ * Seeds the feature flags and four weeks of demo history for the homepage hero experiment
+ * (./experimentEvents.ts). Flags are upserted by name, so the seed also works without `reset` on
+ * a database that already has them. With `reset`, all flags and all experiment events, recorded
+ * and generated, are removed first.
  */
 export const seedFeatureFlags = async (
   payload: Payload,
@@ -66,7 +68,9 @@ export const seedFeatureFlags = async (
   { reset }: { reset: boolean },
 ): Promise<void> => {
   if (reset) {
-    await payload.delete({ collection: EVENTS_SLUG, where: { id: { exists: true } } })
+    // Through the database adapter: the collection has no hooks, and deleting the generated
+    // history document by document takes seconds.
+    await payload.db.deleteMany({ collection: EVENTS_SLUG, where: {} })
     await payload.delete({ collection: FLAGS_SLUG, where: { id: { exists: true } } })
   }
   for (const flag of FLAG_SEEDS) {
@@ -81,5 +85,6 @@ export const seedFeatureFlags = async (
       await payload.create({ collection: FLAGS_SLUG, data: flag })
     }
   }
-  payload.logger.info(`Seeded ${FLAG_SEEDS.length} feature flags.`)
+  const events = await seedExperimentEvents(payload)
+  payload.logger.info(`Seeded ${FLAG_SEEDS.length} feature flags and ${events} experiment events.`)
 }

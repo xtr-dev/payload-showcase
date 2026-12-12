@@ -139,8 +139,7 @@ const isViewer = (req: PayloadRequest): boolean => isViewerUser(getUser(req))
 const demoDataField: Field = {
   name: DEMO_DATA_FIELD,
   type: 'checkbox',
-  // No index: the Docker image adds a new optional column to a database it keeps, and stops
-  // on a new index (docker/prepare-data.mjs). These collections are small.
+  // No index: these collections are small.
   defaultValue: false,
   label: 'Demo data',
   access: {
@@ -319,6 +318,10 @@ export const VIEWER_ENDPOINTS = new Set([
   'media: get /file/:filename',
   // The public flag evaluation the site's client hooks use. Reads flags, writes nothing.
   'feature-flags: get /evaluate',
+  // The numbers of the experiment results view. Aggregates only, and counted over the events
+  // the caller may read: the handler asks this collection's read access, which for the viewer
+  // is "seeded events only" (src/analytics/results.ts).
+  'experiment-events: get /results',
   // The viewer's own panel preferences, see VIEWER_COLLECTIONS.
   'payload-preferences: get /:key',
   'payload-preferences: post /:key',

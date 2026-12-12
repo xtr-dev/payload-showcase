@@ -41,6 +41,9 @@ export const FLAGS_SLUG = 'feature-flags'
 /** Slug of the site collection that stores A/B test exposures and conversions. */
 export const EVENTS_SLUG = 'experiment-events'
 
+/** Path of the experiment results view below the admin route (`/admin/experiment-results`). */
+export const RESULTS_VIEW_PATH = '/experiment-results'
+
 /** Random per-browser id, set by src/proxy.ts. Experiments and rollouts bucket on it. */
 export const VISITOR_COOKIE = 'kiln_vid'
 /** Visitor cookie lifetime: half a year, so an assignment survives between visits. */
@@ -128,7 +131,11 @@ export interface VariantResult {
   rate: number | null
 }
 
-/** Exposures, conversions and conversion rate per variant of an experiment. */
+/**
+ * Exposures, conversions and conversion rate per variant of an experiment, over the visits to
+ * this site: the events the seed made as demo history are left out. The public /showcase page
+ * shows these. The admin panel's results view (src/analytics) counts the seeded history too.
+ */
 export const getExperimentResults = async (
   payload: Payload,
   experiment: ExperimentName,
@@ -142,6 +149,7 @@ export const getExperimentResults = async (
           experiment: { equals: experiment },
           variant: { equals: variant },
           type: { equals: type },
+          demoData: { not_equals: true },
         },
       })
     ).totalDocs

@@ -338,6 +338,62 @@ describe('endpoints', () => {
     for (const listed of VIEWER_ENDPOINTS) expect(open, listed).toContain(listed)
   })
 
+  // The list of exceptions itself. An endpoint is added to VIEWER_ENDPOINTS on purpose, with a
+  // test of what it gives the viewer; this fails when the list changes without this line.
+  it('allows by name exactly the endpoints that were reviewed', () => {
+    expect([...VIEWER_ENDPOINTS].sort()).toEqual([
+      // Aggregates over the events the viewer may read; "the experiment results" below and
+      // experiment-results.int.spec.ts hold it to the seeded events.
+      'experiment-events: get /results',
+      'feature-flags: get /evaluate',
+      'media: get /file/:filename',
+      'payload-preferences: delete /:key',
+      'payload-preferences: get /:key',
+      'payload-preferences: post /:key',
+      'root: get /access',
+      'root: post /mailing/preview-template',
+    ])
+  })
+
+  describe('the experiment results', () => {
+    it('gives the viewer totals of the seeded events and no event or visitor id', async () => {
+      // A visit after the seed, which the viewer must not be able to count.
+      await payload.create({
+        collection: 'experiment-events',
+        data: {
+          experiment: 'home-hero',
+          variant: 'a',
+          type: 'exposure',
+          visitorId: 'a-visitor-after-the-seed',
+        },
+      })
+      const res = await rest('/experiment-events/results?experiment=home-hero&range=all')
+      expect(res.status).toBe(200)
+      const report = JSON.parse(res.body) as {
+        totals: { exposures: number; visitors: number; conversions: number }
+      }
+      const seeded = await payload.count({
+        collection: 'experiment-events',
+        where: { demoData: { equals: true }, type: { equals: 'exposure' } },
+      })
+      expect(seeded.totalDocs).toBeGreaterThan(1000)
+      expect(report.totals.exposures).toBe(seeded.totalDocs)
+      expect(report.totals.visitors).toBe(seeded.totalDocs)
+      expect(res.body).not.toContain('a-visitor-after-the-seed')
+      expect(res.body).not.toContain('visitorId')
+      // The collection's own list gives the viewer the same count: one rule for both.
+      const list = await rest('/experiment-events/count?where[type][equals]=exposure')
+      expect(JSON.parse(list.body).totalDocs).toBe(seeded.totalDocs)
+    })
+
+    it('is a read: it accepts no other method', async () => {
+      for (const method of ['POST', 'PATCH', 'DELETE'] as const) {
+        const res = await rest('/experiment-events/results', { method, body: {} })
+        expect(res.status, method).not.toBe(200)
+      }
+    })
+  })
+
   // The same through the router, for the endpoints the site and the plugins add and a sample of
   // Payload's own. A body is sent where the real handler would need one, to show that the
   // refusal does not depend on it.

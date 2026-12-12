@@ -15,6 +15,9 @@
  * - adds the columns a newer version of the site introduced, when they can be added without
  *   touching a stored row: optional columns of tables the database already has (payload-ecommerce
  *   0.6 added `carts_items.title` this way). It does so whatever ON_SCHEMA_CHANGE says;
+ * - adds the indexes a newer version introduced, when they cannot fail on the stored rows:
+ *   indexes that are not unique, on columns the database has by then (the experiment results
+ *   view added one on `experiment_events` this way). Also whatever ON_SCHEMA_CHANGE says;
  * - lists the differences that remain and follows ON_SCHEMA_CHANGE:
  *     fail    (default) exit without starting the server, so the data is untouched and the
  *             problem is visible instead of every page failing;
@@ -148,8 +151,8 @@ const quoteIdentifier = (name) => `"${name.replaceAll('"', '""')}"`
  * is what Payload's own schema push does for a new optional field, which the production server
  * never runs.
  *
- * Anything else (a new table, a required column, a relationship, an index, a changed or dropped
- * column) is left for `schemaDifferences` to report. All columns are added in one transaction;
+ * Anything else (a new table, a required column, a relationship, a changed or dropped column)
+ * is left for `schemaDifferences` to report; indexes are `addPlainIndexes`' job. All columns are added in one transaction;
  * when a statement fails nothing is changed and the differences are reported as they were.
  * Returns the names of the added columns as "table.column".
  */
@@ -190,6 +193,63 @@ const addOptionalColumns = (dataFile) => {
     } catch (error) {
       db.exec('ROLLBACK')
       log(`Could not add the new optional columns (${error.message}); nothing was changed.`)
+      return []
+    }
+  } finally {
+    db.close()
+  }
+  return statements.map((statement) => statement.name)
+}
+
+/**
+ * Creates the indexes that the template has and the database on the volume lacks, where that
+ * cannot fail or change what a query returns: the index is not unique (a unique index is refused
+ * by rows that already repeat a value, and from then on refuses writes the old version allowed),
+ * its table exists, and every column it names exists. An index only makes queries faster, and
+ * building one reads the rows without changing them. This is what Payload's schema push does for
+ * a new `index: true` or `indexes` entry, which the production server never runs.
+ *
+ * Call it after `addOptionalColumns`, so an index on a column that was just added is created
+ * too. The statements are the template's own `CREATE INDEX` text. All indexes are created in one
+ * transaction; when a statement fails nothing is changed and the differences are reported as
+ * they were. Returns the names of the created indexes.
+ */
+const addPlainIndexes = (dataFile) => {
+  const template = new DatabaseSync(SEED_DB, { readOnly: true })
+  const statements = []
+  try {
+    const actual = readSchema(dataFile)
+    const indexes = template
+      .prepare(
+        "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL",
+      )
+      .all()
+    const indexesOf = template.prepare('SELECT * FROM pragma_index_list(?)')
+    const indexColumnsOf = template.prepare('SELECT name FROM pragma_index_info(?) ORDER BY seqno')
+    for (const { name, tbl_name: table, sql } of indexes) {
+      if (actual.has(`index ${name}`) || !actual.has(`table ${table}`)) continue
+      const listed = indexesOf.all(table).find((index) => index.name === name)
+      if (!listed || listed.unique || listed.partial) continue
+      const columns = indexColumnsOf.all(name).map((column) => column.name)
+      // A null name is an index on an expression, which this script does not try to judge.
+      if (columns.some((column) => column === null || !actual.has(`column ${table}.${column}`)))
+        continue
+      statements.push({ name, sql })
+    }
+  } finally {
+    template.close()
+  }
+  if (statements.length === 0) return []
+
+  const db = new DatabaseSync(dataFile)
+  try {
+    db.exec('BEGIN')
+    try {
+      for (const { sql } of statements) db.exec(sql)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      log(`Could not create the new indexes (${error.message}); nothing was changed.`)
       return []
     }
   } finally {
@@ -369,11 +429,12 @@ const main = () => {
 
   let differences
   try {
-    const added = addOptionalColumns(dataFile)
+    const added = [
+      ...addOptionalColumns(dataFile).map((name) => `column ${name}`),
+      ...addPlainIndexes(dataFile).map((name) => `index ${name}`),
+    ]
     if (added.length > 0) {
-      log(
-        `Added to ${dataFile} what this version of the site introduced: column ${added.join(', column ')}.`,
-      )
+      log(`Added to ${dataFile} what this version of the site introduced: ${added.join(', ')}.`)
     }
     differences = schemaDifferences(dataFile)
   } catch (error) {
