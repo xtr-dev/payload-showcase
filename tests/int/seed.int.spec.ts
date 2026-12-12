@@ -1,10 +1,15 @@
+import fs from 'fs'
+import path from 'path'
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { configuredDemoAccounts, getDemoAccounts } from '@/lib/demoAccounts'
+import type { Media } from '@/payload-types'
 import { seed } from '@/seed'
 import { MEMBERSHIP_PLANS, SEED_USERS, WORKSHOPS } from '@/seed/data'
 import { PRODUCT_SEEDS } from '@/seed/ecommerce'
+import { PHOTO_DIR } from '@/seed/media'
+import { PHOTOS } from '@/seed/photos'
 
 import { getTestPayload, type TestPayload } from '../helpers/payload'
 
@@ -44,8 +49,9 @@ describe('seed', () => {
       workshops: WORKSHOPS.length + 1, // plus one draft
       sessions: sessionCount,
       bookings: 3,
-      // One per workshop and per shop product, plus hero and about art.
-      media: WORKSHOPS.length + PRODUCT_SEEDS.length + 2,
+      // One per workshop and per shop product, plus the two homepage heroes, the two pictures
+      // of the homepage's studio section, and the membership and gift card pages.
+      media: WORKSHOPS.length + PRODUCT_SEEDS.length + 6,
       plans: MEMBERSHIP_PLANS.length,
     })
     expect(ctx.workshops.every((w) => w._status === 'published')).toBe(true)
@@ -156,6 +162,42 @@ describe('seed', () => {
 
     const settings = await payload.findGlobal({ slug: 'site-settings' })
     expect(settings.siteName).toBe('Kiln & Co.')
+
+    // Each hero variant of the A/B test has its own photo, and the pages without a document of
+    // their own get theirs from the site settings.
+    const filename = (media: unknown) => (media as Media | null | undefined)?.filename
+    expect(filename(home.hero?.image)).toBe(PHOTOS.heroA.file)
+    expect(filename(home.heroVariantB?.image)).toBe(PHOTOS.heroB.file)
+    expect(filename(home.about?.image)).toBe(PHOTOS.aboutShelves.file)
+    expect(filename(home.about?.secondImage)).toBe(PHOTOS.aboutDunes.file)
+    expect(filename(settings.pageImages?.membership)).toBe(PHOTOS.membership.file)
+    expect(filename(settings.pageImages?.giftCards)).toBe(PHOTOS.giftCards.file)
+  })
+
+  it('stores every photo with its alt text and the smaller sizes the pages load', async () => {
+    const { docs } = await payload.find({ collection: 'media', limit: 100 })
+    const byName = new Map(docs.map((doc) => [doc.filename, doc]))
+    for (const photo of Object.values(PHOTOS)) {
+      const doc = byName.get(photo.file)
+      expect(doc, photo.file).toBeDefined()
+      expect(doc!.alt).toBe(photo.alt)
+      expect(doc!.mimeType).toBe('image/webp')
+      expect(doc!.width, photo.file).toBeGreaterThanOrEqual(720)
+      expect(doc!.sizes?.small?.width).toBe(480)
+      expect(doc!.sizes?.small?.url).toMatch(/\.webp$/)
+      // The dune photo is 720 pixels wide: no 800 pixel copy is made of a narrower original.
+      if (doc!.width! > 800) expect(doc!.sizes?.medium?.width).toBe(800)
+      for (const name of [doc!.filename, doc!.sizes?.small?.filename]) {
+        expect(fs.existsSync(path.join(process.env.MEDIA_DIR!, name!)), name!).toBe(true)
+      }
+    }
+    // The products without a photo keep their illustration, which has no smaller copies.
+    const illustrations = docs.filter((doc) => doc.mimeType === 'image/svg+xml')
+    expect(illustrations.map((doc) => doc.filename).sort()).toEqual([
+      'shop-kc-bowl.svg',
+      'shop-kc-raku.svg',
+    ])
+    expect(illustrations.every((doc) => !doc.sizes?.small?.url)).toBe(true)
   })
 
   it('keeps seat counts consistent with the seeded bookings', async () => {
@@ -170,5 +212,38 @@ describe('seed', () => {
     const before = await counts()
     await seed(payload)
     expect(await counts()).toEqual(before)
+  })
+})
+
+describe('seed photos', () => {
+  const photos = Object.values(PHOTOS)
+
+  it('has a file for every listed photo, and no file that is not listed', () => {
+    expect(fs.readdirSync(PHOTO_DIR).sort()).toEqual(photos.map((photo) => photo.file).sort())
+  })
+
+  it('keeps every file small enough to commit and to serve to a phone', () => {
+    for (const photo of photos) {
+      const { size } = fs.statSync(path.join(PHOTO_DIR, photo.file))
+      expect(size, photo.file).toBeLessThan(200_000)
+    }
+  })
+
+  it('credits every photo in CREDITS.md', () => {
+    const credits = fs.readFileSync(path.resolve(process.cwd(), 'CREDITS.md'), 'utf8')
+    for (const photo of photos) {
+      const row = credits.split('\n').find((line) => line.includes(`\`${photo.file}\``))
+      expect(row, photo.file).toBeDefined()
+      expect(row).toContain(`[${photo.photographer}](${photo.profileUrl})`)
+      expect(row).toContain(`(${photo.sourceUrl})`)
+    }
+  })
+
+  it('describes every photo in one sentence that does not announce itself as a picture', () => {
+    for (const photo of photos) {
+      expect(photo.alt, photo.file).toMatch(/^[A-Z].*\.$/)
+      expect(photo.alt, photo.file).not.toMatch(/\b(image|photo|picture) of\b/i)
+      expect(photo.alt.length, photo.file).toBeLessThanOrEqual(125)
+    }
   })
 })

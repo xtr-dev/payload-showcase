@@ -25,6 +25,16 @@ export const SiteSettings: GlobalConfig = {
       ],
     },
     {
+      type: 'group',
+      name: 'pageImages',
+      label: 'Page images',
+      admin: { description: 'Pictures at the top of pages that have no document of their own.' },
+      fields: [
+        { name: 'membership', type: 'upload', relationTo: 'media' },
+        { name: 'giftCards', type: 'upload', relationTo: 'media' },
+      ],
+    },
+    {
       name: 'openingHours',
       type: 'array',
       fields: [

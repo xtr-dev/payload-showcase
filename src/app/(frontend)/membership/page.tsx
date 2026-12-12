@@ -1,8 +1,8 @@
 import type { Metadata } from 'next'
 
 import { Sprig } from '@/components/art/Decor'
-import { ButtonLink, Container, SectionHeading, cn } from '@/components/ui'
-import { formatPrice } from '@/lib/format'
+import { ButtonLink, Container, MediaImage, SectionHeading, cn } from '@/components/ui'
+import { asMedia, formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
 
 export const metadata: Metadata = {
@@ -23,20 +23,30 @@ const FAQ = [
 
 export default async function MembershipPage() {
   const payload = await getPayloadClient()
-  const { docs: plans } = await payload.find({
-    collection: 'membership-plans',
-    sort: 'price',
-    limit: 10,
-    overrideAccess: false,
-  })
+  const [{ docs: plans }, settings] = await Promise.all([
+    payload.find({
+      collection: 'membership-plans',
+      sort: 'price',
+      limit: 10,
+      overrideAccess: false,
+    }),
+    payload.findGlobal({ slug: 'site-settings', depth: 1 }),
+  ])
+  const image = asMedia(settings.pageImages?.membership)
 
   return (
     <>
       <section className="grain border-b border-line bg-bisque">
-        <Container className="py-14 text-center lg:py-20">
+        {/* With a photo the heading sits beside it; without one it is centred as before. */}
+        <Container
+          className={cn(
+            'py-14 lg:py-20',
+            image ? 'grid items-center gap-10 lg:grid-cols-[1.25fr_1fr] lg:gap-16' : 'text-center',
+          )}
+        >
           <SectionHeading
             as="h1"
-            align="center"
+            align={image ? 'left' : 'center'}
             eyebrow="Studio membership"
             title={
               <>
@@ -45,6 +55,15 @@ export default async function MembershipPage() {
             }
             intro="Membership is for makers who want regular studio time. Use the wheels, the glaze kitchen and the kilns, and become part of a friendly bunch of potters."
           />
+          {image && (
+            <div className="arch mx-auto aspect-[4/3] w-full max-w-md border-[6px] border-white shadow-lift lg:aspect-[4/5] lg:max-w-sm">
+              <MediaImage
+                media={image}
+                priority
+                sizes="(min-width: 1024px) 384px, (min-width: 500px) 448px, 92vw"
+              />
+            </div>
+          )}
         </Container>
       </section>
 

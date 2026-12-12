@@ -61,7 +61,11 @@ export default async function BookPage({ params }: { params: Params }) {
       <div className="grid gap-10 lg:grid-cols-[1fr_1.1fr]">
         <Card tone="bisque" className="overflow-hidden">
           <div className="aspect-[16/9]">
-            <MediaImage media={asMedia(workshop.images?.[0])} priority />
+            <MediaImage
+              media={asMedia(workshop.images?.[0])}
+              priority
+              sizes="(min-width: 1024px) 45vw, 92vw"
+            />
           </div>
           <div className="space-y-4 p-6 sm:p-8">
             <p className="text-sm font-semibold tracking-[0.14em] text-clay uppercase">

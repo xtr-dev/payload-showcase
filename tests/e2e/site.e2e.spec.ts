@@ -14,6 +14,58 @@ test.describe('home', () => {
     await expect(page.getByRole('region', { name: /What our students say/ })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Main' }).first()).toBeVisible()
   })
+
+  test('loads a small copy of each photo on a phone and reserves its space', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 1,
+    })
+    const page = await context.newPage()
+    await page.goto('/workshops')
+    const cards = page.getByRole('article').locator('img')
+    await expect(cards).toHaveCount(6)
+    for (const card of await cards.all()) {
+      await card.scrollIntoViewIfNeeded()
+      await expect(card).toHaveJSProperty('complete', true)
+      const loaded = await card.evaluate((img: HTMLImageElement) => ({
+        src: img.currentSrc,
+        naturalWidth: img.naturalWidth,
+        hasDimensions: img.hasAttribute('width') && img.hasAttribute('height'),
+        alt: img.alt,
+      }))
+      // 390 CSS pixels wide at 1x: the 480 pixel copy is enough, not the 1440 pixel original.
+      expect(loaded.src).toMatch(/\/api\/media\/file\/workshop-[a-z-]+-480x\d+\.webp$/)
+      // Not 480: with a `srcset` in widths the browser reports the size the image is laid out at.
+      expect(loaded.naturalWidth).toBeGreaterThan(0)
+      expect(loaded.hasDimensions).toBe(true)
+      expect(loaded.alt).not.toBe('')
+    }
+    // The files may be cached for an hour, so moving between pages does not download them again.
+    const file = await page.request.get(
+      await cards.first().evaluate((img: HTMLImageElement) => img.currentSrc),
+    )
+    expect(file.headers()['content-type']).toBe('image/webp')
+    expect(file.headers()['cache-control']).toBe('public, max-age=3600')
+    await context.close()
+  })
+
+  test('credits the photographers on a page linked from the footer', async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Photo credits' }).click()
+    await expect(page).toHaveURL(/\/credits$/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Photo credits')
+    await expect(page.getByRole('link', { name: 'Unsplash License' })).toHaveAttribute(
+      'href',
+      'https://unsplash.com/license',
+    )
+    await expect(page.getByRole('listitem').filter({ hasText: 'Homepage hero' })).toHaveCount(2)
+    await expect(page.getByRole('link', { name: 'Taylor Heery' })).toHaveAttribute(
+      'href',
+      'https://unsplash.com/@taylorheeryphoto',
+    )
+  })
 })
 
 test.describe('workshops', () => {

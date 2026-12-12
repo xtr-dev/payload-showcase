@@ -91,7 +91,7 @@ export default async function WorkshopPage({ params }: { params: Params }) {
             </p>
           </div>
           <div className="arch aspect-[4/3] border-[6px] border-white shadow-lift lg:aspect-[5/4]">
-            <MediaImage media={image} priority />
+            <MediaImage media={image} priority sizes="(min-width: 1024px) 45vw, 92vw" />
           </div>
         </Container>
       </div>

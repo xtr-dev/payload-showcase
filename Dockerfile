@@ -46,7 +46,12 @@ RUN mkdir /seed \
 # NEXT_OUTPUT=standalone makes next.config.ts emit .next/standalone: server.js plus only the
 # node_modules files the server loads. The build needs no secret and no database, because every
 # route is rendered on request.
-RUN NEXT_OUTPUT=standalone pnpm build
+#
+# The build copies every file under src/ that server code can reach into the standalone output,
+# and that includes the seed's photo files (src/seed/photos). The running server never seeds, and
+# the same photos are already in /seed/media, so the second copy is removed.
+RUN NEXT_OUTPUT=standalone pnpm build \
+    && rm -rf .next/standalone/src/seed/photos
 
 # --- Runtime -----------------------------------------------------------------------------------
 FROM base AS runtime

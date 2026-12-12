@@ -92,7 +92,11 @@ export default async function ProductPage({ params }: { params: Params }) {
             <p className="mt-5 max-w-xl text-lg leading-relaxed text-ink-soft">{product.summary}</p>
           </div>
           <div className="arch aspect-[4/3] border-[6px] border-white shadow-lift lg:aspect-[5/4]">
-            <MediaImage media={asMedia(product.images?.[0])} priority />
+            <MediaImage
+              media={asMedia(product.images?.[0])}
+              priority
+              sizes="(min-width: 1024px) 45vw, 92vw"
+            />
           </div>
         </Container>
       </div>

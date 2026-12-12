@@ -2,7 +2,7 @@ import { RichText } from '@payloadcms/richtext-lexical/react'
 
 import { Spiral, Sprig } from '@/components/art/Decor'
 import { HeroExperimentTracker } from '@/components/flags/HeroExperimentTracker'
-import { ButtonLink, Container, MediaImage, SectionHeading } from '@/components/ui'
+import { ButtonLink, cn, Container, MediaImage, SectionHeading } from '@/components/ui'
 import { WorkshopCard } from '@/components/workshops/WorkshopCard'
 import { getCurrentUser } from '@/lib/auth'
 import { getVariant } from '@/lib/flags'
@@ -24,13 +24,15 @@ export default async function HomePage() {
     getVariant('home-hero', { userId: user?.id }),
   ])
 
-  // Variant B copy comes from the "Hero (variant B)" tab; the image is shared by both variants.
+  // Variant B's copy and photo come from the "Hero (variant B)" tab. A variant B without a photo
+  // of its own shows the first hero's.
   const hero = variant === 'b' && home.heroVariantB?.heading ? home.heroVariantB : home.hero
-  const heroImage = asMedia(home.hero?.image)
+  const heroImage = asMedia(hero?.image) ?? asMedia(home.hero?.image)
   const featured = (home.featuredWorkshops ?? []).filter(
     (w): w is Workshop => typeof w === 'object' && w !== null && w._status === 'published',
   )
   const aboutImage = asMedia(home.about?.image)
+  const aboutSecondImage = asMedia(home.about?.secondImage)
 
   return (
     <>
@@ -67,7 +69,11 @@ export default async function HomePage() {
           <div className="relative mx-auto w-full max-w-md lg:max-w-none">
             <Spiral className="absolute -top-8 -left-6 h-24 w-24 text-ochre" />
             <div className="arch aspect-[4/5] border-[6px] border-white shadow-lift">
-              <MediaImage media={heroImage} priority />
+              <MediaImage
+                media={heroImage}
+                priority
+                sizes="(min-width: 1024px) 45vw, (min-width: 500px) 448px, 92vw"
+              />
             </div>
             <p className="absolute -right-2 bottom-10 rotate-3 rounded-2xl bg-glaze px-5 py-3 font-display text-lg text-white shadow-card sm:-right-6">
               Classes from <span className="font-semibold">€55</span>
@@ -125,8 +131,25 @@ export default async function HomePage() {
                 Become a member
               </ButtonLink>
             </div>
-            <div className="order-1 overflow-hidden rounded-card border-[6px] border-white shadow-lift lg:order-2 lg:rotate-1">
-              <MediaImage media={aboutImage} className="aspect-[4/3]" />
+            {/* The bottom margin keeps the text below clear of the small picture, which hangs
+                over the bottom edge of the large one. */}
+            <div className={cn('relative order-1 lg:order-2', aboutSecondImage && 'mb-10')}>
+              <div className="overflow-hidden rounded-card border-[6px] border-white shadow-lift lg:rotate-1">
+                <MediaImage
+                  media={aboutImage}
+                  className="aspect-[4/3]"
+                  sizes="(min-width: 1024px) 48vw, 92vw"
+                />
+              </div>
+              {aboutSecondImage && (
+                <div className="absolute -bottom-10 left-4 w-[30%] -rotate-3 overflow-hidden rounded-xl border-4 border-white shadow-lift lg:-left-8">
+                  <MediaImage
+                    media={aboutSecondImage}
+                    className="aspect-[3/4]"
+                    sizes="(min-width: 1024px) 15vw, 30vw"
+                  />
+                </div>
+              )}
             </div>
           </Container>
         </section>

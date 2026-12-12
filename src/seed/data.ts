@@ -1,4 +1,4 @@
-import type { VesselArtOptions } from './art'
+import type { PhotoKey } from './photos'
 
 /**
  * Seeded logins. Development and demo use only: `pnpm seed` refuses to run in production.
@@ -40,7 +40,8 @@ export interface SeedWorkshop {
   weeks?: number
   instructor: string
   featured: boolean
-  art: VesselArtOptions
+  /** The workshop's photo, a key of PHOTOS in ./photos. */
+  photo: PhotoKey
   /** Days from today of each upcoming session, and the start hour in UTC. */
   sessions: Array<{ inDays: number; hourUtc: number }>
 }
@@ -66,14 +67,7 @@ export const WORKSHOPS: SeedWorkshop[] = [
     duration: 150,
     instructor: 'Ilse Bakker',
     featured: true,
-    art: {
-      shape: 'bowl',
-      bg: PALETTE.bisque,
-      sun: '#e3c9a8',
-      body: PALETTE.terracotta,
-      glaze: PALETTE.glaze,
-      dip: 0.55,
-    },
+    photo: 'wheelThrowing',
     sessions: [
       { inDays: 3, hourUtc: 17 },
       { inDays: 10, hourUtc: 17 },
@@ -101,14 +95,7 @@ export const WORKSHOPS: SeedWorkshop[] = [
     duration: 150,
     instructor: 'Ilse Bakker',
     featured: true,
-    art: {
-      shape: 'vase',
-      bg: '#e6d3c0',
-      sun: '#d7b996',
-      body: '#a8553a',
-      glaze: PALETTE.celadon,
-      dip: 0.6,
-    },
+    photo: 'wheelCourse',
     sessions: [
       { inDays: 6, hourUtc: 17 },
       { inDays: 34, hourUtc: 17 },
@@ -133,14 +120,7 @@ export const WORKSHOPS: SeedWorkshop[] = [
     duration: 180,
     instructor: 'Noor Hendriks',
     featured: true,
-    art: {
-      shape: 'jar',
-      bg: '#dfe5dc',
-      sun: '#c8d6c8',
-      body: '#b77a55',
-      glaze: PALETTE.ochre,
-      dip: 0.5,
-    },
+    photo: 'handBuilding',
     sessions: [
       { inDays: 4, hourUtc: 9 },
       { inDays: 11, hourUtc: 9 },
@@ -166,14 +146,7 @@ export const WORKSHOPS: SeedWorkshop[] = [
     duration: 180,
     instructor: 'Noor Hendriks',
     featured: false,
-    art: {
-      shape: 'tumbler',
-      bg: '#e9e1d3',
-      sun: '#d9cbb3',
-      body: '#c2a68a',
-      glaze: PALETTE.cobalt,
-      dip: 0.7,
-    },
+    photo: 'glazeLab',
     sessions: [
       { inDays: 8, hourUtc: 13 },
       { inDays: 29, hourUtc: 13 },
@@ -198,14 +171,7 @@ export const WORKSHOPS: SeedWorkshop[] = [
     duration: 180,
     instructor: 'Ilse Bakker',
     featured: false,
-    art: {
-      shape: 'mug',
-      bg: '#f0e2cf',
-      sun: '#e2c79f',
-      body: '#a0583d',
-      glaze: '#e9e4da',
-      dip: 0.66,
-    },
+    photo: 'mugsHandles',
     sessions: [
       { inDays: 12, hourUtc: 9 },
       { inDays: 40, hourUtc: 9 },
@@ -231,14 +197,7 @@ export const WORKSHOPS: SeedWorkshop[] = [
     duration: 180,
     instructor: 'Ilse Bakker',
     featured: false,
-    art: {
-      shape: 'plate',
-      bg: '#e2dbd0',
-      sun: '#cfc3b0',
-      body: '#8f4f36',
-      glaze: '#6f8f7d',
-      dip: 0.45,
-    },
+    photo: 'advancedThrowing',
     sessions: [{ inDays: 20, hourUtc: 17 }],
   },
 ]
