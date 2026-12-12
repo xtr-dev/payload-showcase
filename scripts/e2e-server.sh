@@ -5,6 +5,9 @@
 #    which runs in development mode; `next start` then connects to the ready database).
 # 2. Builds the app unless E2E_SKIP_BUILD=1 and a build already exists (CI builds in its own step).
 # 3. Runs `next start` on E2E_PORT (default 3100).
+#
+# The seeded database is also copied to .e2e/plain/ for scripts/e2e-plain-server.sh, which serves
+# the same build with the demo account picker switched off.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -25,6 +28,10 @@ export AUTOMATION_WEBHOOK_SECRET="${AUTOMATION_WEBHOOK_SECRET:-kiln-dev-webhook-
 rm -rf .e2e
 mkdir -p .e2e
 NODE_ENV=development pnpm seed
+# Copied before the server below opens the database. The seed process has exited, so the files
+# are complete; a write-ahead log, if one was left behind, is copied with the database.
+mkdir -p .e2e/plain
+cp .e2e/kiln-e2e.db* .e2e/plain/
 
 if [[ "${E2E_SKIP_BUILD:-0}" != "1" || ! -f .next/BUILD_ID ]]; then
   pnpm build
