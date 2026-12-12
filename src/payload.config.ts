@@ -28,6 +28,13 @@ export default buildConfig({
     },
     meta: {
       titleSuffix: ' · Kiln & Co.',
+      // Without this the admin panel's tab shows Payload's own favicon. These are the icon files
+      // in src/app, which Next serves at these paths for the storefront as well.
+      icons: [
+        { rel: 'icon', type: 'image/svg+xml', url: '/icon.svg' },
+        { rel: 'icon', type: 'image/x-icon', sizes: '48x48', url: '/favicon.ico' },
+        { rel: 'apple-touch-icon', type: 'image/png', sizes: '180x180', url: '/apple-icon.png' },
+      ],
     },
     components: {
       beforeLogin: ['@/components/admin/DemoLoginHint#DemoLoginHint'],
