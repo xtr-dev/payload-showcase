@@ -1,11 +1,15 @@
 import { RichText } from '@payloadcms/richtext-lexical/react'
+import Link from 'next/link'
 
-import { Alert, Badge, Card } from '@/components/ui'
+import { Badge, Card } from '@/components/ui'
 import { formatDate } from '@/lib/format'
 import { CHANNELS, channelName, vapidKeys } from '@/lib/notifications'
 import { getPayloadClient } from '@/lib/payload'
 
-import { ShowcaseSection } from '../ShowcaseSection'
+import { getAudience } from '../audience'
+import { CodeSample, ShowcaseSection, WiringNotes } from '../ShowcaseSection'
+
+const linkClass = 'font-semibold text-clay underline-offset-4 hover:underline'
 
 const SNIPPET = `import { notifyMember } from '@/lib/notifications'
 
@@ -17,7 +21,7 @@ await notifyMember(payload, booking.member, {
 
 /** Showcase for @xtr-dev/payload-notifications: the latest studio broadcasts, live. */
 export const NotificationsShowcase = async () => {
-  const payload = await getPayloadClient()
+  const [payload, { audience }] = await Promise.all([getPayloadClient(), getAudience()])
   // Broadcasts only: personal notifications never leave the member's own inbox.
   const { docs: broadcasts } = await payload.find({
     collection: 'notifications',
@@ -32,26 +36,67 @@ export const NotificationsShowcase = async () => {
   return (
     <ShowcaseSection
       id="notifications"
-      pkg="@xtr-dev/payload-notifications"
       title="The member inbox"
-      intro="Each member has an inbox on their My studio page for booking updates, class reminders and studio news. A bell in the site header shows how many notifications are unread."
-      features={[
-        'A personal notification goes to one member, such as “Booking confirmed” when their booking is paid. A broadcast goes to every member, such as “Kiln firing schedule changed”.',
-        'Staff write messages as rich text in the admin panel.',
-        'Each notification is read or unread. The header shows the unread count, and “Mark all as read” clears it.',
-        'There are four channels: Bookings, Orders, Class reminders and Studio news. A member can turn off the last two in My studio or over REST. The choice is stored in the plugin’s channel subscriptions.',
-        'When the server has VAPID keys, members can also get notifications as web push, through the plugin’s service worker.',
-      ]}
-      usedOn={[
+      summary="Each member has an inbox on their My studio page for booking updates, class reminders and studio news. A bell in the site header shows how many notifications are unread."
+      audience={
+        audience === 'visitor' ? (
+          <>
+            The inbox is for signed-in members.{' '}
+            <Link href="/login?next=%2Faccount" className={linkClass}>
+              Sign in as mara@kiln.test
+            </Link>{' '}
+            to see hers, with personal notifications and an unread count in the header.
+          </>
+        ) : audience === 'viewer' ? (
+          <>
+            This account has no inbox. The seeded{' '}
+            <Link href="/admin/collections/notifications" className={linkClass}>
+              notifications
+            </Link>{' '}
+            are in the admin panel.
+          </>
+        ) : (
+          <>
+            Your inbox is in{' '}
+            <Link href="/account#notifications" className={linkClass}>
+              My studio
+            </Link>
+            , and the bell in the header counts what you have not read.
+          </>
+        )
+      }
+      tryIt={[
         ['My studio inbox', '/account#notifications'],
         ['Channel and push settings', '/account#settings'],
       ]}
-      status="live"
       tone="paper"
+      wiring={
+        <>
+          <CodeSample caption="Site code notifies a member with one call:" code={SNIPPET} />
+          <WiringNotes
+            notes={[
+              'A personal notification goes to one member, such as “Booking confirmed” when their booking is paid. A broadcast goes to every member, such as “Kiln firing schedule changed”.',
+              'Staff write messages as rich text in the admin panel.',
+              <>
+                A broadcast is one notification shown to every member, so the plugin keeps its read
+                state per member in <code className="font-mono">notification-reads</code> and
+                answers <code className="font-mono">isRead</code> for whoever is asking.
+              </>,
+              <>
+                The inbox marks notifications read and unread through the plugin’s{' '}
+                <code className="font-mono">POST</code>/<code className="font-mono">DELETE</code>{' '}
+                <code className="font-mono">/api/notifications/:id/read</code> endpoint.
+              </>,
+              'A member can turn off the Class reminders and Studio news channels in My studio or over REST. The choice is stored in the plugin’s channel subscriptions.',
+              'When the server has VAPID keys, members can also get notifications as web push, through the plugin’s service worker.',
+            ]}
+          />
+        </>
+      }
     >
-      <div className="space-y-6">
+      <div className="space-y-4">
         <Card as="section" className="p-6" aria-labelledby="notifications-demo-heading">
-          <h3 id="notifications-demo-heading" className="text-xl text-ink">
+          <h3 id="notifications-demo-heading" className="text-2xl text-ink">
             Latest studio broadcasts
           </h3>
           {broadcasts.length === 0 ? (
@@ -61,7 +106,7 @@ export const NotificationsShowcase = async () => {
           ) : (
             <ul className="mt-3 divide-y divide-line" data-testid="showcase-broadcasts">
               {broadcasts.map((n) => (
-                <li key={n.id} className="py-4">
+                <li key={n.id} className="py-4 last:pb-0">
                   <p className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
                     <Badge>{channelName(n.channel)}</Badge>
                     <time dateTime={n.createdAt}>{formatDate(n.createdAt)}</time>
@@ -72,11 +117,6 @@ export const NotificationsShowcase = async () => {
               ))}
             </ul>
           )}
-          <p className="mt-2 text-sm text-ink-soft">
-            Sign in as <code className="font-mono">mara@kiln.test</code> (password{' '}
-            <code className="font-mono">kiln-member</code>) to see her inbox with personal
-            notifications and the unread count in the header.
-          </p>
         </Card>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -100,24 +140,6 @@ export const NotificationsShowcase = async () => {
             </p>
           </Card>
         </div>
-
-        <div>
-          <p className="text-sm font-semibold text-ink">
-            Site code notifies a member with one call:
-          </p>
-          <pre className="mt-2 overflow-x-auto rounded-card bg-ink p-4 font-mono text-sm text-paper">
-            <code>{SNIPPET}</code>
-          </pre>
-        </div>
-
-        <Alert tone="info" title="Read state per member">
-          A broadcast is one notification shown to every member, so the plugin keeps its read state
-          per member in <code className="font-mono">notification-reads</code> and answers{' '}
-          <code className="font-mono">isRead</code> for whoever is asking. The inbox marks
-          notifications read and unread through the plugin’s <code className="font-mono">POST</code>
-          /<code className="font-mono">DELETE</code>{' '}
-          <code className="font-mono">/api/notifications/:id/read</code> endpoint.
-        </Alert>
       </div>
     </ShowcaseSection>
   )

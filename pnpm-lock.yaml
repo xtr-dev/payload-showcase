@@ -36,8 +36,8 @@ importers:
         specifier: ^0.7.0
         version: 0.7.0(@payloadcms/db-sqlite@3.94.2(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3)))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))
       '@xtr-dev/payload-feature-flags':
-        specifier: ^0.4.2
-        version: 0.4.2(@payloadcms/ui@3.94.2(@types/react@19.2.14)(monaco-editor@0.58.0)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.63.0)(@types/node@22.19.9)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.7.3))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react@19.2.9)
+        specifier: ^0.4.3
+        version: 0.4.3(@payloadcms/ui@3.94.2(@types/react@19.2.14)(monaco-editor@0.58.0)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.63.0)(@types/node@22.19.9)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.7.3))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react@19.2.9)
       '@xtr-dev/payload-mailing':
         specifier: ^0.12.0
         version: 0.12.0(71e505c065372b681931958ba4f9a117)
@@ -2218,8 +2218,8 @@ packages:
     peerDependencies:
       payload: ^3.37.0
 
-  '@xtr-dev/payload-feature-flags@0.4.2':
-    resolution: {integrity: sha512-nAApN+S2czewGiyqqplMoYCbGuZ9gCrYEjKAuEYfCvcXBB9CKO9WIcdsxTCVfJ/4So/e5El4bEpDzaCIYlh7tw==}
+  '@xtr-dev/payload-feature-flags@0.4.3':
+    resolution: {integrity: sha512-7jHPSylxzciytnC2rxTOqTwnh3a/W5jp9v+rH7NM9JVOM2f9Vs4GBqT70XevC4IC7KQOSSFeKusLHcWQI1dY2A==}
     engines: {node: ^18.20.2 || >=20.9.0, pnpm: ^9 || ^10}
     peerDependencies:
       '@payloadcms/ui': ^3.56.0
@@ -6728,7 +6728,7 @@ snapshots:
       - '@payloadcms/db-sqlite'
       - mongodb-memory-server
 
-  '@xtr-dev/payload-feature-flags@0.4.2(@payloadcms/ui@3.94.2(@types/react@19.2.14)(monaco-editor@0.58.0)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.63.0)(@types/node@22.19.9)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.7.3))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react@19.2.9)':
+  '@xtr-dev/payload-feature-flags@0.4.3(@payloadcms/ui@3.94.2(@types/react@19.2.14)(monaco-editor@0.58.0)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.63.0)(@types/node@22.19.9)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.7.3))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react@19.2.9)':
     dependencies:
       '@payloadcms/ui': 3.94.2(@types/react@19.2.14)(monaco-editor@0.58.0)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.63.0)(@types/node@22.19.9)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.7.3)
       payload: 3.94.2(graphql@16.15.0)(typescript@5.7.3)

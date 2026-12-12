@@ -8,7 +8,8 @@ import { getExperimentResults } from '@/lib/experiments'
 import { getPreviewVariant, getVariant, getVisitorId, isEnabled } from '@/lib/flags'
 import { getPayloadClient } from '@/lib/payload'
 
-import { ShowcaseSection } from '../ShowcaseSection'
+import { getAudience } from '../audience'
+import { ShowcaseSection, WiringNotes } from '../ShowcaseSection'
 
 const FLAGS = [
   'home-hero',
@@ -18,14 +19,17 @@ const FLAGS = [
   'shop-free-shipping-banner',
 ] as const
 
+const linkClass = 'font-semibold text-clay underline-offset-4 hover:underline'
+
 const percent = (rate: number | null) => (rate === null ? 'n/a' : `${(rate * 100).toFixed(1)}%`)
 
 /** Showcase for @xtr-dev/payload-feature-flags: your assignments, the flags and the A/B results. */
 export const FeatureFlagsShowcase = async () => {
-  const [payload, user, visitorId] = await Promise.all([
+  const [payload, user, visitorId, { audience, adminLogin }] = await Promise.all([
     getPayloadClient(),
     getCurrentUser(),
     getVisitorId(),
+    getAudience(),
   ])
   const [heroVariant, heroPreview, giftCards, newBookingFlow, results, flags] = await Promise.all([
     getVariant('home-hero', { userId: user?.id }),
@@ -37,32 +41,61 @@ export const FeatureFlagsShowcase = async () => {
   ])
   const heroSubject = visitorId ?? user?.id
   const rolloutSubject = user?.id ?? visitorId
+  const dashboard = (
+    <Link href="/admin/feature-flags-overview" className={linkClass}>
+      feature flags dashboard
+    </Link>
+  )
 
   return (
     <ShowcaseSection
       id="feature-flags"
-      pkg="@xtr-dev/payload-feature-flags"
       title="What the feature flags decide"
-      intro="Feature flags decide which homepage hero a visitor sees, who gets the new booking flow, and whether the gift cards page and the shop are shown at all."
-      features={[
-        'The homepage hero is an A/B test with weighted variants. A visitor keeps their variant through a cookie, and the site records exposures and conversions.',
-        'An on/off flag gates the gift cards page: when it is off, the page and its menu link both disappear. The shop and its free-shipping banner have flags of the same kind.',
-        'The new booking flow is a percentage rollout. Members are bucketed by user id, so each keeps the same flow on every device.',
-        'Server components read flags with the plugin’s React Server Components (RSC) helpers and its opt-in cross-request cache. The “Your flags” panel also asks the plugin’s client hooks and shows both answers.',
-        'Visitors cannot read the flags collection. The client hooks call the plugin’s public evaluate endpoint instead.',
-        'Admins switch flags on and off from the plugin’s dashboard in the admin panel.',
-      ]}
-      usedOn={[
+      summary="Feature flags decide which homepage hero a visitor sees, who gets the new booking flow, and whether the gift cards page and the shop are shown at all."
+      audience={
+        audience === 'admin' ? (
+          <>
+            Switch flags on and off in the plugin’s {dashboard}, or edit them under{' '}
+            <Link href="/admin/collections/feature-flags" className={linkClass}>
+              Experiments → Feature Flags
+            </Link>
+            .
+          </>
+        ) : audience === 'viewer' ? (
+          <>Only an admin can switch flags. This account can look at the plugin’s {dashboard}.</>
+        ) : adminLogin ? (
+          <>
+            Only an admin can switch flags: sign in as admin@kiln.test and open the plugin’s{' '}
+            {dashboard}.
+          </>
+        ) : (
+          <>
+            Only an admin can switch flags. The read-only viewer login opens the plugin’s{' '}
+            {dashboard}.
+          </>
+        )
+      }
+      tryIt={[
         ['Homepage', '/'],
         ['Gift cards', '/gift-cards'],
         ['Booking', '/workshops'],
         ['Shop', '/shop'],
         ['Admin dashboard', '/admin/feature-flags-overview'],
       ]}
-      status="live"
       tone="bisque"
+      wiring={
+        <WiringNotes
+          notes={[
+            'The homepage hero is an A/B test with weighted variants. A visitor keeps their variant through a cookie, and the site records exposures and conversions.',
+            'An on/off flag gates the gift cards page: when it is off, the page and its menu link both disappear. The shop and its free-shipping banner have flags of the same kind.',
+            'The new booking flow is a percentage rollout. Members are bucketed by user id, so each keeps the same flow on every device.',
+            'Server components read flags with the plugin’s React Server Components (RSC) helpers and its opt-in cross-request cache. The “Your flags” panel also asks the plugin’s client hooks and shows both answers.',
+            'Visitors cannot read the flags collection. The client hooks call the plugin’s public evaluate endpoint instead.',
+          ]}
+        />
+      }
     >
-      <div className="space-y-6">
+      <div className="space-y-4">
         <FlagDebugPanel
           key={`${visitorId}-${user?.id}`}
           visitorId={visitorId ?? null}
@@ -122,56 +155,34 @@ export const FeatureFlagsShowcase = async () => {
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-sm text-ink-soft">
-            Admins see every event under Experiments → Experiment events.
-          </p>
         </Card>
 
         <Card as="section" aria-labelledby="flag-list-heading" className="p-6">
           <h3 id="flag-list-heading" className="text-2xl text-ink">
-            The flags
+            The flags right now
           </h3>
-          <ul className="mt-4 divide-y divide-line/60">
+          <ul className="mt-3 divide-y divide-line/60" data-testid="flag-list">
             {FLAGS.map((name, i) => {
               const flag = flags[i]
               return (
-                <li key={name} className="py-3">
-                  <p className="flex flex-wrap items-center gap-2">
-                    <code className="font-mono font-semibold text-ink">{name}</code>
-                    <span className="text-sm text-ink-soft">
-                      {!flag
-                        ? 'missing'
-                        : !flag.enabled
-                          ? 'off'
-                          : flag.variants?.length
-                            ? flag.variants.map((v) => `${v.name} ${v.weight}%`).join(' / ')
-                            : `on for ${flag.rolloutPercentage ?? 100}%`}
-                    </span>
-                  </p>
-                  {flag?.description && (
-                    <p className="mt-1 text-sm text-ink-soft">{flag.description}</p>
-                  )}
+                <li
+                  key={name}
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 py-2"
+                >
+                  <code className="font-mono text-sm font-semibold text-ink">{name}</code>
+                  <span className="text-sm text-ink-soft">
+                    {!flag
+                      ? 'missing'
+                      : !flag.enabled
+                        ? 'off'
+                        : flag.variants?.length
+                          ? flag.variants.map((v) => `${v.name} ${v.weight}%`).join(' / ')
+                          : `on for ${flag.rolloutPercentage ?? 100}%`}
+                  </span>
                 </li>
               )
             })}
           </ul>
-          <p className="mt-3 text-sm text-ink-soft">
-            Sign in as <code className="font-mono">admin@kiln.test</code> and open the plugin’s{' '}
-            <Link
-              href="/admin/feature-flags-overview"
-              className="font-semibold text-clay underline-offset-4 hover:underline"
-            >
-              feature flags dashboard
-            </Link>{' '}
-            to toggle them, or edit them under{' '}
-            <Link
-              href="/admin/collections/feature-flags"
-              className="font-semibold text-clay underline-offset-4 hover:underline"
-            >
-              Experiments → Feature Flags
-            </Link>
-            .
-          </p>
         </Card>
       </div>
     </ShowcaseSection>

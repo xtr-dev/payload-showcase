@@ -39,24 +39,26 @@ that starts today.
 
 ### Pages
 
-| Page                     | What a visitor finds there                                                                                                                                                                         |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`                      | The homepage. Its hero comes in two variants, which is an A/B test.                                                                                                                                |
-| `/workshops`             | The workshops and their sessions. A signed-in member books a seat in a session and pays for it.                                                                                                    |
-| `/membership`            | The membership plans. A signed-in member joins one and pays for it.                                                                                                                                |
-| `/shop`                  | The studio shop: products, a search field, categories, a cart and checkout. Guests can order too.                                                                                                  |
-| `/gift-cards`            | Gift card amounts that cannot be bought. The page is there to show a feature flag: it and its menu link disappear when the flag is off.                                                            |
-| `/account`               | My studio, for a signed-in member: membership, bookings, shop orders, payments and invoices, the notification inbox and settings.                                                                  |
-| `/mailbox`               | The demo mailbox: the emails the site would have sent. A member reads the ones addressed to them, an admin all of them. The page exists while mail is captured, which is until `SMTP_HOST` is set. |
-| `/showcase`              | One section per plugin, with the installed version, what the site uses the plugin for and live data. `/showcase/automation` has the workflow run history.                                          |
-| `/credits`               | The photographers of the photos on the site, the same list as [`CREDITS.md`](CREDITS.md).                                                                                                          |
-| `/login` and `/register` | Signing in with a [demo login](#demo-logins), and creating an account of your own.                                                                                                                 |
-| `/admin`                 | The Payload admin panel. Two of the demo logins open it.                                                                                                                                           |
-| `/api/health`            | Answers 200 when the site can query its database.                                                                                                                                                  |
+| Page                     | What a visitor finds there                                                                                                                                                                                                         |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                      | The homepage. Its hero comes in two variants, which is an A/B test.                                                                                                                                                                |
+| `/workshops`             | The workshops and their sessions. A signed-in member books a seat in a session and pays for it.                                                                                                                                    |
+| `/membership`            | The membership plans. A signed-in member joins one and pays for it.                                                                                                                                                                |
+| `/shop`                  | The studio shop: products, a search field, categories, a cart and checkout. Guests can order too.                                                                                                                                  |
+| `/gift-cards`            | Gift card amounts that cannot be bought. The page is there to show a feature flag: it and its menu link disappear when the flag is off.                                                                                            |
+| `/account`               | My studio, for a signed-in member: membership, bookings, shop orders, payments and invoices, the notification inbox and settings.                                                                                                  |
+| `/mailbox`               | The demo mailbox: the emails the site would have sent. A member reads the ones addressed to them, an admin all of them. The page exists while mail is captured, which is until `SMTP_HOST` is set.                                 |
+| `/showcase`              | An overview card per plugin, then a section per plugin: the installed version, what the site uses the plugin for, a live demo, and the wiring notes behind "How it is wired". `/showcase/automation` has the workflow run history. |
+| `/credits`               | The photographers of the photos on the site, the same list as [`CREDITS.md`](CREDITS.md).                                                                                                                                          |
+| `/login` and `/register` | Signing in with a [demo login](#demo-logins), and creating an account of your own.                                                                                                                                                 |
+| `/admin`                 | The Payload admin panel. Two of the demo logins open it.                                                                                                                                                                           |
+| `/api/health`            | Answers 200 when the site can query its database.                                                                                                                                                                                  |
 
 ### How each plugin is showcased
 
-The `/showcase` page explains each plugin on the site itself.
+The `/showcase` page shows each plugin on the site itself. Each section there links to the
+plugin's docs on [plugins.xtr.dev](https://plugins.xtr.dev), its source and the file in this
+repository that configures it.
 
 **[`@xtr-dev/payload-billing`](https://github.com/xtr-dev/payload-billing)**
 

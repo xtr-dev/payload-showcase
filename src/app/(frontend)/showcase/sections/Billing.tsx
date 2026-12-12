@@ -5,7 +5,10 @@ import { formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
 import { checkoutProvider } from '@/plugins/billing'
 
-import { ShowcaseSection } from '../ShowcaseSection'
+import { getAudience } from '../audience'
+import { ShowcaseSection, WiringNotes, WiringSteps } from '../ShowcaseSection'
+
+const linkClass = 'font-semibold text-clay underline-offset-4 hover:underline'
 
 const STEPS = [
   ['Reserve', 'Booking a seat creates a pending booking that holds the seat.'],
@@ -56,78 +59,98 @@ const getTotals = async () => {
   }
 }
 
-/** Showcase for @xtr-dev/payload-billing. */
+/** Showcase for @xtr-dev/payload-billing: live totals and the way into a test checkout. */
 export const BillingShowcase = async () => {
-  const totals = await getTotals().catch(() => null)
+  const [totals, { audience }] = await Promise.all([getTotals().catch(() => null), getAudience()])
   const provider = checkoutProvider()
   return (
     <ShowcaseSection
       id="billing"
-      pkg="@xtr-dev/payload-billing"
       title="How bookings, memberships and shop orders are paid"
-      intro="Every workshop seat, membership and shop order goes through a checkout. Payload keeps the payments, invoices and refunds."
-      features={[
-        'Checkout runs on the plugin’s test provider, which simulates the payment. With MOLLIE_API_KEY set it goes through Mollie instead.',
-        'A Stripe key registers the Stripe provider and its webhook. Checkout does not use Stripe, because that needs a Stripe.js payment form, which this demo does not have.',
-        'A booking, a membership or a shop order gets an invoice and a payment when it is checked out.',
-        'A shop invoice lists the items at their normal prices. A discount code appears as the invoice’s discount.',
-        'A guest’s invoice carries the name and email they gave at checkout. A member’s invoice takes both from their account.',
-        'After paying, the visitor lands on a return page that finds the payment by a token in the URL.',
-        'When an admin refunds a booking, its seat goes back on sale.',
-        'Members see only their own payments and invoices.',
-      ]}
-      usedOn={[
+      summary={
+        <>
+          Every workshop seat, membership and shop order goes through a checkout. Payload keeps the
+          payments, invoices and refunds.{' '}
+          {provider === 'test'
+            ? 'Checkout runs on the plugin’s test provider, which simulates the payment, so no money moves.'
+            : 'Checkout goes through Mollie.'}
+        </>
+      }
+      audience={
+        audience === 'visitor' ? (
+          <>
+            Booking needs an account.{' '}
+            <Link href="/login?next=%2Faccount" className={linkClass}>
+              Sign in as mara@kiln.test
+            </Link>{' '}
+            for a payment history with a partial refund.
+          </>
+        ) : audience === 'member' ? (
+          <>
+            Your payments and invoices are in{' '}
+            <Link href="/account" className={linkClass}>
+              My studio
+            </Link>
+            .
+          </>
+        ) : audience === 'admin' ? (
+          <>
+            Open a paid booking in the{' '}
+            <Link href="/admin/collections/bookings" className={linkClass}>
+              admin panel
+            </Link>{' '}
+            to refund it.
+          </>
+        ) : (
+          <>
+            This account is read-only and cannot book. The seeded{' '}
+            <Link href="/admin/collections/payments" className={linkClass}>
+              payments
+            </Link>
+            , invoices and refunds are in the admin panel.
+          </>
+        )
+      }
+      tryIt={[
         ['Workshop booking', '/workshops'],
         ['Membership', '/membership'],
         ['Shop', '/shop'],
         ['My studio', '/account'],
       ]}
-      status="live"
       tone="paper"
+      wiring={
+        <>
+          <WiringSteps title="One booking, step by step" steps={STEPS} />
+          <WiringNotes
+            notes={[
+              'With MOLLIE_API_KEY set, checkout goes through Mollie instead of the test provider.',
+              'A Stripe key registers the Stripe provider and its webhook. Checkout does not use Stripe, because that needs a Stripe.js payment form, which this demo does not have.',
+              'A shop invoice lists the items at their normal prices. A discount code appears as the invoice’s discount.',
+              'A guest’s invoice carries the name and email they gave at checkout. A member’s invoice takes both from their account.',
+              'Members see only their own payments and invoices.',
+            ]}
+          />
+        </>
+      }
     >
-      <Card className="p-6 sm:p-8" data-testid="billing-showcase">
+      <Card
+        as="section"
+        className="p-6 sm:p-8"
+        data-testid="billing-showcase"
+        aria-labelledby="billing-demo-heading"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-display text-2xl text-ink">One booking, step by step</h3>
+          <h3 id="billing-demo-heading" className="text-2xl text-ink">
+            Pay for a booking
+          </h3>
           <Badge tone="glaze">Checkout: {provider === 'test' ? 'test provider' : 'Mollie'}</Badge>
         </div>
-        <ol className="mt-6 space-y-4">
-          {STEPS.map(([title, text], i) => (
-            <li key={title} className="grid grid-cols-[2rem_1fr] gap-3">
-              <span
-                aria-hidden
-                className="flex size-8 items-center justify-center rounded-pill bg-clay-soft font-semibold text-clay-deep"
-              >
-                {i + 1}
-              </span>
-              <p className="text-ink-soft">
-                <span className="font-semibold text-ink">{title}.</span> {text}
-              </p>
-            </li>
-          ))}
-        </ol>
-
-        {totals && (
-          <dl className="mt-8 grid grid-cols-3 gap-4 border-t border-line pt-6 text-center">
-            <div>
-              <dt className="text-sm text-ink-soft">Payments taken</dt>
-              <dd className="font-display text-3xl font-semibold text-ink">{totals.payments}</dd>
-            </div>
-            <div>
-              <dt className="text-sm text-ink-soft">Invoices paid</dt>
-              <dd className="font-display text-3xl font-semibold text-ink">
-                {totals.invoicesPaid}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-sm text-ink-soft">Refunded</dt>
-              <dd className="font-display text-3xl font-semibold text-ink">
-                {formatPrice(totals.refunded)}
-              </dd>
-            </div>
-          </dl>
-        )}
-
-        <div className="mt-8 flex flex-wrap gap-3">
+        <p className="mt-3 text-ink-soft">
+          {provider === 'test'
+            ? 'Book a workshop seat and you land on the test provider’s checkout page, where you pick a payment method and an outcome: paid, declined, cancelled and more.'
+            : 'Book a workshop seat and you land on Mollie’s checkout page.'}
+        </p>
+        <div className="mt-5 flex flex-wrap gap-3">
           <ButtonLink href="/workshops" size="sm">
             Book a workshop
           </ButtonLink>
@@ -136,20 +159,28 @@ export const BillingShowcase = async () => {
           </ButtonLink>
         </div>
 
-        <p className="mt-6 text-sm text-ink-soft">
-          The test provider’s checkout page lets you pick a payment method and an outcome (paid,
-          declined, cancelled…). No money moves. Sign in as{' '}
-          <code className="font-mono">mara@kiln.test</code> for a payment history with a partial
-          refund, or as <code className="font-mono">admin@kiln.test</code> and open a paid booking
-          in the{' '}
-          <Link
-            href="/admin/collections/bookings"
-            className="font-medium text-clay hover:underline"
-          >
-            admin
-          </Link>{' '}
-          to refund it.
-        </p>
+        {totals && (
+          <dl className="mt-8 grid grid-cols-3 gap-4 border-t border-line pt-6 text-center">
+            <div>
+              <dt className="text-sm text-ink-soft">Payments taken</dt>
+              <dd className="font-display text-2xl font-semibold text-ink sm:text-3xl">
+                {totals.payments}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-sm text-ink-soft">Invoices paid</dt>
+              <dd className="font-display text-2xl font-semibold text-ink sm:text-3xl">
+                {totals.invoicesPaid}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-sm text-ink-soft">Refunded</dt>
+              <dd className="font-display text-2xl font-semibold text-ink sm:text-3xl">
+                {formatPrice(totals.refunded)}
+              </dd>
+            </div>
+          </dl>
+        )}
       </Card>
     </ShowcaseSection>
   )

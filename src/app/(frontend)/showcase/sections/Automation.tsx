@@ -1,6 +1,6 @@
 import Link from 'next/link'
 
-import { Alert, Badge, Card } from '@/components/ui'
+import { Badge, Card } from '@/components/ui'
 import { isAdminUser } from '@/access'
 import { getCurrentUser } from '@/lib/auth'
 import { getRecentRuns, getScheduleStatus, getStudioLog } from '@/lib/automation'
@@ -14,7 +14,7 @@ import {
   WORKFLOW_SLUGS,
 } from '@/seed/automation'
 
-import { ShowcaseSection } from '../ShowcaseSection'
+import { CodeSample, ShowcaseSection, WiringNotes } from '../ShowcaseSection'
 import { DigestButton } from './automation/DigestButton'
 import { RunList } from './automation/RunList'
 import { WorkflowCard } from './automation/WorkflowCard'
@@ -32,7 +32,7 @@ export const AutomationShowcase = async () => {
   const [payload, user] = await Promise.all([getPayloadClient(), getCurrentUser()])
   const isAdmin = isAdminUser(user)
   const [runs, log, morningReport] = await Promise.all([
-    getRecentRuns(payload, { limit: 5, includeErrors: isAdmin }),
+    getRecentRuns(payload, { limit: 3, includeErrors: isAdmin }),
     getStudioLog(payload, 5),
     getScheduleStatus(payload, WORKFLOW_SLUGS.morningReport),
   ])
@@ -40,50 +40,62 @@ export const AutomationShowcase = async () => {
   return (
     <ShowcaseSection
       id="automation"
-      pkg="@xtr-dev/payload-automation"
       title="Workflows started by a booking, a webhook or a schedule"
-      intro="Seven workflows, defined in code, do the studio’s routine jobs. They run when a booking or a shop order is paid, when the kiln reports a high temperature, when the opening hours change, and on a schedule."
-      features={[
-        'A collection hook with a JSONata condition starts a workflow when a booking moves to paid.',
-        'That workflow checks that the mailing plugin queued the confirmation email and the notifications plugin posted the inbox message. Then it sends the member a what-to-bring note, unless it sent one before.',
-        `A webhook behind a hashed secret takes kiln readings. A reading at or above ${KILN_ALERT_THRESHOLD_C} °C pages the kiln technician and posts studio news to the members.`,
-        'A global hook starts a workflow when the opening hours change in Site settings.',
-        'A cron trigger in the studio’s timezone writes a morning report at 07:00. Payload’s job scheduler fires it, and instrumentation.ts boots Payload with its job crons when the server starts, so schedules do not wait for the first visitor.',
-        'A manual trigger starts one workflow, the studio digest, from server code. Only admins get the button for it.',
-        'The steps read documents, create documents, call an HTTP endpoint and send email through a custom step. A step can depend on other steps, carry a condition and use the output of earlier steps.',
-        'Each workflow declares its error handling and a run timeout in code. The HTTP call that pages the kiln technician also declares retries: it is tried up to three times before the run fails.',
-        `A second custom step cancels shop orders left unpaid for ${UNPAID_ORDER_MINUTES} minutes. It runs every minute, and a run that cancelled nothing is discarded, so it leaves nothing in the run history.`,
-        'Every other run is kept with the result of each step, on this page and in the admin panel.',
-        'A field policy lets workflows see four fields of a shop order and nothing else. The order’s secret access token and the customer’s details never reach a run, a step or an expression.',
-        'The seeded workflows act with full access. A workflow that an admin builds in the admin panel acts with that admin’s own access.',
-      ]}
-      usedOn={[
+      summary="Seven workflows, defined in code, do the studio’s routine jobs. They run when a booking or a shop order is paid, when the kiln reports a high temperature, when the opening hours change, and on a schedule."
+      audience={
+        isAdmin
+          ? undefined
+          : 'Runs show their steps and results here. Trigger data, step inputs and outputs, and the button that runs the Studio digest workflow are for admins.'
+      }
+      tryIt={[
         ['Run history', '/showcase/automation'],
         ['Workflows (admin)', '/admin/collections/workflows'],
         ['Workflow runs (admin)', '/admin/collections/workflow-runs'],
       ]}
-      status="live"
       tone="paper"
+      wiring={
+        <>
+          <WiringNotes
+            notes={[
+              <>
+                The workflows are defined in{' '}
+                <code className="font-mono">src/seed/automation.ts</code>. The plugin creates them
+                when the server starts, updates them when that file changes, and keeps them
+                read-only in the admin panel.
+              </>,
+              'The workflows use five kinds of trigger: a collection hook, a global hook, a webhook behind a hashed secret, a cron schedule in the studio’s timezone and a manual trigger. A trigger can carry a JSONata condition, as the booking hook does: it fires only when a booking moves to paid.',
+              'A step can depend on other steps, carry a condition and use the output of earlier steps. Two step types are the site’s own: one sends email, the other cancels unpaid shop orders.',
+              'Each workflow declares its error handling and a run timeout in code. The HTTP call that pages the kiln technician also declares retries: it is tried up to three times before the run fails.',
+              `The step that cancels shop orders left unpaid for ${UNPAID_ORDER_MINUTES} minutes runs every minute. A run that cancelled nothing is discarded, so it leaves nothing in the run history. Every other run is kept with the result of each step.`,
+              'A field policy lets workflows see four fields of a shop order and nothing else. The order’s secret access token and the customer’s details never reach a run, a step or an expression.',
+              'The seeded workflows act with full access. A workflow that an admin builds in the admin panel acts with that admin’s own access.',
+              'A manual trigger can only be started from server code. The admin panel has no run button, so the “Run the studio digest now” button that admins get on this page calls the plugin’s server API.',
+            ]}
+          />
+          <CodeSample
+            caption={`The kiln alert webhook answers 401 without its secret, and its trigger condition skips readings below ${KILN_ALERT_THRESHOLD_C} °C:`}
+            code={CURL_EXAMPLE}
+          />
+        </>
+      }
     >
-      <div className="space-y-6">
-        <Card as="section" className="p-6" aria-labelledby="automation-workflows-heading">
-          <h3 id="automation-workflows-heading" className="text-2xl text-ink">
-            The seven workflows
+      <div className="space-y-4">
+        <Card as="section" className="p-6" aria-labelledby="automation-try-heading">
+          <h3 id="automation-try-heading" className="text-2xl text-ink">
+            Start a run yourself
           </h3>
-          <p className="mt-2 text-sm text-ink-soft">
-            They are defined in <code className="font-mono">src/seed/automation.ts</code>. The
-            plugin creates them when the server starts, updates them when that file changes, and
-            keeps them read-only in the admin panel.
-          </p>
-          <ul className="mt-4 space-y-3">
-            {WORKFLOWS.map((workflow) => (
-              <WorkflowCard
-                key={workflow.slug}
-                workflow={workflow}
-                schedule={workflow.slug === WORKFLOW_SLUGS.morningReport ? morningReport : null}
-              />
-            ))}
+          <ul className="prose-kiln mt-3 text-base">
+            <li>
+              Pay for a <Link href="/workshops">workshop booking</Link> or a{' '}
+              <Link href="/shop">shop order</Link>.
+            </li>
+            <li>
+              On your own copy of the site, post a kiln reading of {KILN_ALERT_THRESHOLD_C} °C or
+              more with <code className="font-mono">bash scripts/kiln-alert.sh</code>.
+            </li>
+            <li>As an admin, change the opening hours in Site settings.</li>
           </ul>
+          {isAdmin && <DigestButton />}
         </Card>
 
         <Card as="section" className="p-6" aria-labelledby="automation-runs-heading">
@@ -113,7 +125,7 @@ export const AutomationShowcase = async () => {
           ) : (
             <ul className="mt-2 divide-y divide-line" data-testid="studio-log">
               {log.map((entry) => (
-                <li key={entry.id} className="py-3">
+                <li key={entry.id} className="py-3 last:pb-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-semibold text-ink">{entry.title}</p>
                     {entry.severity === 'warning' && <Badge tone="warning">Warning</Badge>}
@@ -128,48 +140,23 @@ export const AutomationShowcase = async () => {
           )}
         </Card>
 
-        <Card as="section" className="p-6" aria-labelledby="automation-try-heading">
-          <h3 id="automation-try-heading" className="text-2xl text-ink">
-            Start a run yourself
+        <Card as="section" className="p-6" aria-labelledby="automation-workflows-heading">
+          <h3 id="automation-workflows-heading" className="text-2xl text-ink">
+            The seven workflows
           </h3>
-          <ul className="prose-kiln mt-3 text-base">
-            <li>
-              <strong className="text-ink">Confirm a booking:</strong> sign in as the admin, open a
-              pending booking in the admin panel and set its status to Paid.
-            </li>
-            <li>
-              <strong className="text-ink">Change the opening hours</strong> in Site settings.
-            </li>
-            <li>
-              <strong className="text-ink">Leave the dev server running overnight:</strong> the job
-              runner checks the schedule every minute, so the morning report shows up in the studio
-              log (and the admin’s captured mail) shortly after 07:00.
-            </li>
-            <li>
-              <strong className="text-ink">Post a kiln reading</strong> at or above{' '}
-              {KILN_ALERT_THRESHOLD_C} °C (lower readings are skipped by the trigger condition).
-              Without the secret the webhook answers 401. Locally,{' '}
-              <code className="font-mono">bash scripts/kiln-alert.sh</code> does it for you.
-            </li>
+          <p className="mt-2 text-sm text-ink-soft">
+            Open one for its trigger, its condition and its steps.
+          </p>
+          <ul className="mt-4 space-y-2">
+            {WORKFLOWS.map((workflow) => (
+              <WorkflowCard
+                key={workflow.slug}
+                workflow={workflow}
+                schedule={workflow.slug === WORKFLOW_SLUGS.morningReport ? morningReport : null}
+              />
+            ))}
           </ul>
-          <pre className="mt-4 overflow-x-auto rounded-xl bg-ink p-4 font-mono text-xs leading-relaxed text-paper">
-            <code>{CURL_EXAMPLE}</code>
-          </pre>
-          {isAdmin ? (
-            <DigestButton />
-          ) : (
-            <p className="mt-4 text-sm text-ink-soft">
-              Signed in as an admin, you get a button here that runs the “Studio digest” workflow
-              through its manual trigger and shows the result.
-            </p>
-          )}
         </Card>
-
-        <Alert tone="warning" title="What the plugin cannot do yet">
-          A manual trigger can only be started from server code. The admin panel has no run button,
-          so the “Run the studio digest now” button that admins get on this page calls the plugin’s
-          server API.
-        </Alert>
       </div>
     </ShowcaseSection>
   )

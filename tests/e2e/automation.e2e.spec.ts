@@ -17,8 +17,13 @@ test.describe('Automation (payload-automation)', () => {
     const section = page.locator('#automation')
     await expect(section.getByText('Live', { exact: true })).toBeVisible()
     await expect(section.getByTestId('workflow-card')).toHaveCount(7)
-    // The scheduled workflow shows when it runs next.
-    await expect(section.getByTestId('workflow-schedule')).toContainText('Next run')
+    // Each workflow is a closed disclosure. The scheduled one shows when it runs next.
+    const schedule = section.getByTestId('workflow-schedule')
+    await expect(schedule).toBeHidden()
+    await section.getByRole('heading', { name: 'Morning kiln-room report' }).click()
+    await expect(schedule).toBeVisible()
+    await expect(schedule).toContainText('Next run')
+    await expect(section.getByText('cron 0 7 * * * (Europe/Amsterdam)')).toBeVisible()
     // Visitors don't get the manual run button.
     await expect(section.getByRole('button', { name: /studio digest/i })).toHaveCount(0)
   })

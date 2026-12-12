@@ -2,6 +2,9 @@ import type { Metadata } from 'next'
 
 import { Container } from '@/components/ui'
 
+import { getAudience } from './audience'
+import { Overview } from './Overview'
+import { PLUGINS } from './plugins'
 import { AutomationShowcase } from './sections/Automation'
 import { BillingShowcase } from './sections/Billing'
 import { EcommerceShowcase } from './sections/Ecommerce'
@@ -14,51 +17,58 @@ export const metadata: Metadata = {
   description: 'What each xtr-dev Payload CMS plugin does on the Kiln & Co. demo site.',
 }
 
-const SECTIONS = [
-  { id: 'billing', label: 'Billing', Component: BillingShowcase },
-  { id: 'mailing', label: 'Mailing', Component: MailingShowcase },
-  { id: 'notifications', label: 'Notifications', Component: NotificationsShowcase },
-  { id: 'feature-flags', label: 'Feature flags', Component: FeatureFlagsShowcase },
-  { id: 'automation', label: 'Automation', Component: AutomationShowcase },
-  { id: 'ecommerce', label: 'Shop', Component: EcommerceShowcase },
-]
-
-export default function ShowcasePage() {
+export default async function ShowcasePage() {
+  const { audience } = await getAudience()
   return (
     <>
-      <section className="grain bg-ink text-paper">
-        <Container className="py-16 lg:py-24">
+      <section className="grain bg-ink text-paper" aria-labelledby="showcase-heading">
+        <Container className="py-10 lg:py-12">
           <p className="text-sm font-semibold tracking-[0.14em] text-ochre uppercase">
             Plugin showcase
           </p>
-          <h1 className="mt-3 max-w-3xl text-4xl leading-[1.05] sm:text-5xl lg:text-6xl">
+          <h1 id="showcase-heading" className="mt-3 text-4xl leading-[1.05] sm:text-5xl">
             What six Payload plugins do on this site
           </h1>
-          <p className="mt-6 max-w-2xl text-lg text-paper/80">
-            Kiln &amp; Co. is a fictional pottery studio. Its workshops, sessions and bookings are
-            ordinary Payload CMS collections. Payments, email, notifications, feature flags,
-            workflows and the shop each come from an open-source xtr-dev plugin. This page has a
-            section for each plugin: what it does here and where to see it.
+          <p className="mt-4 max-w-3xl text-lg text-paper/80">
+            Kiln &amp; Co. is a fictional pottery studio. Its workshops and bookings are ordinary
+            Payload CMS collections, and six open-source xtr-dev plugins add the rest. Each one has
+            a live demo on this page.
           </p>
-          <nav aria-label="Plugins" className="mt-10">
-            <ul className="flex flex-wrap gap-2">
-              {SECTIONS.map((s) => (
-                <li key={s.id}>
-                  <a
-                    href={`#${s.id}`}
-                    className="inline-flex h-10 items-center rounded-pill border border-paper/30 px-4 text-sm font-semibold hover:bg-paper hover:text-ink"
-                  >
-                    {s.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <h2 className="sr-only">The six plugins</h2>
+          <div className="mt-8">
+            <Overview audience={audience} />
+          </div>
         </Container>
       </section>
-      {SECTIONS.map(({ id, Component }) => (
-        <Component key={id} />
-      ))}
+      {/* Stays at the top of the window while the sections scroll under it. Six links do not fit
+          a phone's width, so the list scrolls sideways inside the bar instead of widening the
+          page. globals.css keeps anchor targets clear of the bar. */}
+      <nav
+        id="showcase-nav"
+        aria-label="Plugin sections"
+        className="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur"
+      >
+        <Container>
+          <ul className="-mx-2 flex overflow-x-auto">
+            {PLUGINS.map((plugin) => (
+              <li key={plugin.id} className="shrink-0">
+                <a
+                  href={`#${plugin.id}`}
+                  className="flex h-12 items-center px-3 text-sm font-semibold whitespace-nowrap text-ink-soft underline-offset-4 hover:text-clay hover:underline focus-visible:outline-offset-[-4px]"
+                >
+                  {plugin.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Container>
+      </nav>
+      <BillingShowcase />
+      <MailingShowcase />
+      <NotificationsShowcase />
+      <FeatureFlagsShowcase />
+      <AutomationShowcase />
+      <EcommerceShowcase />
     </>
   )
 }

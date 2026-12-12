@@ -7,7 +7,7 @@ minimumReleaseAgeExclude:
   - '@xtr-dev/payload-automation@0.10.0'
   - '@xtr-dev/payload-billing@0.14.0'
   - '@xtr-dev/payload-ecommerce@0.7.0'
-  - '@xtr-dev/payload-feature-flags@0.4.2'
+  - '@xtr-dev/payload-feature-flags@0.4.3'
   - '@xtr-dev/payload-mailing@0.12.0'
   - '@xtr-dev/payload-notifications@0.4.2'
   # Installed with the plugins above: automation, billing, ecommerce and mailing ask for ^0.2.0.
