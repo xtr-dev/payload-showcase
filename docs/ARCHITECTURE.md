@@ -102,9 +102,9 @@ database made by the real seed and fails when text still names the old date of a
 
 ## Per-plugin extension points
 
-Each plugin has its own files, so the five phase-2 integrations can be built in parallel without
-editing the same file. **Only edit the files for your plugin.** If you need a change in a shared
-file, keep it minimal and mention it in your PR.
+Each of the six plugins has its own files, so work on two plugins does not meet in one file.
+**Only edit the files for your plugin.** If you need a change in a shared file, keep it minimal
+and mention it in your PR.
 
 | Plugin        | Config                         | Seed                        | Tests                                                            | Showcase                                           | Site touchpoints (owned)                                                                                                 |
 | ------------- | ------------------------------ | --------------------------- | ---------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -130,17 +130,17 @@ file, keep it minimal and mention it in your PR.
 - **Env.** Read your env vars in your plugin file, with safe defaults so the app, tests and CI run
   with none set (local test provider, captured mail, no push). Document them in `.env.example`.
 - **Stable seams.** `src/lib/flags.ts` (`isEnabled`, `getVariant`) and `src/lib/checkout.ts`
-  (`beginBookingCheckout`, `beginMembershipCheckout`) are already called by the pages. Implement
-  them; keep their signatures. The shop's equivalent is `src/lib/shop.ts`.
+  (`beginBookingCheckout`, `beginMembershipCheckout`) are what the pages call. Keep their
+  signatures. The shop's equivalent is `src/lib/shop.ts`.
 - **Seed.** `seed<Plugin>(payload, ctx, { reset })` runs after the core seed and gets the seeded
   users, workshops, sessions, bookings and plans in `ctx`. It must work on an empty database and
   clear its own collections when `reset` is true.
-- **Showcase.** Replace the `PluginPlaceholder` in your section with a live demo and set
-  `status="live"`. Keep the `ShowcaseSection` frame. It shows the plugin's installed version next
+- **Showcase.** Each plugin has a section on `/showcase` with a live demo, inside the
+  `ShowcaseSection` frame. The frame shows the plugin's installed version next
   to the package name: `next.config.ts` reads it from the package in `node_modules` when the site
   is built (`scripts/installed-plugins.mjs`) and passes it on as `KILN_PLUGIN_VERSIONS`, so the
   running server, the Docker image included, needs no `node_modules` for it.
-- **Tests.** Replace the `it.todo` / `test.fixme` stubs. Integration tests use `getTestPayload()`
+- **Tests.** Integration tests use `getTestPayload()`
   and `seed()`; e2e tests run against the seeded production build (use `tests/helpers/e2e.ts`).
   E2E tests run in parallel and share the seeded accounts: sign in with the helpers (`signIn`,
   `signInToAdmin`, `adminApi`), which reuse one session per account, and never post a seeded
