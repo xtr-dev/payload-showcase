@@ -11,7 +11,7 @@ src/
   globals/                   Home (homepage content, incl. hero variant B), SiteSettings
   plugins/                   one file per xtr-dev plugin, see below
   seed/                      core.ts (site data), <plugin>.ts, data.ts (logins, content), art.ts (SVG art)
-  lib/                       payload client, auth, formatting, flags.ts, checkout.ts, shop.ts
+  lib/                       payload client, auth, demoAccounts.ts, formatting, flags.ts, checkout.ts, shop.ts
   styles/tokens.css          design tokens (single source of truth)
   components/ui/             Button, Card, Badge, Field, Alert, Container, SectionHeading, MediaImage
   components/{layout,workshops,booking,membership,auth,shop}/
@@ -122,6 +122,9 @@ file, keep it minimal and mention it in your PR.
   E2E tests run in parallel and share the seeded accounts: sign in with the helpers (`signIn`,
   `signInToAdmin`, `adminApi`), which reuse one session per account, and never post a seeded
   login yourself, because logins of one account that overlap sign each other out.
+  `tests/e2e/login.e2e.spec.ts` covers the login page and is the exception. A second server
+  (`scripts/e2e-plain-server.sh`, reached through `plainURL`) runs with `DEMO_LOGIN_PICKER=false`
+  on its own copy of the database.
   CI must stay green with no secrets.
 - **Generated files.** `src/payload-types.ts` and `src/app/(payload)/admin/importMap.js` will
   conflict between branches. Resolve by taking either side and rerunning `pnpm generate:types`
@@ -133,6 +136,10 @@ file, keep it minimal and mention it in your PR.
   where relevant), so pages obey the same access rules as the REST API.
 - `getCurrentUser()` / `requireUser(returnTo)` in `src/lib/auth.ts` read the `payload-token`
   cookie. Login, registration and logout use Payload's REST endpoints from client forms.
+- `/login` shows the demo account picker: `src/lib/demoAccounts.ts` takes the accounts and their
+  passwords from `SEED_USERS` in `src/seed/data.ts`, and the picker posts them to the same login
+  endpoint as the form. There is no separate way to log in as someone. `DEMO_LOGIN_PICKER=false`
+  turns the picker off.
 - Booking: `/workshops/[slug]` → `/book/[sessionId]` → `reserveSeat` server action creates a
   pending booking → `beginBookingCheckout()` → redirect to the payment page.
 - Membership: `/membership/join/[plan]` → `joinMembership` → `beginMembershipCheckout()`.

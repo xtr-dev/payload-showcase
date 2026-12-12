@@ -29,6 +29,9 @@ export default buildConfig({
     meta: {
       titleSuffix: ' · Kiln & Co.',
     },
+    components: {
+      beforeLogin: ['@/components/admin/DemoLoginHint#DemoLoginHint'],
+    },
   },
   collections: [Users, Media, Workshops, Sessions, Bookings, MembershipPlans],
   globals: [Home, SiteSettings],

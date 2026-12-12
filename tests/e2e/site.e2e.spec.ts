@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { registerMember, signInWithForm, USERS } from '../helpers/e2e'
+import { registerMember, signInWithPicker, USERS } from '../helpers/e2e'
 
 test.describe('home', () => {
   test('renders the hero, featured workshops and testimonials', async ({ page, baseURL }) => {
@@ -64,8 +64,9 @@ test.describe('workshops', () => {
 
 test.describe('accounts', () => {
   test('a seeded member can sign in and see their bookings', async ({ page }) => {
-    // The only test that logs a seeded account in through the form (see createSeededSessions).
-    await signInWithForm(page, USERS.mara)
+    // The only test that logs Mara in on the login page (see createSeededSessions).
+    await signInWithPicker(page, USERS.mara)
+    await page.waitForURL('/account')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back, Mara')
     const bookings = page.getByTestId('bookings')
     await expect(bookings.getByRole('listitem')).toHaveCount(2)
@@ -79,7 +80,7 @@ test.describe('accounts', () => {
   })
 
   test('rejects a wrong password', async ({ page }) => {
-    await page.goto('/login')
+    await page.goto('/login?form=manual')
     await page.getByLabel('Email').fill(USERS.mara.email)
     await page.getByLabel('Password').fill('wrong-password')
     await page.getByRole('button', { name: 'Sign in' }).click()

@@ -2,6 +2,8 @@ import type { VesselArtOptions } from './art'
 
 /**
  * Seeded logins. Development and demo use only: `pnpm seed` refuses to run in production.
+ * The login page offers these accounts in a dropdown and signs in with these passwords (see
+ * src/lib/demoAccounts.ts), so they reach the browser.
  */
 export const SEED_USERS = {
   admin: { name: 'Ilse Bakker', email: 'admin@kiln.test', password: 'kiln-admin', role: 'admin' },

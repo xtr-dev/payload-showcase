@@ -28,16 +28,39 @@ slow disk and a crash cannot corrupt the database, but a power cut can lose the 
 such as an order that was just confirmed. Without the variable the site uses `FULL`, which syncs
 every write. Use `FULL` for a site with real orders and payments.
 
-## Seeded logins (development only)
+## Demo logins
 
-| Role   | Email             | Password      |
-| ------ | ----------------- | ------------- |
-| Admin  | `admin@kiln.test` | `kiln-admin`  |
-| Member | `mara@kiln.test`  | `kiln-member` |
-| Member | `jonas@kiln.test` | `kiln-member` |
+The seed creates three accounts. Their passwords are public, so treat a site that has them as a
+demo. `pnpm seed` refuses to run when `NODE_ENV=production`.
 
-Mara has an active membership and two bookings; Jonas has one. `pnpm seed` refuses to run when
-`NODE_ENV=production`.
+| Role   | Name         | Email             | Password      | In the demo data                                                                                           |
+| ------ | ------------ | ----------------- | ------------- | ---------------------------------------------------------------------------------------------------------- |
+| Member | Mara Visser  | `mara@kiln.test`  | `kiln-member` | An active Studio Member membership, two bookings (one still to pay), unread notifications, the newsletter. |
+| Member | Jonas de Wit | `jonas@kiln.test` | `kiln-member` | One paid booking, after a card payment that was declined. No membership.                                   |
+| Admin  | Ilse Bakker  | `admin@kiln.test` | `kiln-admin`  | Access to the admin panel at `/admin`.                                                                     |
+
+Nobody has to type these. `/login` shows a dropdown of the three accounts and a "Sign in as"
+button, which logs in through Payload's normal login endpoint with the password above. A member
+lands in the account area, or on the page that sent them to `/login`. The admin lands in the
+admin panel; the account area has an "Admin panel" button for the way back. The admin panel's own
+login screen at `/admin/login` shows the admin's email and password above its form.
+
+Under the dropdown, "Sign in with another account" opens the email and password form
+(`/login?form=manual`) and "create your own" opens `/register`. Registering is part of the demo:
+it sends the welcome email, which appears on `/mailbox`.
+
+Two variables change this. Both are read by the running server, so they also work on a built
+image without a rebuild.
+
+| Variable                        | Effect                                                                                                                  |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `DEMO_LOGIN_PICKER=false`       | `/login` is the email and password form only, and `/admin/login` shows no login. Set this on a site that is not a demo. |
+| `DEMO_LOGIN_PICKER_ADMIN=false` | The dropdown lists the members only, and `/admin/login` shows no login. The admin signs in with the form.               |
+
+The dropdown lists an account only while a user with that email and role exists, so a database
+that was never seeded gets the form without setting anything. It cannot tell that a password was
+changed. Choosing such an account shows a message that the password was changed on this site,
+with a link to the form. The page sends the listed accounts' seeded passwords to the browser.
 
 The shop needs no login: guests can check out too. Discount codes to try: `WELCOME10` (10% off),
 `FREESHIP` (free shipping) and `STUDIO5` (€5 off from €40, once per signed-in member).
@@ -84,8 +107,9 @@ docker run -p 3000:3000 -v kiln-data:/data -e PAYLOAD_SECRET=<long random string
 ```
 
 Generate the secret once with `openssl rand -hex 32`. The site is then at http://localhost:3000
-with the seeded logins above. Those logins are public, so change the admin's password on a server
-that others can reach.
+with the [demo logins](#demo-logins) above. Those logins are public and `/login` offers them in a
+dropdown, so on a server that others can reach, change the admin's password, or set
+`DEMO_LOGIN_PICKER=false` and change all three.
 
 Everything the site stores is in `/data`, so mount a volume there:
 

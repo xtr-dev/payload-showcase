@@ -2,10 +2,17 @@ import { type APIRequestContext, type BrowserContext, expect, type Page } from '
 
 /** Seeded logins (see src/seed/data.ts). Duplicated here so e2e tests don't import app code. */
 export const USERS = {
-  admin: { email: 'admin@kiln.test', password: 'kiln-admin' },
+  admin: { email: 'admin@kiln.test', password: 'kiln-admin', firstName: 'Ilse' },
   mara: { email: 'mara@kiln.test', password: 'kiln-member', firstName: 'Mara' },
   jonas: { email: 'jonas@kiln.test', password: 'kiln-member', firstName: 'Jonas' },
 }
+
+/**
+ * Origin of the second server, which runs with the demo account picker switched off (see
+ * scripts/e2e-plain-server.sh). It has its own copy of the seeded database.
+ */
+export const plainURL = (path: string): string =>
+  `http://localhost:${process.env.E2E_PLAIN_PORT ?? 3101}${path}`
 
 type SeededUser = (typeof USERS)[keyof typeof USERS]
 
@@ -23,8 +30,8 @@ const sessionEnvName = (user: SeededUser) =>
  * password and then writes the user's whole session list back, so of several logins that
  * overlap only the last one to write keeps its session and the others are signed out again on
  * their next request. Tests therefore never log a seeded account in themselves; they reuse these
- * sessions through `signIn`, `signInToAdmin` and `adminApi`. (`signInWithForm` is the exception,
- * for the one test that covers the login form.)
+ * sessions through `signIn`, `signInToAdmin` and `adminApi`. (`signInWithPicker` is the
+ * exception, for the tests that cover the login page.)
  */
 export const createSeededSessions = async (request: APIRequestContext): Promise<void> => {
   for (const user of Object.values(USERS)) {
@@ -82,15 +89,27 @@ export const adminApi = (
   })
 
 /**
- * Signs in through the site's own login form and waits for the page it leads to. This creates a
- * new session, so at most one test may do it per seeded account (see `createSeededSessions`).
+ * Signs a seeded account in through the demo account picker on the login page, as a visitor of
+ * the demo does. This creates a new session, so at most one test may do it per seeded account
+ * (see `createSeededSessions`). Does not wait for the page the login leads to.
+ */
+export const signInWithPicker = async (page: Page, user: SeededUser, next?: string) => {
+  await page.goto(next ? `/login?next=${encodeURIComponent(next)}` : '/login')
+  await page.getByLabel('Demo account').selectOption(user.email)
+  await page.getByRole('button', { name: `Sign in as ${user.firstName}` }).click()
+}
+
+/**
+ * Signs in through the email and password form, which the login page shows behind "Sign in with
+ * another account", and waits for the page it leads to. Use it for accounts a test registered:
+ * for a seeded account it has the same limit as `signInWithPicker`.
  */
 export const signInWithForm = async (
   page: Page,
   user: { email: string; password: string },
   next = '/account',
 ) => {
-  await page.goto(`/login?next=${encodeURIComponent(next)}`)
+  await page.goto(`/login?form=manual&next=${encodeURIComponent(next)}`)
   await page.getByLabel('Email').fill(user.email)
   await page.getByLabel('Password').fill(user.password)
   await page.getByRole('button', { name: 'Sign in' }).click()
