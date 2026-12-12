@@ -118,7 +118,7 @@ export default async function WorkshopsPage({ searchParams }: { searchParams: Se
         ) : (
           <div className="mt-6 rounded-card border border-dashed border-line p-10 text-center">
             <p className="font-display text-2xl text-ink">Nothing on the wheel for that yet.</p>
-            <p className="mt-2 text-ink-soft">Try a different level or format.</p>
+            <p className="mt-2 text-ink-soft">Try another search word, level or format.</p>
           </div>
         )}
       </Container>

@@ -42,7 +42,7 @@ const html = `<!doctype html>
       </td></tr>
       <tr><td style="padding:24px 8px 0;font-family:'Helvetica Neue',Arial,sans-serif;font-size:13px;line-height:1.6;color:#5b4637;">
         Kiln &amp; Co. · Strandweg 12, Zandvoort aan Zee · <a href="mailto:hello@kiln.test" style="color:#5b4637;">hello@kiln.test</a><br>
-        You get this email because of your account at <a href="{{ siteUrl }}" style="color:#5b4637;">Kiln &amp; Co.</a>
+        You get this email because you have an account or an order at <a href="{{ siteUrl }}" style="color:#5b4637;">Kiln &amp; Co.</a>
         Manage your email settings in <a href="{{ siteUrl }}/account#settings" style="color:#5b4637;">My studio</a>.
       </td></tr>
     </table>

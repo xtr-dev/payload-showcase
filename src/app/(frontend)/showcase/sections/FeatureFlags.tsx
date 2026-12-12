@@ -10,7 +10,13 @@ import { getPayloadClient } from '@/lib/payload'
 
 import { ShowcaseSection } from '../ShowcaseSection'
 
-const FLAGS = ['home-hero', 'gift-cards', 'new-booking-flow'] as const
+const FLAGS = [
+  'home-hero',
+  'gift-cards',
+  'new-booking-flow',
+  'shop',
+  'shop-free-shipping-banner',
+] as const
 
 const percent = (rate: number | null) => (rate === null ? 'n/a' : `${(rate * 100).toFixed(1)}%`)
 
@@ -36,20 +42,21 @@ export const FeatureFlagsShowcase = async () => {
     <ShowcaseSection
       id="feature-flags"
       pkg="@xtr-dev/payload-feature-flags"
-      title="Experiments and rollouts"
-      intro="Flags decide which homepage hero you see, whether gift cards are on sale, and who gets the new booking flow."
+      title="What the feature flags decide"
+      intro="Feature flags decide which homepage hero a visitor sees, who gets the new booking flow, and whether the gift cards page and the shop are shown at all."
       features={[
-        'A/B test on the homepage hero: weighted variants, sticky per visitor cookie, with exposures and conversions recorded',
-        'Gift cards gated behind an on/off flag: the nav link and the page disappear together',
-        'Percentage rollout of the new booking flow, bucketed per member',
-        'Server components use the RSC helpers (with the opt-in cross-request cache); the panel below also asks the client hooks',
-        'Visitors never read the flags collection: the hooks use the public evaluate endpoint',
-        'Admins toggle flags from the plugin’s dashboard in the admin panel',
+        'The homepage hero is an A/B test with weighted variants. A visitor keeps their variant through a cookie, and the site records exposures and conversions.',
+        'An on/off flag gates the gift cards page: when it is off, the page and its menu link both disappear. The shop and its free-shipping banner have flags of the same kind.',
+        'The new booking flow is a percentage rollout. Members are bucketed by user id, so each keeps the same flow on every device.',
+        'Server components read flags with the plugin’s React Server Components (RSC) helpers and its opt-in cross-request cache. The “Your flags” panel also asks the plugin’s client hooks and shows both answers.',
+        'Visitors cannot read the flags collection. The client hooks call the plugin’s public evaluate endpoint instead.',
+        'Admins switch flags on and off from the plugin’s dashboard in the admin panel.',
       ]}
       usedOn={[
         ['Homepage', '/'],
         ['Gift cards', '/gift-cards'],
         ['Booking', '/workshops'],
+        ['Shop', '/shop'],
         ['Admin dashboard', '/admin/feature-flags-overview'],
       ]}
       status="live"

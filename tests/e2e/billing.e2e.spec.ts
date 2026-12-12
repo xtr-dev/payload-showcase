@@ -161,7 +161,7 @@ test.describe('Billing (payload-billing)', () => {
     await page.goto('/showcase#billing')
     const section = page.locator('#billing')
     await expect(section.getByText('Live', { exact: true })).toBeVisible()
-    await expect(section.getByTestId('billing-showcase')).toContainText('How a booking is paid')
+    await expect(section.getByTestId('billing-showcase')).toContainText('One booking, step by step')
     await expect(section.getByTestId('billing-showcase')).toContainText('Payments taken')
   })
 })

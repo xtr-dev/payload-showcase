@@ -11,7 +11,7 @@ import { getPayloadClient } from '@/lib/payload'
 import type { Workshop } from '@/payload-types'
 
 const FACTS = [
-  { title: 'Eight seats, max', body: 'Every class is small enough for real one-to-one help.' },
+  { title: 'Ten seats at most', body: 'Every class is small enough for one-to-one help.' },
   { title: 'Fired in-house', body: 'We glaze and fire your pieces in our own kilns.' },
   { title: 'Two streets from the sea', body: 'Bring sandy shoes. We have tea.' },
 ]
@@ -141,7 +141,7 @@ export default async function HomePage() {
               eyebrow="Kind words"
               title={
                 <>
-                  Made by <span className="squiggle">our students</span>
+                  What <span className="squiggle">our students</span> say
                 </>
               }
               align="center"
@@ -180,11 +180,11 @@ export default async function HomePage() {
           <div className="grain relative overflow-hidden rounded-[2rem] bg-clay px-8 py-14 text-white sm:px-14">
             <Spiral className="absolute -right-6 -bottom-10 h-56 w-56 text-white/15" />
             <h2 id="join-heading" className="max-w-xl text-3xl sm:text-4xl">
-              Make the studio yours.
+              Studio membership
             </h2>
             <p className="mt-4 max-w-xl text-lg text-white/90">
-              Members get open-studio hours, clay and firings included, and first pick of every new
-              course.
+              Members work in the studio in their own time, and the Studio Member plan includes clay
+              and firings.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <ButtonLink href="/membership" variant="light" size="lg">

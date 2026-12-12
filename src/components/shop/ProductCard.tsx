@@ -40,8 +40,9 @@ export const ProductCard = ({ product, stock }: { product: Product; stock: Stock
         </h2>
         <p className="text-ink-soft">{product.summary}</p>
         <div className="mt-auto flex items-end justify-between border-t border-dashed border-line pt-4">
+          {/* Kept for products without variants too, so the price stays on the right. */}
           <p className="text-sm text-ink-soft">
-            {product.variants?.length ? `${product.variants.length} glazes` : 'Made in the studio'}
+            {product.variants?.length ? `${product.variants.length} glazes` : ''}
           </p>
           <p className="font-display text-2xl font-semibold text-clay">
             {price.varies && <span className="text-base font-normal text-ink-soft">from </span>}

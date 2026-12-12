@@ -83,7 +83,7 @@ export const WORKSHOPS: SeedWorkshop[] = [
   {
     title: 'Six-Week Wheel Course',
     summary:
-      'Six Tuesday evenings that build real skill: cylinders, bowls, trimming, handles and glazing a small set of your own.',
+      'Six weekly evenings at the wheel. You learn cylinders, bowls, trimming and handles, and glaze a small set of your own.',
     description: [
       'This is our most popular course and the best way to get properly hooked. Each week builds on the last, and you get open studio time between sessions to practise.',
       'By the end you will have thrown, trimmed and glazed a small set of pieces, and you will know your way around the studio well enough to carry on as a member.',
@@ -119,7 +119,7 @@ export const WORKSHOPS: SeedWorkshop[] = [
     summary:
       'No wheel needed. Build a textured planter and a little pinch pot with the oldest techniques in pottery.',
     description: [
-      'Hand-building is slow, forgiving and deeply satisfying. You will learn to pinch, coil and join slabs, and to add texture with found objects from the beach outside.',
+      'Hand-building is slow and forgiving, so it suits a first try at clay. You will learn to pinch, coil and join slabs, and to add texture with found objects from the beach outside.',
     ],
     bullets: [
       'Great for families and groups',
@@ -152,7 +152,7 @@ export const WORKSHOPS: SeedWorkshop[] = [
     summary:
       'Mix, layer and test glazes. Leave with a tile board of your own recipes and a clearer idea of what happens in the kiln.',
     description: [
-      'Glaze is where the magic and the frustration live. In this afternoon session we demystify it: base recipes, oxides, layering and how firing temperature changes everything.',
+      'Glazing is the part of pottery that is hardest to predict. In this afternoon session we go through base recipes, oxides and layering, and what the firing temperature does to each of them.',
     ],
     bullets: [
       'Bring your own bisque pieces, or use ours',
@@ -259,7 +259,7 @@ export const MEMBERSHIP_PLANS = [
   {
     name: 'Studio Member',
     slug: 'studio-member',
-    tagline: 'Our most popular plan',
+    tagline: 'For a studio day every week',
     price: 8900,
     highlighted: true,
     perks: [

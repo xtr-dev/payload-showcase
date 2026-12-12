@@ -37,9 +37,7 @@ export const SessionList = ({ sessions }: { sessions: Session[] }) => {
                 )}
               </p>
             </div>
-            {full ? (
-              <span className="text-sm font-semibold text-ink-soft">Waitlist soon</span>
-            ) : (
+            {!full && (
               <ButtonLink
                 href={`/book/${s.id}`}
                 size="sm"

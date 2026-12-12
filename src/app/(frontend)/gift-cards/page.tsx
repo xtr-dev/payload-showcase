@@ -1,8 +1,8 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
-import { PluginPlaceholder } from '@/components/PluginPlaceholder'
-import { Container, SectionHeading } from '@/components/ui'
+import { Alert, Container, SectionHeading } from '@/components/ui'
 import { isEnabled } from '@/lib/flags'
 import { formatPrice } from '@/lib/format'
 
@@ -26,11 +26,14 @@ export default async function GiftCardsPage() {
           </li>
         ))}
       </ul>
-      <div className="mt-10">
-        <PluginPlaceholder plugin="@xtr-dev/payload-billing">
-          Buying a gift card goes through checkout once billing is wired in.
-        </PluginPlaceholder>
-      </div>
+      <Alert tone="info" title="Gift cards can’t be bought in this demo" className="mt-10">
+        This page is here to show a feature flag. When an admin switches off the{' '}
+        <code className="font-mono">gift-cards</code> flag, the page and its link in the menu
+        disappear.{' '}
+        <Link href="/showcase#feature-flags" className="font-semibold underline underline-offset-4">
+          See how the site uses feature flags
+        </Link>
+      </Alert>
     </Container>
   )
 }

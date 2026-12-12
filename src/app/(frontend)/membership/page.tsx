@@ -113,7 +113,7 @@ export default async function MembershipPage() {
 
         <section aria-labelledby="faq-heading" className="mx-auto mt-24 max-w-3xl">
           <h2 id="faq-heading" className="text-3xl text-ink">
-            Good to know
+            Questions about membership
           </h2>
           <div className="mt-6 divide-y divide-line border-y border-line">
             {FAQ.map((item) => (

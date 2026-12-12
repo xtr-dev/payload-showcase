@@ -30,7 +30,7 @@ export default async function JoinPage({ params }: { params: Promise<{ plan: str
       <Link href="/membership" className="text-sm font-medium text-clay hover:underline">
         ← All plans
       </Link>
-      <h1 className="mt-4 text-4xl text-ink sm:text-5xl">Join as {plan.name}</h1>
+      <h1 className="mt-4 text-4xl text-ink sm:text-5xl">Join the {plan.name} plan</h1>
       <Card className="mt-8 p-6 sm:p-8">
         <p className="font-display text-4xl font-semibold text-clay">
           {formatPrice(plan.price)}{' '}
