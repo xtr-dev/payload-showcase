@@ -12,6 +12,7 @@ import { getPayloadClient } from '@/lib/payload'
 import {
   addToCart,
   CheckoutError,
+  chooseCartLineVariant,
   getOrderForVisitor,
   placeOrder,
   restoreCartFromOrder,
@@ -79,6 +80,29 @@ export async function updateCartLineAction(
       productId: formData.get('productId'),
       variant: formData.get('variant'),
       quantity: formData.get('intent') === 'remove' ? 0 : formData.get('quantity'),
+    })
+  } catch (error) {
+    if (!(error instanceof ShopError)) throwIfNextControlFlow(error)
+    return { error: message(error) }
+  }
+  refresh()
+  return {}
+}
+
+/**
+ * Replaces a line of the visitor's cart that has no glaze by the glaze they picked. Only a cart
+ * stored before the shop required a glaze can hold such a line; see `chooseCartLineVariant`.
+ */
+export async function chooseCartLineVariantAction(
+  _prev: CartFormState,
+  formData: FormData,
+): Promise<CartFormState> {
+  if (await refuseViewer()) return { error: VIEWER_REFUSAL }
+  try {
+    const sessionId = await cartSession()
+    await chooseCartLineVariant(await getPayloadClient(), sessionId, {
+      productId: formData.get('productId'),
+      variant: formData.get('variant'),
     })
   } catch (error) {
     if (!(error instanceof ShopError)) throwIfNextControlFlow(error)

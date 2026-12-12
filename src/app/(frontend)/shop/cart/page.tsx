@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { CartLineForm } from '@/components/shop/CartLineForm'
+import { CartVariantForm } from '@/components/shop/CartVariantForm'
 import { OrderSummary } from '@/components/shop/OrderSummary'
 import { Alert, Button, ButtonLink, Card, Container, MediaImage, TextField } from '@/components/ui'
 import { getCurrentUser } from '@/lib/auth'
@@ -80,7 +81,7 @@ export default async function CartPage({ searchParams }: { searchParams: SearchP
                           )}
                         </p>
                         <p className="text-sm text-ink-soft">
-                          {/* The plugin prices a line that is no longer for sale at 0. */}
+                          {/* The plugin prices a line that cannot be ordered as it is at 0. */}
                           {[
                             line.variant,
                             line.unitPrice > 0 && `${formatPrice(line.unitPrice)} each`,
@@ -97,6 +98,23 @@ export default async function CartPage({ searchParams }: { searchParams: SearchP
                     </div>
                     {line.problem && (
                       <p className="text-sm font-semibold text-danger">{line.problem}</p>
+                    )}
+                    {line.variantChoices && (
+                      <>
+                        <p className="text-sm text-ink-soft">
+                          This was added before the shop asked for a glaze. Pick one to keep it in
+                          your order, or remove it.
+                        </p>
+                        <CartVariantForm
+                          productId={line.product.id}
+                          label={line.product.title}
+                          choices={line.variantChoices.map((choice) => ({
+                            name: choice.name,
+                            priceLabel: formatPrice(choice.price),
+                            available: choice.available,
+                          }))}
+                        />
+                      </>
                     )}
                     <CartLineForm
                       productId={line.product.id}

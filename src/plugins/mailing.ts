@@ -1,6 +1,6 @@
 import { nodemailerAdapter } from '@payloadcms/email-nodemailer'
 import { lexicalEditor } from '@payloadcms/richtext-lexical'
-import { Emails, mailingPlugin } from '@xtr-dev/payload-mailing'
+import { Emails, mailingPlugin, type SendTimeVariablesResolver } from '@xtr-dev/payload-mailing'
 import type {
   CollectionAfterChangeHook,
   CollectionConfig,
@@ -23,7 +23,7 @@ import {
   TEMPLATES,
 } from '@/lib/mailing'
 import { isMailCaptured, MAIL_OUTBOX_SLUG } from '@/lib/mailOutbox'
-import { fillOrderLinks, ordersWithPlaceholder, redactOrderLinks } from '@/lib/orderLinks'
+import { redactOrderLinks } from '@/lib/orderLinks'
 import type { Booking, User } from '@/payload-types'
 
 import { addFields, extendCollection } from './utils'
@@ -77,9 +77,10 @@ const fromLabel = (from: SendEmailOptions['from']): string => {
  * sent (see the /mailbox page).
  *
  * One thing is not stored as it was sent: the access token in a shop order link. Admins read the
- * whole outbox, and that token opens an order without signing in, so the stored copy gets the
- * same placeholder the `emails` collection has. The /mailbox page puts the token back for the
- * customer the message was sent to (`getMailboxMessage` in src/lib/mailbox.ts).
+ * whole outbox, and that token opens an order without signing in, so the stored copy has
+ * `sent-only-to-the-customer` where the token was (`redactOrderLinks`). The /mailbox page puts
+ * the token back for the customer the message was sent to (`getMailboxMessage` in
+ * src/lib/mailbox.ts).
  */
 const captureAdapter: EmailAdapter = ({ payload }) => ({
   name: 'kiln-capture',
@@ -286,48 +287,55 @@ const memberEmails: CollectionAfterChangeHook<User> = async ({
 
 const staffOnly = { read: isAdmin, create: isAdmin, update: isAdmin, delete: isAdmin }
 
-/**
- * Puts the access token into the order links of a shop order email, at the moment it is handed to
- * the mail transport. The `emails` document, which admins can read, was rendered with a
- * placeholder there (see `sendOrderConfirmation` in src/lib/shop.ts), so the token exists only in
- * the message that leaves the server. Every send attempt comes through here, so a retried email
- * gets a working link too.
- *
- * The token is read from the email's `order`, which the mailing plugin has populated with the
- * Local API's full access by the time it calls `beforeSend`. When it is missing (the order was
- * deleted, or the relationship came back as a bare id) the send fails instead of delivering a link
- * that cannot work; the plugin records the error on the email and retries it.
- *
- * The token only goes to the order's own customer: a message with any other recipient, in `to`,
- * `cc` or `bcc`, is refused the same way. Admins can create and edit `emails` documents, and
- * without this check an email addressed to themselves and linked to someone's order would be
- * delivered with that order's token.
- */
-export const withOrderLinkTokens = (
-  options: SendEmailOptions,
-  email: { order?: unknown },
-): SendEmailOptions => {
-  const html = typeof options.html === 'string' ? options.html : ''
-  const text = typeof options.text === 'string' ? options.text : ''
-  const numbers = ordersWithPlaceholder(`${html}\n${text}`)
-  if (numbers.length === 0) return options
+/** An order page link whose `t` value is still to be filled in: captures the order number. */
+const ORDER_LINK = /\/shop\/orders\/([A-Za-z0-9-]{1,60})\?t=/g
 
-  const order = (email.order && typeof email.order === 'object' ? email.order : {}) as {
+/**
+ * Supplies the access token for the order link of a shop order email, each time the email is
+ * sent. `sendOrderConfirmation` and `sendOrderShipped` (src/lib/shop.ts) name `orderToken` as a
+ * send-time variable, so the mailing plugin stores the email with a signed placeholder in the
+ * link and asks this function for the value on every delivery attempt, retries included. The
+ * token is therefore only in the message that leaves the server, never in the `emails`
+ * document that admins read.
+ *
+ * The token is read from the email's `order`, which the plugin has populated with the Local
+ * API's full access. When the order cannot be read (it was deleted, or the relationship came
+ * back as a bare id), or the email links to another order than the one it belongs to, this
+ * throws. The plugin then counts a failed attempt, records the error on the email and retries,
+ * instead of delivering a link that cannot work.
+ *
+ * The token only goes to the order's own customer: an email with any other recipient, in `to`,
+ * `cc` or `bcc`, is refused the same way. Admins can create and edit `emails` documents and
+ * can copy a placeholder from one, so without this check an email addressed to themselves and
+ * linked to someone's order would be delivered with that order's token.
+ */
+export const resolveOrderToken: SendTimeVariablesResolver = ({ email, names }) => {
+  const unknown = names.filter((name) => name !== 'orderToken')
+  if (unknown.length > 0) {
+    throw new Error(`No value is known for the send-time variable(s) ${unknown.join(', ')}`)
+  }
+  const stored = email as typeof email & { order?: unknown; html?: unknown; text?: unknown }
+  const order = (stored.order && typeof stored.order === 'object' ? stored.order : {}) as {
     orderNumber?: unknown
     accessToken?: unknown
     customerEmail?: unknown
   }
   const { orderNumber: number, accessToken: token, customerEmail } = order
+  const linked = [
+    ...`${String(stored.html ?? '')}\n${String(stored.text ?? '')}`.matchAll(ORDER_LINK),
+  ]
   if (
     typeof number !== 'string' ||
     typeof token !== 'string' ||
     !token ||
-    numbers.some((n) => n !== number)
+    linked.some((match) => match[1] !== number)
   ) {
     throw new Error('The order this email links to could not be loaded, so its link was not made')
   }
   const customer = typeof customerEmail === 'string' ? customerEmail.trim().toLowerCase() : ''
-  const recipients = [options.to, options.cc, options.bcc].flatMap(toAddresses)
+  const recipients = [stored.to, stored.cc, stored.bcc].flatMap((value) =>
+    toAddresses(value as Recipients),
+  )
   if (
     !customer ||
     recipients.length === 0 ||
@@ -337,11 +345,7 @@ export const withOrderLinkTokens = (
       'An order link is only sent to the address on its order, so its link was not made',
     )
   }
-  return {
-    ...options,
-    ...(html ? { html: fillOrderLinks(html, number, token) } : {}),
-    ...(text ? { text: fillOrderLinks(text, number, token) } : {}),
-  }
+  return { orderToken: token }
 }
 
 export const mailing: Plugin[] = [
@@ -379,22 +383,19 @@ export const mailing: Plugin[] = [
       }
       return null
     },
-    // Runs just before delivery: gives newsletter emails the standard List-Unsubscribe header,
-    // and shop order emails the access token their stored copy leaves out.
-    beforeSend: (options, email) =>
-      withOrderLinkTokens(
-        {
-          ...options,
-          headers:
-            email.templateSlug === TEMPLATES.newsletter
-              ? {
-                  ...(options.headers as Record<string, string> | undefined),
-                  'List-Unsubscribe': `<${siteUrl()}/account#settings>`,
-                }
-              : options.headers,
-        },
-        email as { order?: unknown },
-      ),
+    // The access token in a shop order link is not stored with the email: see `resolveOrderToken`.
+    resolveSendTimeVariables: resolveOrderToken,
+    // Runs just before delivery: gives newsletter emails the standard List-Unsubscribe header.
+    beforeSend: (options, email) => ({
+      ...options,
+      headers:
+        email.templateSlug === TEMPLATES.newsletter
+          ? {
+              ...(options.headers as Record<string, string> | undefined),
+              'List-Unsubscribe': `<${siteUrl()}/account#settings>`,
+            }
+          : options.headers,
+    }),
     collections: {
       templates: { access: staffOnly },
       emails: {

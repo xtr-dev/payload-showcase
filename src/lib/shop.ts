@@ -17,7 +17,7 @@ import { paymentLink, siteOrigin } from './checkout'
 import { formatPrice } from './format'
 import { MAIL_QUEUES, siteUrl, TEMPLATES } from './mailing'
 import { notifyMember } from './notifications'
-import { ORDER_TOKEN_PLACEHOLDER, orderPath } from './orderLinks'
+import { orderPath } from './orderLinks'
 
 export { orderPath }
 
@@ -184,6 +184,21 @@ export interface CartLine {
   maxQuantity: number
   /** Why this line cannot be ordered as it is; undefined when it can. */
   problem?: string
+  /**
+   * Only on a line that names no glaze although its product comes in several. The plugin refuses
+   * such a line since 0.7, so only a cart stored before that can hold one. These are the glazes
+   * the customer picks from to replace the line (`chooseCartLineVariant`).
+   */
+  variantChoices?: CartVariantChoice[]
+}
+
+/** One glaze a customer can pick for a cart line that was stored without one. */
+export interface CartVariantChoice {
+  name: string
+  /** Price of one unit in cents. */
+  price: number
+  /** False when the glaze is sold out. */
+  available: boolean
 }
 
 export interface CartView {
@@ -205,7 +220,8 @@ const EMPTY_CART: CartView = { id: null, lines: [], subtotal: 0, count: 0, block
  * result. The plugin prices the lines from the products as they are now and says per line how
  * many units can be ordered (`maxQuantity`), so no stock number is read here. A line whose
  * product was archived or set back to draft stays in the cart under the title it was added
- * with, marked as a problem the customer solves by removing it.
+ * with, marked as a problem the customer solves by removing it. A line without a glaze for a
+ * product that has glazes is marked too, and carries the glazes to choose from.
  */
 export const getCartView = async (payload: Payload, sessionId: string): Promise<CartView> => {
   const { cart: carts } = getEcommerce(payload)
@@ -218,6 +234,7 @@ export const getCartView = async (payload: Payload, sessionId: string): Promise<
     const maxQuantity = item.maxQuantity ?? 0
     let problem: string | undefined
     if (item.availability === 'unavailable') problem = 'No longer for sale'
+    else if (item.availability === 'variant_required') problem = 'Choose a glaze'
     // Compared with `maxQuantity` rather than read from `availability`: `maxQuantity` also counts
     // what the cart's other lines take from the same stock.
     else if (item.quantity > maxQuantity) {
@@ -238,6 +255,14 @@ export const getCartView = async (payload: Payload, sessionId: string): Promise<
       image: item.product.image ?? null,
       maxQuantity,
       problem,
+      variantChoices:
+        item.availability === 'variant_required'
+          ? (item.variantChoices ?? []).map((choice) => ({
+              name: choice.name,
+              price: choice.price ?? 0,
+              available: choice.available,
+            }))
+          : undefined,
     }
   })
   return {
@@ -273,8 +298,10 @@ export interface CartLineInput {
 }
 
 /**
- * Checks a product id and variant name that came from the browser. The product is read with the
- * public access rule, so drafts and archived products count as not found.
+ * Reads the product a cart change is about, by the id that came from the browser. It is read
+ * with the public access rule, so drafts and archived products count as not found. Whether the
+ * glaze fits the product is not checked here: the plugin refuses a glaze the product does not
+ * have, and a missing one where the product has glazes, when the line is written.
  */
 const resolveLine = async (
   payload: Payload,
@@ -291,16 +318,18 @@ const resolveLine = async (
       })
     : null
   if (!product) throw new ShopError('That product is no longer for sale.')
-
   const variant = typeof input.variant === 'string' && input.variant ? input.variant : null
-  const names = (product.variants ?? []).map((v) => v.name)
-  if (names.length ? !variant || !names.includes(variant) : variant) {
-    throw new ShopError(names.length ? 'Choose a glaze first.' : 'That option does not exist.')
-  }
   return { product, variant }
 }
 
-/** Refuses a quantity the cart could never be ordered with. */
+/**
+ * Refuses a quantity the cart could never be ordered with.
+ *
+ * Stock is only looked at for a line the product can have: one of its glazes, or no glaze when
+ * it has none. For any other line the plugin would report the product's own stock number, which
+ * says nothing about the line (a product with glazes keeps its stock per glaze), and the visitor
+ * would read "sold out" where the plugin's refusal of the line itself is the real answer.
+ */
 const assertOrderable = async (
   payload: Payload,
   product: Product,
@@ -310,6 +339,8 @@ const assertOrderable = async (
   if (quantity > MAX_LINE_QUANTITY) {
     throw new ShopError(`You can order up to ${MAX_LINE_QUANTITY} of one item.`)
   }
+  const glazes = (product.variants ?? []).map((v) => v.name)
+  if (glazes.length ? !variant || !glazes.includes(variant) : variant) return
   const { products } = getEcommerce(payload)
   const stock = await products.checkInventory(product.id, quantity, variant ?? undefined)
   if (!stock.available) {
@@ -322,16 +353,21 @@ const assertOrderable = async (
 }
 
 /**
- * Turns the plugin's refusal of a cart change into a message for the visitor. The site checks a
- * line before it asks the plugin to store it, so these are the cases it cannot see coming: the
- * cart is being checked out in another tab at this moment, or the product was taken off sale
- * between the check and the write. Any other error is passed on unchanged.
+ * Turns the plugin's refusal of a cart change into a message for the visitor: the line names a
+ * glaze the product does not have or none where it has several, the cart is being checked out in
+ * another tab at this moment, or the product was taken off sale between the site's own check and
+ * the write. `product` is the product of the line, so the message can name it. Any other error is
+ * passed on unchanged.
  */
-const rethrowCartRefusal = (error: unknown): never => {
-  const rejection = getOrderRejection(error)
-  if (rejection) throw new ShopError(orderRefusal(rejection))
-  throw error
-}
+const rethrowCartRefusal =
+  (product?: Pick<Product, 'id' | 'title'>) =>
+  (error: unknown): never => {
+    const rejection = getOrderRejection(error)
+    if (rejection) {
+      throw new ShopError(orderRefusal(rejection, product ? [{ product, variant: null }] : []))
+    }
+    throw error
+  }
 
 /** Adds units of a product to this session's cart, creating the cart when there is none. */
 export const addToCart = async (
@@ -358,7 +394,7 @@ export const addToCart = async (
       variant: variant ?? undefined,
       sessionId,
     })
-    .catch(rethrowCartRefusal)
+    .catch(rethrowCartRefusal(product))
 }
 
 /**
@@ -386,7 +422,7 @@ export const setCartLineQuantity = async (
   if (quantity === 0) {
     await carts
       .removeFromCart({ cartId: cart.id, owner, productId, variant })
-      .catch(rethrowCartRefusal)
+      .catch(rethrowCartRefusal())
     return
   }
   // Removing a product that is no longer for sale is always possible; changing its quantity is not.
@@ -394,7 +430,36 @@ export const setCartLineQuantity = async (
   await assertOrderable(payload, product, variant, quantity)
   await carts
     .updateCartItem({ cartId: cart.id, owner, productId, quantity, variant })
-    .catch(rethrowCartRefusal)
+    .catch(rethrowCartRefusal(product))
+}
+
+/**
+ * Replaces a cart line that names no glaze by the same quantity of the product in the glaze the
+ * customer picked, the way the plugin's upgrade guide describes: the glaze is added first, and
+ * the line without one is removed once that worked. When the glaze cannot be added (sold out, or
+ * fewer left than the line's quantity) the cart stays as it was and the reason is thrown.
+ */
+export const chooseCartLineVariant = async (
+  payload: Payload,
+  sessionId: string,
+  input: Pick<CartLineInput, 'productId' | 'variant'>,
+): Promise<void> => {
+  const productId = toInteger(input.productId)
+  const variant = typeof input.variant === 'string' && input.variant ? input.variant : null
+  const { cart: carts } = getEcommerce(payload)
+  const cart = await carts.getCart(undefined, sessionId)
+  const line = cart?.items.find((item) => isSameCartLine(item, productId, null))
+  if (!cart || !line || !productId) throw new ShopError('That item is not in your cart.')
+  if (!variant) throw new ShopError('Choose a glaze first.')
+
+  await addToCart(payload, sessionId, {
+    productId,
+    variant,
+    quantity: Math.min(line.quantity, MAX_LINE_QUANTITY),
+  })
+  await carts
+    .removeFromCart({ cartId: cart.id, owner: { sessionId }, productId, variant: null })
+    .catch(rethrowCartRefusal())
 }
 
 export interface Quote {
@@ -503,6 +568,28 @@ export const getShopCategories = async (payload: Payload): Promise<Category[]> =
     overrideAccess: false,
   })
   return docs
+}
+
+/** A search word as typed on /shop, trimmed and cut to a length nobody needs more of. */
+export const normaliseShopSearch = (value: unknown): string =>
+  typeof value === 'string' ? value.trim().slice(0, 60) : ''
+
+/**
+ * The products for sale that /shop lists, oldest first. `search` looks in the title, the SKU and
+ * the description, through the plugin's `getProducts`: since ecommerce 0.7 that searches the
+ * description's text in `products.descriptionText`, which the plugin writes on every save. Only
+ * active products are returned, whoever asks.
+ */
+export const getShopProducts = async (
+  payload: Payload,
+  { category, search }: { category?: number; search?: string } = {},
+): Promise<Product[]> => {
+  const { docs } = await getEcommerce(payload).products.getProducts({
+    category,
+    search: search || undefined,
+    limit: 50,
+  })
+  return (docs as Product[]).sort((a, b) => a.id - b.id)
 }
 
 /** Where the shop ships to. The checkout form offers these and the server accepts no other. */
@@ -809,7 +896,16 @@ export const orderRefusal = (
     }
     const title = lines.find((line) => String(line.product.id) === String(rejection.product))
       ?.product.title
-    return `${title ? `“${title}”` : 'One of your items'} is no longer for sale. Remove it from your cart and try again.`
+    const name = title ? `“${title}”` : 'One of your items'
+    if (rejection.reason === 'variant_required') {
+      // The glazes themselves are on the rejection (`variantChoices`); the cart page offers them
+      // on the line, so the message only has to say what is missing.
+      return `${name} comes in more than one glaze. Choose one and try again.`
+    }
+    if (rejection.reason === 'unknown_variant') {
+      return `${name} doesn’t come in “${rejection.variant ?? 'that glaze'}”. Choose another glaze.`
+    }
+    return `${name} is no longer for sale. Remove it from your cart and try again.`
   }
   const ofProduct = lines.filter((line) => String(line.product.id) === String(rejection.product))
   // A variant is only named on the rejection when it keeps its own stock; otherwise the product's
@@ -942,10 +1038,10 @@ export const restoreCartFromOrder = async (
 
 /**
  * Sends the order confirmation, rendered from the `order-confirmation` template, to the email on
- * the order (the member's, or the one a guest gave at checkout). The link in it is rendered with a
- * placeholder instead of the order's access token, because the queued `emails` document keeps the
- * rendered body and its variables where admins can read them; the real token is filled in when
- * the message is handed to the mail transport (`withOrderLinkTokens` in src/plugins/mailing.ts).
+ * the order (the member's, or the one a guest gave at checkout). The order's access token in its
+ * link is a send-time variable of the mailing plugin: the queued `emails` document, whose body and
+ * variables admins can read, holds a placeholder there, and the token is filled in each time the
+ * message is handed to the mail transport (`resolveOrderToken` in src/plugins/mailing.ts).
  * Goes out on the priority mail queue, like booking confirmations. Returns the queued `emails`
  * document.
  */
@@ -971,7 +1067,6 @@ export const sendOrderConfirmation = async (
         preheader: `Order ${doc.orderNumber} is paid. We are wrapping it now.`,
         firstName: address?.firstName ?? 'there',
         orderNumber: doc.orderNumber,
-        orderToken: ORDER_TOKEN_PLACEHOLDER,
         items: doc.items.map((item) => `${item.quantity} × ${orderLineLabel(item)}`).join(', '),
         // In euros: the template formats them with the plugin's `formatCurrency` filter.
         shipping: (doc.shipping ?? 0) / 100,
@@ -983,6 +1078,8 @@ export const sendOrderConfirmation = async (
           `${address?.postalCode} ${address?.city}`,
         ].join(', '),
       },
+      // The link's access token is not stored: see `resolveOrderToken` in src/plugins/mailing.ts.
+      sendTimeVariables: ['orderToken'],
     },
     data: {
       to: [doc.customerEmail],
@@ -1030,7 +1127,6 @@ export const sendOrderShipped = async (
         preheader: `Order ${doc.orderNumber} has left the studio.`,
         firstName: address?.firstName ?? 'there',
         orderNumber: doc.orderNumber,
-        orderToken: ORDER_TOKEN_PLACEHOLDER,
         trackingNumber: doc.trackingNumber ?? '',
         items: doc.items.map((item) => `${item.quantity} × ${orderLineLabel(item)}`).join(', '),
         shipTo: [
@@ -1039,6 +1135,8 @@ export const sendOrderShipped = async (
           `${address?.postalCode} ${address?.city}`,
         ].join(', '),
       },
+      // The link's access token is not stored: see `resolveOrderToken` in src/plugins/mailing.ts.
+      sendTimeVariables: ['orderToken'],
     },
     data: {
       to: [doc.customerEmail],

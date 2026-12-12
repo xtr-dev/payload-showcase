@@ -35,7 +35,7 @@ import {
   type ShopOrder,
 } from '@/lib/shop'
 import type { Email, Order, Payment, User } from '@/payload-types'
-import { withOrderLinkTokens } from '@/plugins/mailing'
+import { resolveOrderToken } from '@/plugins/mailing'
 import { seed, type SeedContext } from '@/seed'
 import { SEED_USERS } from '@/seed/data'
 
@@ -57,6 +57,9 @@ let jonas: User
 let adminJwt: string
 /** Access tokens of every order placed in this file, for the sweep at the end. */
 const tokens: string[] = []
+
+/** The mailing plugin's stored stand-in for the `orderToken` send-time variable. */
+const SEND_TIME_PLACEHOLDER = /~~send-time\.orderToken\.[0-9a-f]+~~/
 
 const DELIVERY = {
   firstName: 'Guus',
@@ -270,41 +273,43 @@ describe('order link placeholders', () => {
     )
   })
 
-  it('refuses to send an order email whose order cannot be read', () => {
-    const html = `<a href="${link('ORD-1-001', ORDER_TOKEN_PLACEHOLDER)}">Follow</a>`
-    const options = { to: 'guus@kiln.test', subject: 'Your order', html }
+  it('gives the token of an order email to the order’s own customer only', () => {
+    // The stored email as the mailing plugin hands it to the resolver: the link still has the
+    // plugin's placeholder, and `order` is the populated order.
+    const html = `<a href="${link('ORD-1-001', '~~send-time.orderToken.0123abcd~~')}">Follow</a>`
     const own = { orderNumber: 'ORD-1-001', accessToken: token, customerEmail: 'Guus@Kiln.test' }
-    const sent = withOrderLinkTokens(options, { order: own })
-    expect(sent.html).toContain(link('ORD-1-001', token))
+    const resolve = (email: Record<string, unknown>, names = ['orderToken']) =>
+      resolveOrderToken({
+        email: { to: ['guus@kiln.test'], subject: 'Your order', html, ...email },
+        names,
+        payload,
+      } as unknown as Parameters<typeof resolveOrderToken>[0])
+    expect(resolve({ order: own })).toEqual({ orderToken: token })
     // Not populated, deleted, without a token, or a different order than the one linked.
     for (const order of [
       7,
       null,
       undefined,
       { orderNumber: 'ORD-1-001' },
-      { orderNumber: 'ORD-1-002', accessToken: token },
+      { orderNumber: 'ORD-1-002', accessToken: token, customerEmail: 'guus@kiln.test' },
     ]) {
-      expect(() => withOrderLinkTokens(options, { order }), JSON.stringify(order)).toThrow(
-        /could not be loaded/,
-      )
+      expect(() => resolve({ order }), JSON.stringify(order)).toThrow(/could not be loaded/)
     }
     // The token goes to the order's own customer and to nobody else, also not as a copy: an
     // admin can create or readdress an email document, and must not get the token that way.
     for (const recipients of [
-      { to: 'admin@kiln.test' },
+      { to: ['admin@kiln.test'] },
       { to: ['guus@kiln.test', 'admin@kiln.test'] },
-      { to: 'guus@kiln.test', cc: 'admin@kiln.test' },
-      { to: 'guus@kiln.test', bcc: ['admin@kiln.test'] },
+      { cc: ['admin@kiln.test'] },
+      { bcc: ['admin@kiln.test'] },
       { to: [] },
     ]) {
-      expect(
-        () => withOrderLinkTokens({ ...options, ...recipients }, { order: own }),
-        JSON.stringify(recipients),
-      ).toThrow(/only sent to the address on its order/)
+      expect(() => resolve({ order: own, ...recipients }), JSON.stringify(recipients)).toThrow(
+        /only sent to the address on its order/,
+      )
     }
-    // Mail without an order link passes through untouched, whatever it belongs to.
-    const plain = { to: 'guus@kiln.test', subject: 'Welcome', html: '<p>Hello</p>' }
-    expect(withOrderLinkTokens(plain, {})).toBe(plain)
+    // The site has one send-time variable. A name it does not know gets no value.
+    expect(() => resolve({ order: own }, ['orderToken', 'resetToken'])).toThrow(/resetToken/)
   })
 })
 
@@ -410,10 +415,13 @@ describe('the order access token and admins', () => {
     await pay(await paymentOf(placed))
 
     const [confirmation] = await emailsFor(placed, TEMPLATES.orderConfirmation)
-    const storedLink = `/shop/orders/${number}?t=${ORDER_TOKEN_PLACEHOLDER}`
-    expect(confirmation.html).toContain(storedLink)
-    expect(confirmation.text).toContain(storedLink)
-    expect(confirmation.variables).toMatchObject({ orderToken: ORDER_TOKEN_PLACEHOLDER })
+    // The `emails` document holds the mailing plugin's placeholder for the send-time variable.
+    const storedLink = new RegExp(`/shop/orders/${number}\\?t=${SEND_TIME_PLACEHOLDER.source}`)
+    expect(confirmation.html).toMatch(storedLink)
+    expect(confirmation.text).toMatch(storedLink)
+    expect((confirmation.variables as { orderToken: string }).orderToken).toMatch(
+      new RegExp(`^${SEND_TIME_PLACEHOLDER.source}$`),
+    )
     expect(JSON.stringify(confirmation)).not.toContain(token)
 
     // The message the transport gets has the working link, in both parts.
@@ -423,7 +431,7 @@ describe('the order access token and admins', () => {
     const workingLink = `/shop/orders/${number}?t=${token}`
     expect(sent.html).toContain(workingLink)
     expect(sent.text).toContain(workingLink)
-    expect(sent.html).not.toContain(ORDER_TOKEN_PLACEHOLDER)
+    expect(`${sent.html}${sent.text}${sent.subject}`).not.toContain('send-time')
     // That link is what lets the guest in.
     const fromEmail = /\/shop\/orders\/([A-Za-z0-9-]+)\?t=([A-Za-z0-9_-]+)/.exec(String(sent.html))!
     expect((await getOrderForVisitor(payload, fromEmail[1], { token: fromEmail[2] }))?.id).toBe(
@@ -442,7 +450,7 @@ describe('the order access token and admins', () => {
     // The shipped email works the same way.
     await payload.update({ collection: 'orders', id: placed.id, data: { status: 'shipped' } })
     const [shipped] = await emailsFor(placed, TEMPLATES.orderShipped)
-    expect(shipped.html).toContain(storedLink)
+    expect(shipped.html).toMatch(storedLink)
     expect(JSON.stringify(shipped)).not.toContain(token)
     const [sentShipped] = await captureSends(address, deliver)
     expect(sentShipped.subject).toContain('has shipped')
@@ -457,35 +465,39 @@ describe('the order access token and admins', () => {
         user: ctx.admin,
         overrideAccess: false,
       })
-      expect(local.html).toContain(storedLink)
+      expect(local.html).toMatch(storedLink)
       expect(JSON.stringify(local)).not.toContain(token)
       const rest = await restAsAdmin(`/emails/${email.id}?depth=2`)
       expect(rest.status).toBe(200)
-      expect(rest.body).toContain(ORDER_TOKEN_PLACEHOLDER)
+      expect(rest.body).toMatch(SEND_TIME_PLACEHOLDER)
       expect(rest.body).not.toContain(token)
       const gql = await graphqlAsAdmin(
         `{ Email(id: ${email.id}) { html text variables order { orderNumber } } }`,
       )
       expect(gql.status).toBe(200)
-      expect(gql.body).toContain(ORDER_TOKEN_PLACEHOLDER)
+      expect(gql.body).toMatch(SEND_TIME_PLACEHOLDER)
       expect(gql.body).not.toContain(token)
     }
 
-    // The demo outbox holds what the transport received, minus the token; an admin sees the
-    // placeholder in the collection and on the mailbox page.
+    // The demo outbox holds what the transport received, minus the token: a readable stand-in
+    // is where the token was, and never the plugin's placeholder. An admin sees the stand-in in
+    // the collection (which the Dev outbox preview renders) and on the mailbox page.
+    const outboxLink = `/shop/orders/${number}?t=${ORDER_TOKEN_PLACEHOLDER}`
     const captured = await outboxFor(address)
     expect(captured).toHaveLength(2)
     for (const message of captured) {
-      expect(message.html).toContain(storedLink)
-      expect(message.text).toContain(storedLink)
+      expect(message.html).toContain(outboxLink)
+      expect(message.text).toContain(outboxLink)
       expect(JSON.stringify(message)).not.toContain(token)
+      expect(JSON.stringify(message)).not.toContain('send-time')
       const rest = await restAsAdmin(`/${MAIL_OUTBOX_SLUG}/${message.id}`)
       expect(rest.status).toBe(200)
-      expect(rest.body).toContain(storedLink)
+      expect(rest.body).toContain(outboxLink)
       expect(rest.body).not.toContain(token)
       const shown = await getMailboxMessage(payload, message, ctx.admin)
-      expect(shown.html).toContain(storedLink)
+      expect(shown.html).toContain(outboxLink)
       expect(JSON.stringify(shown)).not.toContain(token)
+      expect(JSON.stringify(shown)).not.toContain('send-time')
     }
   })
 
@@ -509,6 +521,7 @@ describe('the order access token and admins', () => {
     expect(JSON.stringify(message)).not.toContain(token)
 
     const own = await getMailboxMessage(payload, message, jonas)
+    expect(JSON.stringify(own)).not.toContain('send-time')
     expect(own.html).toContain(`/shop/orders/${number}?t=${token}`)
     expect(own.text).toContain(`/shop/orders/${number}?t=${token}`)
     expect((await getOrderForVisitor(payload, number, { token }))?.id).toBe(placed.id)
@@ -586,9 +599,13 @@ describe('the order access token and admins', () => {
     await pay(await paymentOf(placed))
     await deliver()
 
-    // An admin may create emails. One that links to a customer's order with the placeholder the
-    // real order emails use would have the token filled in, if the recipient were not checked.
-    const link = `http://localhost:3000/shop/orders/${placed.orderNumber}?t=${ORDER_TOKEN_PLACEHOLDER}`
+    // An admin may read and create emails. One that links to a customer's order with the
+    // placeholder copied from the real order email would have the token filled in, if the
+    // recipient were not checked.
+    const [real] = await emailsFor(placed, TEMPLATES.orderConfirmation)
+    const placeholder = (real.variables as { orderToken: string }).orderToken
+    expect(placeholder).toMatch(SEND_TIME_PLACEHOLDER)
+    const link = `http://localhost:3000/shop/orders/${placed.orderNumber}?t=${placeholder}`
     const crafted = await payload.create({
       collection: 'emails',
       data: {

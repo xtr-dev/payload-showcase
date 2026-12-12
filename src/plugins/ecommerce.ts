@@ -197,7 +197,7 @@ const orderMessages: CollectionAfterChangeHook<Order> = async ({
  * customer is meant to have:
  *
  * - `customerEmail`: the order emails go to this address, and the site only puts the link's token
- *   in a message addressed to it (`withOrderLinkTokens` in src/plugins/mailing.ts). If it could be
+ *   in a message addressed to it (`resolveOrderToken` in src/plugins/mailing.ts). If it could be
  *   edited, an admin could point a placed order at their own mailbox, set it to "shipped" and
  *   receive the working link.
  * - `user`: the demo mailbox shows the working link again to the member who placed the order

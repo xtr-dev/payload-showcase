@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test'
+import fs from 'fs'
+import path from 'path'
 
 import { registerMember, signInWithPicker, USERS } from '../helpers/e2e'
+
+const PLUGINS = ['billing', 'mailing', 'notifications', 'feature-flags', 'automation', 'ecommerce']
 
 test.describe('home', () => {
   test('renders the hero, featured workshops and testimonials', async ({ page, baseURL }) => {
@@ -173,15 +177,61 @@ test.describe('accounts', () => {
 test.describe('showcase', () => {
   test('has a section for every plugin', async ({ page }) => {
     await page.goto('/showcase')
-    for (const pkg of [
-      'billing',
-      'mailing',
-      'notifications',
-      'feature-flags',
-      'automation',
-      'ecommerce',
-    ]) {
+    for (const pkg of PLUGINS) {
       await expect(page.locator(`section[data-plugin="@xtr-dev/payload-${pkg}"]`)).toBeVisible()
     }
+  })
+
+  test('shows the installed version of every plugin, linked to that version on npm', async ({
+    page,
+  }) => {
+    await page.goto('/showcase')
+    for (const pkg of PLUGINS) {
+      const name = `@xtr-dev/payload-${pkg}`
+      // Read from the package this test run has installed, which is what the server was built
+      // with: a dependency bump that left another number on the page fails here.
+      const { version } = JSON.parse(
+        fs.readFileSync(path.resolve('node_modules', name, 'package.json'), 'utf8'),
+      ) as { version: string }
+      const shown = page.locator(`section[data-plugin="${name}"]`).getByTestId('plugin-version')
+      await expect(shown, name).toHaveText(`v${version}`)
+      await expect(shown, name).toHaveAttribute(
+        'href',
+        `https://www.npmjs.com/package/${name}/v/${version}`,
+      )
+    }
+  })
+
+  test('fits a phone screen', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+    const page = await context.newPage()
+    await page.goto('/showcase')
+    await expect(page.locator('section[data-plugin]')).toHaveCount(PLUGINS.length)
+    const widths = await page.evaluate(() => ({
+      page: document.documentElement.scrollWidth,
+      screen: document.documentElement.clientWidth,
+    }))
+    expect(widths.page).toBeLessThanOrEqual(widths.screen)
+    await context.close()
+  })
+})
+
+test.describe('a URL that is no page', () => {
+  test('gets the studio’s own not-found page, with a 404', async ({ page }) => {
+    for (const url of ['/no-such-page', '/workshops/wheel/extra/deep', '/shop/cart/nothing']) {
+      const res = await page.goto(url)
+      expect(res?.status(), url).toBe(404)
+      await expect(page.getByRole('heading', { level: 1 }), url).toContainText('collapsed')
+      await expect(page.getByRole('navigation', { name: 'Main' }).first()).toBeVisible()
+      await expect(page.getByRole('link', { name: 'Browse workshops' })).toBeVisible()
+    }
+  })
+
+  test('leaves the API and the admin panel their own answers', async ({ page }) => {
+    const api = await page.request.get('/api/no-such-collection')
+    expect(api.status()).toBe(404)
+    expect(await api.text()).not.toContain('collapsed')
+    await page.goto('/admin/no-such-view')
+    await expect(page.getByText('collapsed')).toHaveCount(0)
   })
 })
