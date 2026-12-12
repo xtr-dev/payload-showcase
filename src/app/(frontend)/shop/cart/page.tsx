@@ -9,13 +9,7 @@ import { getCurrentUser } from '@/lib/auth'
 import { getVisitorId, isEnabled } from '@/lib/flags'
 import { formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
-import {
-  FREE_SHIPPING_FROM,
-  getCartView,
-  MAX_LINE_QUANTITY,
-  quoteCart,
-  toCartSession,
-} from '@/lib/shop'
+import { FREE_SHIPPING_FROM, getCartView, quoteCart, toCartSession } from '@/lib/shop'
 
 export const metadata: Metadata = { title: 'Your cart', robots: { index: false } }
 
@@ -73,21 +67,33 @@ export default async function CartPage({ searchParams }: { searchParams: SearchP
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <p className="font-semibold text-ink">
-                          <Link
-                            href={`/shop/${line.product.slug}`}
-                            className="hover:text-clay hover:underline"
-                          >
-                            {line.product.title}
-                          </Link>
+                          {line.product.slug ? (
+                            <Link
+                              href={`/shop/${line.product.slug}`}
+                              className="hover:text-clay hover:underline"
+                            >
+                              {line.product.title}
+                            </Link>
+                          ) : (
+                            // Taken off sale: its product page no longer exists.
+                            line.product.title
+                          )}
                         </p>
                         <p className="text-sm text-ink-soft">
-                          {line.variant ? `${line.variant} · ` : ''}
-                          {formatPrice(line.unitPrice)} each
+                          {/* The plugin prices a line that is no longer for sale at 0. */}
+                          {[
+                            line.variant,
+                            line.unitPrice > 0 && `${formatPrice(line.unitPrice)} each`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </p>
                       </div>
-                      <p className="font-display text-xl font-semibold text-ink">
-                        {formatPrice(line.total)}
-                      </p>
+                      {line.unitPrice > 0 && (
+                        <p className="font-display text-xl font-semibold text-ink">
+                          {formatPrice(line.total)}
+                        </p>
+                      )}
                     </div>
                     {line.problem && (
                       <p className="text-sm font-semibold text-danger">{line.problem}</p>
@@ -96,11 +102,7 @@ export default async function CartPage({ searchParams }: { searchParams: SearchP
                       productId={line.product.id}
                       variant={line.variant}
                       quantity={line.quantity}
-                      maxQuantity={
-                        line.product.status === 'active'
-                          ? Math.min(MAX_LINE_QUANTITY, line.stock.available ?? MAX_LINE_QUANTITY)
-                          : 0
-                      }
+                      maxQuantity={line.maxQuantity}
                       label={label}
                     />
                   </div>

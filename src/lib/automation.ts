@@ -211,8 +211,8 @@ export const runStudioDigest = async (
   if (!workflow) throw new Error('The studio digest workflow has not been seeded yet.')
 
   const req = await createLocalReq({ user: { ...user, collection: 'users' } }, payload)
-  // A failing step resolves with status 'failed' and the failed run's id; only problems before a
-  // run exists (e.g. the workflow is disabled) throw.
+  // A failing step resolves with status 'failed' and the failed run's id. Problems before a run
+  // exists either throw (the workflow is disabled) or resolve with status 'skipped'.
   const result = await triggerWorkflowById(
     payload,
     String(workflow.id),
@@ -222,6 +222,15 @@ export const runStudioDigest = async (
     { requestedBy: user.id, requestedAt: new Date().toISOString() },
     req,
   )
+  // Nothing ran and no run exists: the workflow was unpublished (only published workflows run),
+  // or its manual trigger was given a condition that this call does not meet.
+  if (result.status === 'skipped') {
+    throw new Error(
+      result.reason === 'draft'
+        ? 'The studio digest workflow is a draft. Publish it to run it.'
+        : 'The studio digest workflow did not start: its trigger condition was not met.',
+    )
+  }
   if (result.status === 'failed') {
     payload.logger.warn({ err: result.error, runId: result.runId }, 'Studio digest run failed')
   }

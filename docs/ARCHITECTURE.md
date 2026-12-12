@@ -50,14 +50,18 @@ upgrade that adds or drops a column (billing 0.7 added `discount_amount` to invo
 0.6 `discard_run_when` to workflows, automation 0.7 dropped `position` from workflow steps, billing
 0.8 dropped the `payments_rels` table when `payment.refunds` became a join, automation 0.8 added
 the nullable `run_as` columns to workflows and workflow runs, ecommerce 0.4 added
-`checkout_claimed_at` to carts) therefore needs no step here; a deployment that keeps its database
+`checkout_claimed_at` to carts, ecommerce 0.6 added `title` to `carts_items`) therefore needs no
+step here; a deployment that keeps its database
 has to change the schema itself before the new build serves requests, because `next start` does
-not push it. For ecommerce 0.4 that is one statement. Without it every page answers 500, because
-the header reads the visitor's cart:
+not push it. For ecommerce 0.4 and 0.6 that is one statement each. Without them every page answers
+500, because the header reads the visitor's cart:
 
 ```sh
 sqlite3 kiln.db 'ALTER TABLE carts ADD COLUMN checkout_claimed_at text;'
+sqlite3 kiln.db 'ALTER TABLE carts_items ADD COLUMN title text;'
 ```
+
+The Docker image runs these itself; see below.
 
 A local `kiln.db` from
 before such an upgrade is brought up to date on the next start; when a dropped table still has rows
@@ -68,10 +72,13 @@ The Docker image cannot push a schema either: it runs the production server. Its
 `pnpm seed` in development mode and ships the resulting database and media as a template.
 `docker/prepare-data.mjs` runs before the server in the container. It copies the template to the
 data volume when there is no database, and on later starts compares the tables, columns and
-indexes of the database on the volume with the template's. When they differ it logs each
-difference and, depending on `ON_SCHEMA_CHANGE`, stops the container (the default), reseeds from
+indexes of the database on the volume with the template's. A column the template has and the
+volume lacks is added in place when no stored row can be affected: the table exists and the column
+is optional and not a relationship, like the two columns above. For any other difference it logs
+each one and, depending on `ON_SCHEMA_CHANGE`, stops the container (the default), reseeds from
 the template or starts anyway. So after an upgrade that changes the schema the container says
 what is missing instead of answering 500 on every page. See "Run with Docker" in the README.
+`tests/int/docker-data.int.spec.ts` runs the script against small hand-made databases.
 
 ## Per-plugin extension points
 
@@ -153,12 +160,14 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   cookie (set by `src/proxy.ts`): no action or page accepts a cart id, and every write passes the
   session as the plugin's `owner`, so the plugin checks it again. Product ids from the browser
   are read with the public access rule, quantities are whole numbers from 1 to 10 per line, and
-  prices and totals are always worked out on the server. The cart pages read the cart with
-  `{ fullDocument: true }`, because they show how many units are left, which the plugin's
-  customer-safe cart leaves out; the document is rendered on the server and never sent whole.
+  prices and totals are always worked out on the server. The cart pages are built from the
+  plugin's default cart result (`getCartView`): each line's `maxQuantity` is the upper limit of
+  its quantity selector and the number in "Only 2 left", capped at 10 with the plugin's
+  `maxQuantityCap`. A line whose product was taken off sale keeps the title it was added with, so
+  the cart can say what to remove.
 - **Orders on pages.** `getOrderForVisitor` and `placeOrder` return the plugin's order result
   (`ShopOrder`): `user` and `coupon` are ids and a line's product is its title, slug, SKU and
-  pictures. The order page reads the coupon's code separately (`getOrderCouponCode`).
+  pictures, and `couponCode` is the code of the order's coupon, which the order page shows.
 - **Totals.** Prices include VAT, so no `calculateTax` hook is set and an order's `tax` is 0; pages
   show "incl. 21% VAT". Shipping is the site's: €6.95, free from €75 (`shippingFor`). A coupon code
   is previewed with the plugin's `validateCoupon` (`quoteCart`) and applied by the plugin when the
@@ -274,6 +283,11 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   warning to the admin) and "Release unpaid orders" (every minute, a custom step that cancels
   orders left unpaid for 30 minutes so their stock goes back on sale; its `discardRunWhen` keeps
   the minutes in which nothing was released out of the run history).
+- **Paying twice.** Every payment the site creates is for an `open` invoice: a shop order gets a
+  new invoice, and a booking's retry reuses its invoice only while that is open. The billing
+  plugin refuses a new payment for a paid, void or uncollectible invoice with a 400. A payment
+  that already existed can still succeed late, after its order was cancelled and its invoice
+  voided; `syncOrder` in `src/plugins/ecommerce.ts` refunds it.
 
 ## Design system
 

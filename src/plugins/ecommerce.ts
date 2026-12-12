@@ -15,6 +15,7 @@ import { getUser, isAdminUser } from '@/access'
 import { TEMPLATES } from '@/lib/mailing'
 import {
   cancelStaleOrders,
+  MAX_LINE_QUANTITY,
   notifyOrderShipped,
   sendOrderConfirmation,
   sendOrderShipped,
@@ -467,6 +468,8 @@ export const ecommerce: Plugin[] = [
     mediaCollection: 'media',
     isAdmin: ({ req }) => isAdminUser(getUser(req)),
     roundMoney: Math.round,
+    // A cart line's `maxQuantity` is the stock left for it, up to the shop's own limit per line.
+    maxQuantityCap: MAX_LINE_QUANTITY,
     collections: {
       products: extendProducts,
       categories: inShopGroup,

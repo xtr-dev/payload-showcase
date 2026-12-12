@@ -130,6 +130,8 @@ describe('wiring', () => {
     const { docs } = await payload.find({ collection: 'workflows', limit: 10, depth: 1 })
     expect(docs.map((w) => w.slug).sort()).toEqual(Object.values(WORKFLOW_SLUGS).sort())
     expect(docs.every((w) => w.readOnly === true && w.enabled !== false)).toBe(true)
+    // Since automation 0.10.0 a draft workflow does not run; the plugin seeds these as published.
+    expect(docs.every((w) => w._status === 'published')).toBe(true)
 
     // Error handling and the run timeout come from the seed definitions, and only the workflow
     // that polls for unpaid orders discards runs.
@@ -552,5 +554,20 @@ describe('Studio digest failures', () => {
     } finally {
       await payload.update({ collection: 'workflows', id, data: { enabled: true } })
     }
+  })
+
+  it('refuses to run the digest while the workflow is a draft', async () => {
+    const id = await workflowId(WORKFLOW_SLUGS.studioDigest)
+    const before = (await runsOf(WORKFLOW_SLUGS.studioDigest)).length
+    await payload.update({ collection: 'workflows', id, data: { _status: 'draft' } })
+    try {
+      await expect(runStudioDigest(payload, ctx.admin)).rejects.toThrow(/is a draft/)
+      expect(await runsOf(WORKFLOW_SLUGS.studioDigest)).toHaveLength(before)
+    } finally {
+      await payload.update({ collection: 'workflows', id, data: { _status: 'published' } })
+    }
+    expect((await runStudioDigest(payload, ctx.admin)).workflowSlug).toBe(
+      WORKFLOW_SLUGS.studioDigest,
+    )
   })
 })

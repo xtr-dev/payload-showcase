@@ -10,11 +10,11 @@ import {
 import { sendEmail } from '@xtr-dev/payload-mailing'
 import type { Payload, PayloadRequest } from 'payload'
 
-import type { Category, Email, Media, Notification, Order, Product, User } from '@/payload-types'
+import type { Category, Email, Notification, Order, Product, User } from '@/payload-types'
 import { checkoutProvider } from '@/plugins/billing'
 
 import { paymentLink, siteOrigin } from './checkout'
-import { asMedia, formatPrice } from './format'
+import { formatPrice } from './format'
 import { MAIL_QUEUES, siteUrl, TEMPLATES } from './mailing'
 import { notifyMember } from './notifications'
 import { ORDER_TOKEN_PLACEHOLDER, orderPath } from './orderLinks'
@@ -58,7 +58,10 @@ export const SHIPPING_FLAT = 695
 export const FREE_SHIPPING_FROM = 7500
 /** Dutch standard VAT rate in percent. Shop prices include it. */
 export const VAT_RATE = 21
-/** The most units of one product (and variant) a single cart may hold. */
+/**
+ * The most units of one product (and variant) a single cart may hold. Also the plugin's
+ * `maxQuantityCap` (src/plugins/ecommerce.ts), so a cart line's `maxQuantity` never exceeds it.
+ */
 export const MAX_LINE_QUANTITY = 10
 
 /** Thrown for anything the visitor can fix; its message is shown in the form. */
@@ -85,6 +88,14 @@ export const shippingFor = (subtotal: number): number =>
 /** The VAT that is part of a VAT-inclusive amount, in cents. */
 export const includedVat = (total: number): number =>
   Math.round((total * VAT_RATE) / (100 + VAT_RATE))
+
+/** The fields of a picture that the storefront renders; see `MediaImage`. */
+export interface ShopImage {
+  url?: string | null
+  alt?: string | null
+  width?: number | null
+  height?: number | null
+}
 
 export interface Stock {
   /** Units that can still be ordered; null when the product does not track stock. */
@@ -141,17 +152,36 @@ export const priceRange = (product: Product): { from: number; varies: boolean } 
   return { from, varies: prices.some((p) => p !== from) }
 }
 
+/** What the cart and checkout pages show of a line's product. */
+export interface CartLineProduct {
+  id: number
+  /**
+   * The product's title. For a product that was taken off sale it is the title the cart line
+   * stored while the product was for sale, so the customer can be told what to remove.
+   */
+  title: string
+  /** For the link to the product page; absent once the product is no longer for sale. */
+  slug?: string
+  /** Ids of the product's categories, which a coupon can be restricted to. */
+  categories: number[]
+}
+
 export interface CartLine {
   /** Stable React key: product id plus variant name. */
   key: string
-  product: Product
+  product: CartLineProduct
   variant: string | null
   quantity: number
   /** Price of one unit in cents, from the product (or its variant) as it is now. */
   unitPrice: number
   total: number
-  image: Media | null
-  stock: Stock
+  image: ShopImage | null
+  /**
+   * The highest quantity this line can be set to and still be ordered: what is left in stock
+   * after the cart's other lines, and never more than `MAX_LINE_QUANTITY`. 0 when the line can
+   * only be removed (sold out, or no longer for sale).
+   */
+  maxQuantity: number
   /** Why this line cannot be ordered as it is; undefined when it can. */
   problem?: string
 }
@@ -171,64 +201,49 @@ export interface CartView {
 const EMPTY_CART: CartView = { id: null, lines: [], subtotal: 0, count: 0, blocked: false }
 
 /**
- * The cart of this session with everything a page needs to show it. Prices and totals are worked
- * out here from the products, never taken from stored or submitted numbers. Lines whose product
- * was deleted are dropped from the cart, since they can be neither shown nor ordered.
+ * The cart of this session with everything a page needs to show it, built from the plugin's cart
+ * result. The plugin prices the lines from the products as they are now and says per line how
+ * many units can be ordered (`maxQuantity`), so no stock number is read here. A line whose
+ * product was archived or set back to draft stays in the cart under the title it was added
+ * with, marked as a problem the customer solves by removing it.
  */
 export const getCartView = async (payload: Payload, sessionId: string): Promise<CartView> => {
   const { cart: carts } = getEcommerce(payload)
-  // The whole cart document with its products, not the plugin's customer-safe cart: the pages
-  // show "Only 2 left" and cap the quantity input at the stock, which needs the stock numbers the
-  // safe result leaves out. The document stays on the server; pages render picked fields of it.
-  const cart = await carts.getCart(undefined, sessionId, { fullDocument: true })
-  if (!cart?.items?.length) return cart ? { ...EMPTY_CART, id: cart.id } : EMPTY_CART
+  const cart = await carts.getCart(undefined, sessionId)
+  if (!cart) return EMPTY_CART
 
-  const items = cart.items.filter((item) => item.product && typeof item.product === 'object')
-  if (items.length !== cart.items.length) {
-    await payload.update({
-      collection: 'carts',
-      id: cart.id,
-      data: {
-        items: items.map((item) => ({
-          product: (item.product as Product).id,
-          variant: item.variant,
-          quantity: item.quantity,
-        })),
-      },
-    })
-  }
-
-  const stockByProduct = new Map<number, Record<string, Stock>>()
-  const lines: CartLine[] = []
-  for (const item of items) {
-    const product = item.product as Product
-    const variant = item.variant || null
-    if (!stockByProduct.has(product.id)) {
-      stockByProduct.set(product.id, await getStock(payload, product))
-    }
-    const stock = stockByProduct.get(product.id)![variant ?? ''] ?? describeStock(0, 0)
-    const unitPrice = resolveUnitPrice(product, variant)
+  const lines = cart.items.map((item): CartLine => {
+    const variant = item.variant?.name ?? null
+    // `maxQuantityCap` is always set (src/plugins/ecommerce.ts), so the plugin reports a number.
+    const maxQuantity = item.maxQuantity ?? 0
     let problem: string | undefined
-    if (product.status !== 'active') problem = 'No longer for sale'
-    else if (stock.available !== null && stock.available < item.quantity) {
-      problem = stock.available === 0 ? 'Sold out' : `Only ${stock.available} left`
+    if (item.availability === 'unavailable') problem = 'No longer for sale'
+    // Compared with `maxQuantity` rather than read from `availability`: `maxQuantity` also counts
+    // what the cart's other lines take from the same stock.
+    else if (item.quantity > maxQuantity) {
+      problem = maxQuantity === 0 ? 'Sold out' : `Only ${maxQuantity} left`
     }
-    lines.push({
-      key: `${product.id}:${variant ?? ''}`,
-      product,
+    return {
+      key: `${item.product.id}:${variant ?? ''}`,
+      product: {
+        id: item.product.id as number,
+        title: item.product.title ?? 'An item that was removed from the shop',
+        slug: item.product.slug,
+        categories: (item.product.categories ?? []) as number[],
+      },
       variant,
       quantity: item.quantity,
-      unitPrice,
-      total: unitPrice * item.quantity,
-      image: asMedia(product.images?.[0]),
-      stock,
+      unitPrice: item.unitPrice,
+      total: item.total,
+      image: item.product.image ?? null,
+      maxQuantity,
       problem,
-    })
-  }
+    }
+  })
   return {
-    id: cart.id,
+    id: cart.id as number,
     lines,
-    subtotal: lines.reduce((sum, line) => sum + line.total, 0),
+    subtotal: cart.subtotal,
     count: lines.reduce((sum, line) => sum + line.quantity, 0),
     blocked: lines.some((line) => line.problem),
   }
@@ -307,17 +322,6 @@ const assertOrderable = async (
 }
 
 /**
- * Tells whether a line of the plugin's cart result is the line for this product and glaze. The
- * result names a line's variant as an object, where the plugin's `isSameCartLine` compares names.
- */
-const isViewLine = (
-  line: { product: { id: number | string }; variant?: { name: string } },
-  productId: number | null,
-  variant: string | null,
-): boolean =>
-  isSameCartLine({ product: line.product.id, variant: line.variant?.name }, productId, variant)
-
-/**
  * Turns the plugin's refusal of a cart change into a message for the visitor. The site checks a
  * line before it asks the plugin to store it, so these are the cases it cannot see coming: the
  * cart is being checked out in another tab at this moment, or the product was taken off sale
@@ -343,7 +347,8 @@ export const addToCart = async (
 
   const { cart: carts } = getEcommerce(payload)
   const cart = await carts.getCart(undefined, sessionId)
-  const inCart = cart?.items.find((item) => isViewLine(item, product.id, variant))?.quantity ?? 0
+  const inCart =
+    cart?.items.find((item) => isSameCartLine(item, product.id, variant))?.quantity ?? 0
   await assertOrderable(payload, product, variant, inCart + quantity)
 
   await carts
@@ -372,7 +377,7 @@ export const setCartLineQuantity = async (
 
   const { cart: carts } = getEcommerce(payload)
   const cart = await carts.getCart(undefined, sessionId)
-  const line = cart?.items.find((item) => isViewLine(item, productId, variant))
+  const line = cart?.items.find((item) => isSameCartLine(item, productId, variant))
   if (!cart || !line || !productId) throw new ShopError('That item is not in your cart.')
 
   // The cart was found by this session's id; `owner` makes the plugin check that again on the
@@ -466,9 +471,7 @@ export const quoteCart = async (
       // Not something a code can look like, so it is never sent to the database.
       couponError = 'We don’t know that code.'
     } else {
-      const categoryIds = cart.lines.flatMap((line) =>
-        (line.product.categories ?? []).map((c) => (typeof c === 'object' ? c.id : c)),
-      )
+      const categoryIds = cart.lines.flatMap((line) => line.product.categories)
       const result = await coupons.validateCoupon({
         code,
         cartTotal: subtotal,
@@ -612,25 +615,6 @@ export const getOrderForVisitor = async (
   if (!order) return null
   const allowed = granted === true || user?.role === 'admin' || relId(order.user) === user?.id
   return allowed ? orders.getOrder(order.id) : null
-}
-
-/**
- * The discount code an order was placed with, for the order page; null when it had none or the
- * coupon was deleted since. The plugin's order result names the coupon by id only.
- */
-export const getOrderCouponCode = async (
-  payload: Payload,
-  order: Pick<ShopOrder, 'coupon'>,
-): Promise<string | null> => {
-  if (!order.coupon) return null
-  const coupon = await payload.findByID({
-    collection: 'coupons',
-    id: order.coupon,
-    depth: 0,
-    disableErrors: true,
-    select: { code: true },
-  })
-  return coupon?.code ?? null
 }
 
 /**
@@ -803,7 +787,7 @@ export const beginOrderCheckout = async ({
  */
 export const orderRefusal = (
   rejection: OrderRejection,
-  lines: Pick<CartLine, 'product' | 'variant'>[] = [],
+  lines: { product: Pick<CartLineProduct, 'id' | 'title'>; variant: string | null }[] = [],
 ): string => {
   if (rejection.type === 'coupon') {
     return `Your discount code wasn’t applied. ${couponRefusal(rejection)}`

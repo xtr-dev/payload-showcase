@@ -173,6 +173,25 @@ describe('Billing (payload-billing)', () => {
 
       await settle(second, 'instant-success')
       expect(await bookingStatus(booking)).toBe('paid')
+
+      // Since billing 0.12.0 nothing can start another payment for the invoice once it is paid,
+      // so a member cannot be charged twice for one booking.
+      const again = await payload
+        .create({
+          collection: 'payments',
+          data: {
+            provider: 'test',
+            status: 'pending',
+            amount: second.amount,
+            currency: 'EUR',
+            invoice: relId(second.invoice) as number,
+            member: mara.id,
+            booking: booking.id,
+          },
+        })
+        .catch((error: unknown) => error)
+      expect(again).toMatchObject({ status: 400 })
+      expect((again as Error).message).toMatch(/already paid/)
     })
   })
 

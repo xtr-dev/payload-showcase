@@ -15,13 +15,7 @@ import { isEnabled } from '@/lib/flags'
 import { formatPrice } from '@/lib/format'
 import { ORDER_GRANT_COOKIE, verifyOrderGrant } from '@/lib/orderLinks'
 import { getPayloadClient } from '@/lib/payload'
-import {
-  getOrderCouponCode,
-  getOrderForVisitor,
-  includedVat,
-  orderLineLabel,
-  SHIPPING_COUNTRIES,
-} from '@/lib/shop'
+import { getOrderForVisitor, includedVat, orderLineLabel, SHIPPING_COUNTRIES } from '@/lib/shop'
 import type { Order } from '@/payload-types'
 
 // The URL can carry the order's access token (the link in the order emails), so it is never sent
@@ -96,7 +90,6 @@ export default async function OrderPage({
   const country = SHIPPING_COUNTRIES.find((c) => c.code === address?.country)?.name
   const isOwner = !!user && order.user === user.id
   const invoiceId = typeof payment?.invoice === 'object' ? payment.invoice?.id : payment?.invoice
-  const couponCode = await getOrderCouponCode(payload, order)
 
   return (
     <Container narrow className="py-14 lg:py-20">
@@ -134,7 +127,7 @@ export default async function OrderPage({
             shipping={order.shipping ?? 0}
             total={order.total}
             vat={includedVat(order.total)}
-            couponCode={couponCode}
+            couponCode={order.couponCode}
           />
         </div>
 

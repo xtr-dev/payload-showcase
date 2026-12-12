@@ -348,6 +348,78 @@ describe('Shop (payload-ecommerce)', () => {
     expect((await product('Ochre serving plate')).inventory?.quantity).toBe(0)
   })
 
+  it('tells per cart line how many can be ordered, and names a line that went off sale', async () => {
+    const session = randomUUID()
+    const mug = await product('Speckled mug')
+    const bowl = await product('Breakfast bowl')
+    const cup = await payload.create({
+      collection: 'products',
+      data: {
+        title: 'Test espresso cup',
+        price: 1800,
+        status: 'active',
+        inventory: { trackQuantity: true, quantity: 5 },
+      },
+    })
+    await addToCart(payload, session, { productId: mug.id, variant: 'Cobalt', quantity: 2 })
+    await addToCart(payload, session, { productId: bowl.id, quantity: 1 })
+    await addToCart(payload, session, { productId: cup.id, quantity: 2 })
+
+    // Three Cobalt mugs are left, which is below the cap, so the cart says so; the bowl has more
+    // than the cap and reports the cap.
+    const cart = await getCartView(payload, session)
+    expect(cart.lines.map((l) => [l.product.title, l.maxQuantity, l.problem])).toEqual([
+      ['Speckled mug', 3, undefined],
+      ['Breakfast bowl', MAX_LINE_QUANTITY, undefined],
+      ['Test espresso cup', 5, undefined],
+    ])
+    expect(cart.lines[0]).toMatchObject({ unitPrice: 3200, total: 6400 })
+    expect(cart.lines[0].image?.url).toContain('shop-kc-mug')
+    expect(cart).toMatchObject({ subtotal: 6400 + 3400 + 3600, count: 5, blocked: false })
+
+    // Someone else buys four of the five cups: the line for two can no longer be ordered.
+    await payload.update({
+      collection: 'products',
+      id: cup.id,
+      data: { inventory: { trackQuantity: true, quantity: 1 } },
+    })
+    const short = await getCartView(payload, session)
+    expect(short.lines[2]).toMatchObject({ maxQuantity: 1, problem: 'Only 1 left' })
+    expect(short.blocked).toBe(true)
+
+    // Taken off sale: the line stays, under the title it was added with, and can only be removed.
+    await payload.update({
+      collection: 'products',
+      id: cup.id,
+      data: { title: 'Renamed cup', status: 'archived' },
+    })
+    const offSale = await getCartView(payload, session)
+    expect(offSale.lines[2]).toMatchObject({
+      product: { id: cup.id, title: 'Test espresso cup', categories: [] },
+      maxQuantity: 0,
+      unitPrice: 0,
+      problem: 'No longer for sale',
+    })
+    expect(offSale.lines[2].product.slug).toBeUndefined()
+    expect(offSale).toMatchObject({ subtotal: 6400 + 3400, blocked: true })
+    await expect(
+      placeOrder(payload, session, null, { ...DELIVERY, email: 'cup@kiln.test' }),
+    ).rejects.toThrow('Check your cart')
+    await expect(
+      setCartLineQuantity(payload, session, { productId: cup.id, quantity: 1 }),
+    ).rejects.toThrow('no longer for sale')
+
+    await setCartLineQuantity(payload, session, { productId: cup.id, quantity: 0 })
+    expect(await getCartView(payload, session)).toMatchObject({ count: 3, blocked: false })
+    await payload.delete({ collection: 'products', id: cup.id })
+    await setCartLineQuantity(payload, session, {
+      productId: mug.id,
+      variant: 'Cobalt',
+      quantity: 0,
+    })
+    await setCartLineQuantity(payload, session, { productId: bowl.id, quantity: 0 })
+  })
+
   it('quotes shipping, VAT and coupons, and the order gets the same amounts', async () => {
     const session = randomUUID()
     const mug = await product('Speckled mug')
@@ -401,6 +473,8 @@ describe('Shop (payload-ecommerce)', () => {
       customerEmail: 'guest@kiln.test',
     })
     expect(order.user ?? null).toBeNull()
+    // The order page shows the code from the order result; customers cannot read coupons.
+    expect(order.couponCode).toBe('WELCOME10')
     expect(order.items).toMatchObject([{ variant: 'Celadon', quantity: 2, price: 2800 }])
     expect(variantStock(await product('Speckled mug'), 'Celadon')).toBe(6)
     expect((await getCartView(payload, session)).count).toBe(0)

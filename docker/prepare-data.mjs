@@ -12,7 +12,10 @@
  * - copies the template when the data directory has no database yet (first start);
  * - leaves an existing database alone when its tables, columns and indexes are the ones in the
  *   template (every later start);
- * - otherwise lists the differences and follows ON_SCHEMA_CHANGE:
+ * - adds the columns a newer version of the site introduced, when they can be added without
+ *   touching a stored row: optional columns of tables the database already has (payload-ecommerce
+ *   0.6 added `carts_items.title` this way). Not with ON_SCHEMA_CHANGE=ignore;
+ * - lists the differences that remain and follows ON_SCHEMA_CHANGE:
  *     fail    (default) exit without starting the server, so the data is untouched and the
  *             problem is visible instead of every page failing;
  *     reseed  move the old database and media to `before-reseed/` in the data directory and
@@ -116,6 +119,65 @@ const schemaDifferences = (dataFile) => {
   return lines
 }
 
+const quoteIdentifier = (name) => `"${name.replaceAll('"', '""')}"`
+
+/**
+ * Adds the columns that the template has and the database on the volume lacks, where that cannot
+ * lose or invalidate data: the table exists, and the column is optional (nullable, not part of
+ * the primary key) and no foreign key. Existing rows get the column's default, or no value. This
+ * is what Payload's own schema push does for a new optional field, which the production server
+ * never runs.
+ *
+ * Anything else (a new table, a required column, a relationship, an index, a changed or dropped
+ * column) is left for `schemaDifferences` to report. All columns are added in one transaction;
+ * when a statement fails nothing is changed and the differences are reported as they were.
+ * Returns the names of the added columns as "table.column".
+ */
+const addOptionalColumns = (dataFile) => {
+  const template = new DatabaseSync(SEED_DB, { readOnly: true })
+  const statements = []
+  try {
+    const expected = readSchema(SEED_DB)
+    const actual = readSchema(dataFile)
+    const columnsOf = template.prepare('SELECT * FROM pragma_table_info(?)')
+    const foreignKeysOf = template.prepare('SELECT "from" FROM pragma_foreign_key_list(?)')
+    for (const name of expected.keys()) {
+      if (!name.startsWith('column ') || actual.has(name)) continue
+      const [table, columnName] = name.slice('column '.length).split('.')
+      if (!actual.has(`table ${table}`)) continue
+      const column = columnsOf.all(table).find((candidate) => candidate.name === columnName)
+      const isForeignKey = foreignKeysOf.all(table).some((key) => key.from === columnName)
+      if (!column || column.notnull || column.pk || isForeignKey) continue
+      statements.push({
+        name: `${table}.${columnName}`,
+        sql:
+          `ALTER TABLE ${quoteIdentifier(table)} ADD COLUMN ${quoteIdentifier(columnName)}` +
+          (column.type ? ` ${column.type}` : '') +
+          (column.dflt_value === null ? '' : ` DEFAULT ${column.dflt_value}`),
+      })
+    }
+  } finally {
+    template.close()
+  }
+  if (statements.length === 0) return []
+
+  const db = new DatabaseSync(dataFile)
+  try {
+    db.exec('BEGIN')
+    try {
+      for (const { sql } of statements) db.exec(sql)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      log(`Could not add the new optional columns (${error.message}); nothing was changed.`)
+      return []
+    }
+  } finally {
+    db.close()
+  }
+  return statements.map((statement) => statement.name)
+}
+
 const databaseFiles = (file) => [file, ...SIDE_FILES.map((suffix) => file + suffix)]
 
 /** Empties a directory but keeps the directory itself, which may be a mount point. */
@@ -214,6 +276,14 @@ const main = () => {
 
   let differences
   try {
+    if (mode !== 'ignore') {
+      const added = addOptionalColumns(dataFile)
+      if (added.length > 0) {
+        log(
+          `Added to ${dataFile} what this version of the site introduced: column ${added.join(', column ')}.`,
+        )
+      }
+    }
     differences = schemaDifferences(dataFile)
   } catch (error) {
     fail(`${dataFile} cannot be read as a SQLite database: ${error.message}`)

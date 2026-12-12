@@ -97,6 +97,12 @@ test.describe('Shop (payload-ecommerce)', () => {
     const lines = page.getByTestId('cart-lines').getByRole('listitem')
     await expect(lines).toHaveCount(2)
     await expect(lines.first()).toContainText('Cobalt · €32 each')
+    // The quantity selectors go up to what can be ordered: three Cobalt mugs are left, and the
+    // bowl has more in stock than the ten a line may hold.
+    await expect(
+      page.getByLabel('Quantity of Speckled mug, Cobalt').getByRole('option'),
+    ).toHaveCount(3)
+    await expect(page.getByLabel('Quantity of Breakfast bowl').getByRole('option')).toHaveCount(10)
     const summary = page.getByTestId('order-summary')
     // 2 × €32 + €34 = €98: over the free-shipping threshold.
     await expect(summary).toContainText('€98')
@@ -263,9 +269,11 @@ test.describe('Shop (payload-ecommerce)', () => {
     await payOnTestProvider(page, 'instant-success')
     await expect(page.getByTestId('order-heading')).toHaveText('Thank you, your order is in!')
     const number = (await page.getByTestId('order-number').textContent())!.trim()
+    // The order page names the discount code, which comes with the plugin's order result.
+    await expect(page.getByTestId('order-summary')).toContainText('Discount WELCOME10')
 
     await page.getByRole('link', { name: 'View invoice' }).click()
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^INV-\d+$/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^INV-\d+-\d{3}$/)
     const invoice = page.getByRole('article')
     await expect(invoice).toContainText('Noor Winkel')
     // The line keeps its normal price; the coupon is the invoice's discount.
