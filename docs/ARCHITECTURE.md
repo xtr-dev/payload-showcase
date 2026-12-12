@@ -78,7 +78,8 @@ The Docker image cannot push a schema either: it runs the production server. Its
 data volume when there is no database, and on later starts compares the tables, columns and
 indexes of the database on the volume with the template's. A column the template has and the
 volume lacks is added in place when no stored row can be affected: the table exists and the column
-is optional and not a relationship, like the two columns above. For any other difference it logs
+is optional and not a relationship, like the two columns above. That happens with every value of
+`ON_SCHEMA_CHANGE`. For any other difference it logs
 each one and, depending on `ON_SCHEMA_CHANGE`, stops the container (the default), reseeds from
 the template or starts anyway. So after an upgrade that changes the schema the container says
 what is missing instead of answering 500 on every page. See "Run with Docker" in the README.

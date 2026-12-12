@@ -115,13 +115,16 @@ describe('docker/prepare-data.mjs', () => {
     db.close()
   })
 
-  it('leaves the database as it is with ON_SCHEMA_CHANGE=ignore', () => {
+  it('adds a new optional column with ON_SCHEMA_CHANGE=ignore too', () => {
     createDatabase(dataFile, OLD_SCHEMA)
 
     const result = prepareData({ ON_SCHEMA_CHANGE: 'ignore' })
+    expect(result.stderr).toBe('')
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('missing: column carts_items.title')
-    expect(columnsOf('carts_items')).not.toContain('title')
+    expect(result.stdout).toContain('column carts_items.title')
+    expect(result.stdout).toContain('Keeping the database')
+    expect(result.stdout).not.toContain('starting anyway')
+    expect(columnsOf('carts_items')).toEqual(['id', 'product_id', 'quantity', 'title'])
   })
 
   it('does not add what could invalidate stored rows, and stops the container', () => {
@@ -146,5 +149,33 @@ describe('docker/prepare-data.mjs', () => {
     expect(result.stderr).toContain('Not starting')
     // The optional columns were added; the rest is for whoever runs the site to decide.
     expect(columnsOf('carts_items')).toEqual(['id', 'product_id', 'quantity', 'title', 'note'])
+  })
+
+  it('starts with ON_SCHEMA_CHANGE=ignore when differences remain, and lists them', () => {
+    createDatabase(
+      path.join(dir, 'seed', 'kiln-next.db'),
+      `${TEMPLATE_SCHEMA}
+       ALTER TABLE carts_items ADD COLUMN sku text NOT NULL DEFAULT '';
+       CREATE TABLE coupons (id integer PRIMARY KEY);`,
+    )
+    fs.renameSync(path.join(dir, 'seed', 'kiln-next.db'), path.join(dir, 'seed', 'kiln.db'))
+    createDatabase(dataFile, OLD_SCHEMA)
+
+    const result = prepareData({ ON_SCHEMA_CHANGE: 'ignore' })
+    expect(result.status).toBe(0)
+    expect(result.stderr).toBe('')
+    // The optional column is added and named; what cannot be added is listed and left alone.
+    expect(result.stdout).toContain('Added to')
+    expect(result.stdout).toContain('column carts_items.title')
+    expect(result.stdout).not.toContain('missing: column carts_items.title')
+    expect(result.stdout).toContain('missing: column carts_items.sku')
+    expect(result.stdout).toContain('missing: table coupons')
+    expect(result.stdout).toContain('ON_SCHEMA_CHANGE=ignore: starting anyway')
+    expect(columnsOf('carts_items')).toEqual(['id', 'product_id', 'quantity', 'title'])
+    // No backup and no reseed: the stored rows are the ones that were there.
+    expect(fs.existsSync(path.join(dir, 'data', 'before-reseed'))).toBe(false)
+    const db = new DatabaseSync(dataFile, { readOnly: true })
+    expect(db.prepare('SELECT count(*) AS n FROM carts_items').get()?.n).toBe(1)
+    db.close()
   })
 })

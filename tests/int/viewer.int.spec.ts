@@ -318,12 +318,18 @@ describe('endpoints', () => {
       .filter(mayCall)
       .map(({ owner, endpoint }) => `${owner}: ${endpoint.method} ${endpoint.path}`)
     // Nothing that writes is among them: no POST, PATCH, PUT or DELETE except signing in and
-    // out, the "what may I do" queries and the viewer's own preferences.
+    // out, the "what may I do" queries, the viewer's own preferences and one preview.
     const writes = open.filter((call) => !/: get /.test(call))
     const allowedWrites = [
       /^users: post \/(login|logout|refresh-token)$/,
       /^[a-z-]+: post \/access(\/:id\?)?$/,
       /^payload-preferences: (post|delete) \/:key$/,
+      // The mailing plugin's template preview is a POST that writes nothing. For a user who
+      // reads templates and cannot edit them it renders the saved template named by `id`, read
+      // with that user's access, with the template's saved sample variables, and ignores the
+      // content, subject, layout and variables in the request. "previews the saved email
+      // template" below holds the plugin to that.
+      /^root: post \/mailing\/preview-template$/,
     ]
     expect(writes.filter((call) => !allowedWrites.some((allowed) => allowed.test(call)))).toEqual(
       [],
@@ -406,29 +412,137 @@ describe('endpoints', () => {
     expect(stillViewer.user?.id).toBe(viewer.id)
   })
 
-  it('previews a saved email template and no template of its own making', async () => {
-    const { docs } = await payload.find({ collection: 'email-templates', limit: 1, depth: 0 })
-    const [template] = docs
-    const saved = await rest('/mailing/preview-template', {
-      method: 'POST',
-      body: {
-        subject: template.subject,
-        content: template.content,
-        variables: { firstName: 'Ada' },
+  describe('the email template preview', () => {
+    type Preview = { html: string; subject: string; text: string; saved?: boolean }
+    const MARK = 'MADE-BY-THE-VIEWER'
+    /** A template of the caller's own: every part of it prints MARK. */
+    const ownSource = {
+      subject: `${MARK} subject for {{ firstName }}`,
+      content: {
+        root: {
+          type: 'root',
+          version: 1,
+          direction: 'ltr',
+          format: '',
+          indent: 0,
+          children: [
+            {
+              type: 'paragraph',
+              version: 1,
+              direction: 'ltr',
+              format: '',
+              indent: 0,
+              children: [
+                {
+                  type: 'text',
+                  version: 1,
+                  text: `${MARK} body for {{ firstName }}`,
+                  detail: 0,
+                  format: 0,
+                  mode: 'normal',
+                  style: '',
+                },
+              ],
+            },
+          ],
+        },
       },
-    })
-    expect(saved.status).toBe(200)
-    expect((JSON.parse(saved.body) as { html: string }).html).toContain('<')
-
-    for (const body of [
-      { subject: `${template.subject} {{ firstName }}`, content: template.content },
-      { subject: template.subject, content: null },
-      {},
-    ]) {
-      const own = await rest('/mailing/preview-template', { method: 'POST', body })
-      expect(own.status).toBe(403)
+      layout: 'none',
+      variables: { firstName: `${MARK}-variable`, workshopTitle: `${MARK}-workshop` },
     }
+    const preview = (body: unknown, headers?: Record<string, string>) =>
+      rest('/mailing/preview-template', { method: 'POST', body }, headers)
+    const bookingConfirmation = async () => {
+      const { docs } = await payload.find({
+        collection: 'email-templates',
+        where: { slug: { equals: 'booking-confirmation' } },
+        depth: 0,
+        limit: 1,
+      })
+      return docs[0]
+    }
+
+    it('previews the saved email template, whatever else the request carries', async () => {
+      const template = await bookingConfirmation()
+      const fromId = await preview({ id: template.id })
+      expect(fromId.status).toBe(200)
+      const saved = JSON.parse(fromId.body) as Preview
+      expect(saved.saved).toBe(true)
+      // The saved template with its saved sample variables.
+      expect(saved.subject).toBe(
+        'Booked: Wheel Throwing for Beginners on Friday 4 December (KC-DEMO42)',
+      )
+      expect(saved.html).toContain('See you at the wheel, Mara')
+
+      // The same request with a template of the viewer's own next to the id.
+      const withOwn = await preview({ id: template.id, ...ownSource })
+      expect(withOwn.status).toBe(200)
+      expect(withOwn.body).not.toContain(MARK)
+      expect(JSON.parse(withOwn.body)).toEqual(saved)
+
+      // An admin, who may edit templates, does get that source rendered from the same request.
+      // So the viewer's answer above is the plugin's rule and not a source that renders to nothing.
+      const admin = await payload.login({
+        collection: 'users',
+        data: { email: SEED_USERS.admin.email, password: SEED_USERS.admin.password },
+      })
+      const asAdmin = await preview(
+        { id: template.id, ...ownSource },
+        { Authorization: `JWT ${admin.token}` },
+      )
+      expect(asAdmin.status).toBe(200)
+      const drafted = JSON.parse(asAdmin.body) as Preview
+      expect(drafted.saved).toBeUndefined()
+      expect(drafted.subject).toBe(`${MARK} subject for ${MARK}-variable`)
+      expect(drafted.html).toContain(`${MARK} body for ${MARK}-variable`)
+    })
+
+    it('answers 403 without the id of a template the viewer can read', async () => {
+      const template = await bookingConfirmation()
+      for (const body of [
+        // What the site's own handler used to accept: the saved subject and content, no id.
+        { subject: template.subject, content: template.content },
+        ownSource,
+        {},
+        { id: '', ...ownSource },
+        { id: null, ...ownSource },
+        { id: 999_999, ...ownSource },
+        { id: { not_equals: 0 }, ...ownSource },
+        { id: [template.id], ...ownSource },
+      ]) {
+        const res = await preview(body)
+        expect(res.status, JSON.stringify(body).slice(0, 80)).toBe(403)
+        expect(res.body).not.toContain(MARK)
+      }
+    })
+
+    it('answers 403 for a template that exists and the viewer may not read', async () => {
+      const template = await bookingConfirmation()
+      const access = payload.collections['email-templates'].config.access
+      const read = access.read
+      // The viewer reads every template on this site, so for this test one is taken away.
+      access.read = (args) =>
+        (args.req.user as User | null)?.role === 'viewer'
+          ? { id: { not_equals: template.id } }
+          : read(args)
+      try {
+        const hidden = await preview({ id: template.id, ...ownSource })
+        expect(hidden.status).toBe(403)
+        expect(hidden.body).not.toContain('See you at the wheel')
+        const { docs } = await payload.find({
+          collection: 'email-templates',
+          where: { slug: { equals: 'welcome' } },
+          depth: 0,
+          limit: 1,
+        })
+        expect((await preview({ id: docs[0].id })).status).toBe(200)
+      } finally {
+        access.read = read
+      }
+      expect((await preview({ id: template.id })).status).toBe(200)
+    })
   })
+
   it('reads over REST, also with a POST that is sent as a GET', async () => {
     const list = await rest('/workshops?depth=0&limit=100')
     expect(list.status).toBe(200)
