@@ -42,6 +42,12 @@ test.describe('home', () => {
       expect(loaded.hasDimensions).toBe(true)
       expect(loaded.alt).not.toBe('')
     }
+    // The files may be cached for an hour, so moving between pages does not download them again.
+    const file = await page.request.get(
+      await cards.first().evaluate((img: HTMLImageElement) => img.currentSrc),
+    )
+    expect(file.headers()['content-type']).toBe('image/webp')
+    expect(file.headers()['cache-control']).toBe('public, max-age=3600')
     await context.close()
   })
 
