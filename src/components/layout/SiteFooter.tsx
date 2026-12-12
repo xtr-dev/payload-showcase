@@ -2,12 +2,14 @@ import Link from 'next/link'
 
 import { Container } from '@/components/ui'
 import { getPayloadClient } from '@/lib/payload'
+import { isRelease, releaseUrl, siteVersion } from '@/lib/showcaseVersion'
 
 import { LogoMark } from './Logo'
 
 export const SiteFooter = async () => {
   const payload = await getPayloadClient()
   const settings = await payload.findGlobal({ slug: 'site-settings', depth: 0 })
+  const version = siteVersion()
 
   return (
     <footer className="grain mt-24 bg-ink text-paper/85">
@@ -81,12 +83,27 @@ export const SiteFooter = async () => {
           </ul>
         </nav>
       </Container>
-      <Container className="flex flex-col gap-2 border-t border-paper/15 py-6 text-sm text-paper/60 sm:flex-row sm:justify-between">
+      <Container className="flex flex-col gap-2 border-t border-paper/15 py-6 text-sm text-paper/60 sm:flex-row sm:justify-between sm:gap-x-8">
         <p>
           Kiln &amp; Co. is a fictional studio and its address does not exist. This site is a demo
-          of the xtr-dev Payload CMS plugins.
+          of the xtr-dev Payload CMS plugins.{' '}
+          {/* Only a published version has a page on GitHub to link to. */}
+          <span data-testid="site-version" data-version={version}>
+            {isRelease(version) ? (
+              <a
+                href={releaseUrl(version)}
+                className="underline-offset-4 hover:text-white hover:underline"
+              >
+                {`Version ${version}`}
+              </a>
+            ) : (
+              'Unreleased build'
+            )}
+            .
+          </span>
         </p>
-        <p className="flex flex-wrap gap-x-6 gap-y-2">
+        {/* The two links stay on one line beside the statement; the statement wraps instead. */}
+        <p className="flex flex-wrap gap-x-6 gap-y-2 sm:shrink-0">
           <Link href="/credits" className="underline-offset-4 hover:text-white hover:underline">
             Photo credits
           </Link>

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 
+import { showcaseVersion, UNRELEASED } from '../../scripts/showcase-version.mjs'
 import { registerMember, signIn, signInWithPicker, USERS } from '../helpers/e2e'
 
 const PLUGINS = ['billing', 'mailing', 'notifications', 'feature-flags', 'automation', 'ecommerce']
@@ -172,6 +173,24 @@ test.describe('accounts', () => {
       .click()
     await expect(page).toHaveURL(/\/login\?next=%2Fbook%2F\d+/)
   })
+})
+
+test('the footer says which version of the site is running', async ({ page }) => {
+  await page.goto('/')
+  // The version the server under test was built with. `pnpm test:e2e` builds without
+  // KILN_VERSION, so this is normally `dev`.
+  const version = showcaseVersion(process.env.KILN_VERSION)
+  const shown = page.getByRole('contentinfo').getByTestId('site-version')
+  await expect(shown).toHaveAttribute('data-version', version)
+  if (version === UNRELEASED) {
+    await expect(shown).toHaveText('Unreleased build.')
+    await expect(shown.getByRole('link')).toHaveCount(0)
+  } else {
+    await expect(shown.getByRole('link', { name: `Version ${version}` })).toHaveAttribute(
+      'href',
+      `https://github.com/xtr-dev/payload-showcase/releases/tag/v${version}`,
+    )
+  }
 })
 
 /** The installed version of a plugin: what the server under test was built with. */

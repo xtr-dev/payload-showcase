@@ -154,6 +154,14 @@ and mention it in your PR.
   installed version next to the package name: `next.config.ts` reads it from the package in `node_modules` when the site
   is built (`scripts/installed-plugins.mjs`) and passes it on as `KILN_PLUGIN_VERSIONS`, so the
   running server, the Docker image included, needs no `node_modules` for it.
+- **The site's own version.** The footer (`src/components/layout/SiteFooter.tsx`) shows the
+  version of the site, which is the git tag an image is published from; `package.json` stays at
+  `0.0.0`. It reaches the page the same way as the plugin versions: `.github/workflows/docker.yml`
+  passes the tag to the Dockerfile as the build argument `KILN_VERSION`, `next.config.ts` checks
+  it (`scripts/showcase-version.mjs`) and writes it into the bundle, and
+  `src/lib/showcaseVersion.ts` reads it. A build without the argument, or with a value that is
+  not a version, is `dev`, which the footer shows as "Unreleased build" without a link. The
+  value is fixed at build time, so setting `KILN_VERSION` on a running container changes nothing.
 - **Tests.** Integration tests use `getTestPayload()`
   and `seed()`; e2e tests run against the seeded production build (use `tests/helpers/e2e.ts`).
   E2E tests run in parallel and share the seeded accounts: sign in with the helpers (`signIn`,
