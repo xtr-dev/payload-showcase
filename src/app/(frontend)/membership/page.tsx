@@ -7,17 +7,13 @@ import { getPayloadClient } from '@/lib/payload'
 
 export const metadata: Metadata = {
   title: 'Membership',
-  description: 'Open-studio membership with clay, firings and workshop discounts included.',
+  description: 'Three membership plans for working in the studio in your own time.',
 }
 
 const FAQ = [
   {
     q: 'Do I need experience to become a member?',
     a: 'We ask that members have taken a course or a few classes, so you can work safely on your own. Not sure? Book a beginner class first.',
-  },
-  {
-    q: 'Can I pause or cancel?',
-    a: 'Yes. Memberships run month to month and you can pause for up to two months a year.',
   },
   {
     q: 'What does “clay and firings included” mean?',

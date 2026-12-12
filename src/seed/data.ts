@@ -250,11 +250,7 @@ export const MEMBERSHIP_PLANS = [
     tagline: 'For finding your rhythm',
     price: 4900,
     highlighted: false,
-    perks: [
-      '8 hours of open studio a month',
-      'Shelf space for work in progress',
-      '10% off workshops',
-    ],
+    perks: ['8 hours of open studio a month', 'Shelf space for work in progress'],
   },
   {
     name: 'Studio Member',
@@ -265,7 +261,6 @@ export const MEMBERSHIP_PLANS = [
     perks: [
       'Unlimited open studio during opening hours',
       '10 kg of clay and firings included each month',
-      '15% off workshops and early booking',
     ],
   },
   {
