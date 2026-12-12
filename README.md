@@ -94,16 +94,28 @@ Everything the site stores is in `/data`, so mount a volume there:
 | `/data/kiln.db`, `kiln.db-wal` and `kiln.db-shm` | The SQLite database and its write-ahead log    | `DATABASE_URL` |
 | `/data/media/`                                   | Uploaded images                                | `MEDIA_DIR`    |
 | `/data/before-reseed/`                           | The previous database and media after a reseed | none           |
+| `/data/demo-data-dated-from`                     | The moment the demo data is dated from         | none           |
 
 The server runs as uid 1000. A named volume works as it is; a host directory mounted on `/data`
 has to be writable by that user.
 
 On the first start the container copies the demo data into the empty volume. Later starts keep
-what is there. The demo data was generated when the image was built and its workshop sessions are
-dated from that day, so an image that is weeks old starts with sessions in the past.
+what is there.
 
-To reseed, start the container once with `-e RESEED_ON_START=true` (this deletes the database and
-the uploads), or remove the volume.
+The demo data was generated when the image was built, with its workshop sessions 3 to 40 days
+after that day. Each time the container copies the demo data, it moves every date in it forward
+by the whole days since the build, so the calendar starts on the day of the copy however old the
+image is. Session dates in the seeded emails, notifications and invoices move along, and so do
+the weekdays: a session that was seeded on a Tuesday is on a Thursday after a shift of nine days.
+The log says `demo data dated from <day>`. Two things do not follow. A time of day written in a
+seeded email or notification (`at 18:00`) is one hour off when a change of summer or winter time
+lies between the build and the copy. And the three membership invoices stay about a month apart
+in days, so two of them can fall in the same calendar month.
+
+A database that is kept is never changed this way, so its sessions do pass. After four days the
+container warns about that on every start. To reseed, start the container once with
+`-e RESEED_ON_START=true` (this deletes the database and the uploads), or remove the volume. A
+demo that restarts every week with `RESEED_ON_START=true` always shows a current calendar.
 
 The site has no migrations, so a newer image may expect tables or columns that the database on
 the volume lacks. The container compares the two before it starts the server. It adds a new
@@ -126,7 +138,8 @@ on a real host. `GET /api/health` answers 200 when the site can query its databa
 health check calls it.
 
 `bash scripts/docker-smoke.sh kiln-showcase` starts the image on a throwaway volume and checks
-that it answers. CI runs it on every pull request.
+that it answers, and that demo data from a 30 days old build is installed with upcoming sessions.
+CI runs it on every pull request.
 
 ### Published image
 
@@ -139,6 +152,16 @@ git tag v1.2.3 && git push origin v1.2.3
 
 This gives the image the tags `1.2.3`, `1.2` and `latest`. A pre-release tag such as
 `v1.2.3-rc.1` publishes `1.2.3-rc.1` only.
+
+A merge to `main` publishes nothing: no workflow creates a tag. After each merged change that a
+visitor of the site can see, the repository's owner is asked whether to release it, and on a yes
+the tag is pushed by hand: a patch version for a fix or a dependency upgrade, a minor version for
+a new demo feature. Changes to tests or documentation alone are not released. The version in
+`package.json` stays `0.0.0`; the tag is the version.
+
+Deploy an exact version (`ghcr.io/xtr-dev/payload-showcase:1.2.3`), not `latest` or `1.2`, so
+that a restart never changes the site. A newer version can change the database schema, which is
+what `ON_SCHEMA_CHANGE` above is for.
 
 ## Contributing
 

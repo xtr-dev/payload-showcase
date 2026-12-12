@@ -28,7 +28,8 @@ if (users === 0) throw new Error(`${file} has no users: the seed did not run`)
 for (const suffix of ['-wal', '-shm']) fs.rmSync(file + suffix, { force: true })
 fs.mkdirSync(path.join(seedDir, 'media'), { recursive: true })
 
-// The seed dates workshop sessions relative to the day it ran. prepare-data.mjs reports this
-// date when it copies the template, so an old image explains its own outdated calendar.
+// The seed dates workshop sessions, payments and emails relative to the moment it ran.
+// prepare-data.mjs moves those dates forward by the days between this moment and the start of
+// the container, each time it copies the template.
 fs.writeFileSync(path.join(seedDir, 'seeded-at'), new Date().toISOString())
 console.log(`Sealed ${file}: ${users} users, ${fs.statSync(file).size} bytes`)

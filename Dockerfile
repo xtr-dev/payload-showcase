@@ -30,7 +30,8 @@ COPY . .
 # The demo database. The repo has no migrations: Payload only creates tables in development
 # mode, and `next start` on an empty database has none. So the seed runs here, in development
 # mode, and the runtime stage ships its result (/seed/kiln.db and /seed/media) as a template that
-# docker/prepare-data.mjs copies to the data volume when the volume has no database yet.
+# docker/prepare-data.mjs copies to the data volume when the volume has no database yet. The seed
+# dates the data from the day of this build; the copy moves those dates to the day it is made.
 #
 # PAYLOAD_SECRET here only lets Payload start for the seed. Nothing in the seeded database is
 # derived from it (passwords are salted hashes), and the running container requires its own.
@@ -61,7 +62,7 @@ ENV NODE_ENV=production \
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /seed ./seed
-COPY docker/entrypoint.sh docker/prepare-data.mjs ./docker/
+COPY docker/entrypoint.sh docker/prepare-data.mjs docker/shift-dates.mjs ./docker/
 
 # The server runs as the unprivileged `node` user (uid 1000) and writes to two places only: the
 # data directory and Next.js' image cache.
