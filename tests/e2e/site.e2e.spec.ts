@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 
-import { registerMember, signInWithPicker, USERS } from '../helpers/e2e'
+import { registerMember, signIn, signInWithPicker, USERS } from '../helpers/e2e'
 
 const PLUGINS = ['billing', 'mailing', 'notifications', 'feature-flags', 'automation', 'ecommerce']
 
@@ -174,6 +174,14 @@ test.describe('accounts', () => {
   })
 })
 
+/** The installed version of a plugin: what the server under test was built with. */
+const installedVersion = (name: string): string =>
+  (
+    JSON.parse(fs.readFileSync(path.resolve('node_modules', name, 'package.json'), 'utf8')) as {
+      version: string
+    }
+  ).version
+
 test.describe('showcase', () => {
   test('has a section for every plugin', async ({ page }) => {
     await page.goto('/showcase')
@@ -189,29 +197,159 @@ test.describe('showcase', () => {
     for (const pkg of PLUGINS) {
       const name = `@xtr-dev/payload-${pkg}`
       // Read from the package this test run has installed, which is what the server was built
-      // with: a dependency bump that left another number on the page fails here.
-      const { version } = JSON.parse(
-        fs.readFileSync(path.resolve('node_modules', name, 'package.json'), 'utf8'),
-      ) as { version: string }
-      const shown = page.locator(`section[data-plugin="${name}"]`).getByTestId('plugin-version')
-      await expect(shown, name).toHaveText(`v${version}`)
-      await expect(shown, name).toHaveAttribute(
-        'href',
-        `https://www.npmjs.com/package/${name}/v/${version}`,
-      )
+      // with: a dependency bump that left another number on the page fails here. The version
+      // stands in the plugin's overview card and again in its section.
+      const version = installedVersion(name)
+      for (const where of [`[data-plugin-card="${name}"]`, `section[data-plugin="${name}"]`]) {
+        const shown = page.locator(where).getByTestId('plugin-version')
+        await expect(shown, `${name} in ${where}`).toHaveText(`v${version}`)
+        await expect(shown, `${name} in ${where}`).toHaveAttribute(
+          'href',
+          `https://www.npmjs.com/package/${name}/v/${version}`,
+        )
+      }
     }
   })
 
-  test('fits a phone screen', async ({ browser }) => {
+  test('has an overview card for every plugin that leads to its section, a demo, the docs and the source', async ({
+    page,
+  }) => {
+    await page.goto('/showcase')
+    const overview = page.getByTestId('plugin-overview')
+    await expect(overview.locator('[data-plugin-card]')).toHaveCount(PLUGINS.length)
+    for (const pkg of PLUGINS) {
+      const card = overview.locator(`[data-plugin-card="@xtr-dev/payload-${pkg}"]`)
+      // The plugin's name jumps to its section, which is on this page under that id.
+      await expect(card.getByRole('heading').getByRole('link')).toHaveAttribute('href', `#${pkg}`)
+      await expect(page.locator(`section#${pkg}`)).toHaveCount(1)
+      await expect(card.getByRole('link', { name: 'Docs' })).toHaveAttribute(
+        'href',
+        `https://plugins.xtr.dev/${pkg}/`,
+      )
+      await expect(card.getByRole('link', { name: 'Source' })).toHaveAttribute(
+        'href',
+        `https://github.com/xtr-dev/payload-${pkg}`,
+      )
+      // The "try it" link is a page of this site that answers, or an anchor that exists here.
+      const href = await card.getByTestId('overview-try').getAttribute('href')
+      expect(href, pkg).toBeTruthy()
+      if (href!.startsWith('#')) {
+        await expect(page.locator(href!), href!).toHaveCount(1)
+      } else {
+        const res = await page.request.get(href!)
+        expect(res.status(), href!).toBe(200)
+      }
+    }
+  })
+
+  test('opens each section from the section bar, clear of the bar, with its demo in view', async ({
+    page,
+  }) => {
+    await page.goto('/showcase')
+    const bar = page.getByRole('navigation', { name: 'Plugin sections' })
+    for (const pkg of PLUGINS) {
+      const section = page.locator(`section#${pkg}`)
+      await bar.locator(`a[href="#${pkg}"]`).click()
+      await expect(page).toHaveURL(new RegExp(`#${pkg}$`))
+      await expect(section.getByRole('heading', { level: 2 })).toBeInViewport()
+      // The bar sticks to the top of the window and must not cover the section's first line.
+      await expect
+        .poll(async () => {
+          const barBottom = (await bar.boundingBox())!.y + (await bar.boundingBox())!.height
+          return (await section.boundingBox())!.y - barBottom
+        })
+        .toBeGreaterThanOrEqual(0)
+      const demo = section.getByTestId('section-demo')
+      await expect(demo, pkg).toBeVisible()
+      expect((await demo.boundingBox())!.height, `${pkg} demo`).toBeGreaterThan(100)
+      // Docs, plugin source and this site's config are linked from the section too.
+      await expect(section.getByTestId('read-links').getByRole('link')).toHaveCount(3)
+    }
+  })
+
+  test('keeps the wiring notes closed, and opens them with the keyboard without moving what is above', async ({
+    page,
+  }) => {
+    await page.goto('/showcase')
+    await expect(page.getByTestId('section-wiring')).toHaveCount(PLUGINS.length)
+    for (const wiring of await page.getByTestId('section-wiring').all()) {
+      await expect(wiring).not.toHaveAttribute('open', '')
+    }
+    const section = page.locator('section#billing')
+    const wiring = section.getByTestId('section-wiring')
+    const heading = section.getByRole('heading', { level: 2 })
+    const summary = wiring.locator('summary')
+    await summary.focus()
+    const before = (await heading.boundingBox())!.y
+    await page.keyboard.press('Enter')
+    await expect(wiring).toHaveAttribute('open', '')
+    await expect(wiring.getByText('MOLLIE_API_KEY')).toBeVisible()
+    expect((await heading.boundingBox())!.y).toBe(before)
+    await page.keyboard.press('Enter')
+    await expect(wiring).not.toHaveAttribute('open', '')
+  })
+
+  test('keeps its headings in order', async ({ page }) => {
+    await page.goto('/showcase')
+    const levels = await page
+      .locator('main')
+      .locator('h1, h2, h3, h4, h5, h6')
+      .evaluateAll((headings) => headings.map((h) => Number(h.tagName[1])))
+    expect(levels.filter((level) => level === 1)).toHaveLength(1)
+    expect(levels[0]).toBe(1)
+    // A heading may go one level deeper than the one before it, never two.
+    levels.forEach((level, i) => {
+      if (i > 0) expect(level - levels[i - 1], `heading ${i}`).toBeLessThanOrEqual(1)
+    })
+  })
+
+  test('says in each section what the signed-in account gets', async ({ page }) => {
+    await page.goto('/showcase')
+    await expect(page.locator('#notifications').getByTestId('audience-note')).toContainText(
+      'The inbox is for signed-in members.',
+    )
+    await signIn(page, USERS.mara, '/showcase')
+    await expect(page.locator('#notifications').getByTestId('audience-note')).toContainText(
+      'Your inbox is in My studio',
+    )
+    await page.context().clearCookies()
+    await signIn(page, USERS.viewer, '/showcase')
+    await expect(page.locator('#notifications').getByTestId('audience-note')).toContainText(
+      'This account has no inbox.',
+    )
+    await expect(page.locator('#billing').getByTestId('audience-note')).toContainText(
+      'This account is read-only and cannot book.',
+    )
+  })
+
+  test('fits a phone screen, with every disclosure closed and with all of them open', async ({
+    browser,
+  }) => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
     const page = await context.newPage()
     await page.goto('/showcase')
     await expect(page.locator('section[data-plugin]')).toHaveCount(PLUGINS.length)
-    const widths = await page.evaluate(() => ({
-      page: document.documentElement.scrollWidth,
-      screen: document.documentElement.clientWidth,
-    }))
-    expect(widths.page).toBeLessThanOrEqual(widths.screen)
+    const widths = () =>
+      page.evaluate(() => ({
+        page: document.documentElement.scrollWidth,
+        screen: document.documentElement.clientWidth,
+      }))
+    const closed = await widths()
+    expect(closed.page).toBeLessThanOrEqual(closed.screen)
+    // Code samples and workflow conditions have long unbreakable lines, and they are inside the
+    // disclosures.
+    await page.evaluate(() => {
+      for (const details of document.querySelectorAll<HTMLDetailsElement>('main details'))
+        details.open = true
+    })
+    const open = await widths()
+    expect(open.page).toBeLessThanOrEqual(open.screen)
+    // The section bar holds six links, more than fit: it scrolls inside itself.
+    const bar = page.getByRole('navigation', { name: 'Plugin sections' })
+    await bar.locator('a[href="#ecommerce"]').click()
+    await expect(
+      page.locator('section#ecommerce').getByRole('heading', { level: 2 }),
+    ).toBeInViewport()
     await context.close()
   })
 })

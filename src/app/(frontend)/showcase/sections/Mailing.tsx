@@ -7,7 +7,10 @@ import { TEMPLATES } from '@/lib/mailing'
 import { isMailCaptured, MAIL_OUTBOX_SLUG } from '@/lib/mailOutbox'
 import { getPayloadClient } from '@/lib/payload'
 
-import { ShowcaseSection } from '../ShowcaseSection'
+import { getAudience } from '../audience'
+import { CodeSample, ShowcaseSection, WiringNotes } from '../ShowcaseSection'
+
+const linkClass = 'font-semibold text-clay underline-offset-4 hover:underline'
 
 const SNIPPET = `// src/lib/mailing.ts
 await sendEmail<Email>(payload, {
@@ -44,36 +47,101 @@ const loadPreview = async () => {
   return { rendered, stats: { sent, scheduled, captured } }
 }
 
-/** Showcase for @xtr-dev/payload-mailing. Phase 2 owns this file. */
+/** Showcase for @xtr-dev/payload-mailing: a template rendered live and the mail counters. */
 export const MailingShowcase = async () => {
-  const preview = await loadPreview()
+  const [preview, { audience }] = await Promise.all([loadPreview(), getAudience()])
+  const captured = isMailCaptured()
   return (
     <ShowcaseSection
       id="mailing"
-      pkg="@xtr-dev/payload-mailing"
       title="The emails the studio sends"
-      intro="Every email the site sends is a template that staff edit in the admin panel. Payload’s job queue delivers it, straight away or at a scheduled time."
-      features={[
-        'Seven templates: booking confirmation, class reminder, welcome email, newsletter, newsletter confirmation, shop order confirmation and order shipped.',
-        'The templates are written in Liquid, with variables, filters and conditionals, and share one Kiln & Co. layout.',
-        'Staff edit a template as rich text in the admin panel and see a live preview filled with sample variables.',
-        'A booking confirmation is sent with the plugin’s sendEmail function when the booking is paid, on a priority queue.',
-        'A class reminder is scheduled for 24 hours before the session. The seed schedules one newsletter for the 1st of next month.',
-        'The newsletter confirmation skips the job queue and is sent at once, with processImmediately.',
-        'Members subscribe to and unsubscribe from the newsletter in My studio. Unsubscribing also takes them off an issue that is already scheduled.',
-        'Without SMTP settings no email leaves the server. Every message is captured and can be read in the demo mailbox.',
-        'The link in a shop order email contains a secret that opens the order. It is a send-time variable: the email is stored with a placeholder in its place, and the plugin asks the site for the secret each time it sends the message, so staff who read the emails collection never see it.',
-      ]}
-      usedOn={[
+      summary={
+        <>
+          Every email the site sends is a template that staff edit in the admin panel. Payload’s job
+          queue delivers it, straight away or at a scheduled time.
+          {captured &&
+            ' No SMTP host is set on this server, so no email leaves it and every message is captured for the demo mailbox.'}
+        </>
+      }
+      audience={
+        !captured ? undefined : audience === 'visitor' ? (
+          <>
+            The demo mailbox shows a member the mail addressed to them.{' '}
+            <Link href="/login?next=%2Fmailbox" className={linkClass}>
+              Sign in
+            </Link>{' '}
+            to read yours.
+          </>
+        ) : audience === 'member' ? (
+          <>
+            Book a workshop or subscribe to the newsletter in My studio, then read what was sent in
+            the{' '}
+            <Link href="/mailbox" className={linkClass}>
+              demo mailbox
+            </Link>
+            .
+          </>
+        ) : audience === 'admin' ? (
+          <>
+            As an admin you read every captured email in the{' '}
+            <Link href="/mailbox" className={linkClass}>
+              demo mailbox
+            </Link>
+            .
+          </>
+        ) : (
+          <>
+            This account receives no mail. The seeded emails and the templates are in the admin
+            panel.
+          </>
+        )
+      }
+      tryIt={[
         ['My studio settings', '/account#settings'],
-        ['Demo mailbox', '/mailbox'],
+        ...(captured ? ([['Demo mailbox', '/mailbox']] as Array<[string, string]>) : []),
         ['Email templates (admin)', '/admin/collections/email-templates'],
       ]}
-      status="live"
       tone="bisque"
+      wiring={
+        <>
+          <CodeSample
+            caption="A paid booking sends its confirmation with the plugin’s sendEmail, on a priority queue:"
+            code={SNIPPET}
+          />
+          <WiringNotes
+            notes={[
+              'Seven templates: booking confirmation, class reminder, welcome email, newsletter, newsletter confirmation, shop order confirmation and order shipped.',
+              'The templates are written in Liquid, with variables, filters and conditionals, and share one Kiln & Co. layout.',
+              'Staff edit a template as rich text in the admin panel and see a live preview filled with sample variables.',
+              'A class reminder is scheduled for 24 hours before the session. The seed schedules one newsletter for the 1st of next month.',
+              'The newsletter confirmation skips the job queue and is sent at once, with processImmediately.',
+              'The link in a shop order email contains a secret that opens the order. It is a send-time variable: the email is stored with a placeholder in its place, and the plugin asks the site for the secret each time it sends the message, so staff who read the emails collection never see it.',
+            ]}
+          />
+        </>
+      }
     >
       {preview ? (
-        <div className="space-y-6">
+        <div className="space-y-4">
+          <Card as="section" className="overflow-hidden" aria-labelledby="mailing-demo-heading">
+            <div className="border-b border-line/70 px-5 py-3">
+              <h3 id="mailing-demo-heading" className="text-2xl text-ink">
+                A template, rendered now
+              </h3>
+              <p className="mt-1 text-sm text-ink-soft">
+                The <code className="font-mono">booking-confirmation</code> template with its sample
+                variables. Subject:{' '}
+                <span className="font-semibold text-ink">{preview.rendered.subject}</span>
+              </p>
+            </div>
+            <iframe
+              title="Booking confirmation email preview"
+              sandbox=""
+              srcDoc={preview.rendered.html}
+              className="h-[420px] w-full bg-paper"
+            />
+          </Card>
+
           <dl className="grid grid-cols-3 gap-3">
             {(
               [
@@ -88,36 +156,6 @@ export const MailingShowcase = async () => {
               </Card>
             ))}
           </dl>
-
-          <Card as="section" className="overflow-hidden" aria-label="Booking confirmation preview">
-            <div className="border-b border-line/70 px-5 py-3 text-sm">
-              <span className="font-semibold text-ink">{preview.rendered.subject}</span>
-              <span className="block text-ink-soft">
-                The <code className="font-mono">booking-confirmation</code> template, rendered with
-                its sample variables
-              </span>
-            </div>
-            <iframe
-              title="Booking confirmation email preview"
-              sandbox=""
-              srcDoc={preview.rendered.html}
-              className="h-[520px] w-full bg-paper"
-            />
-          </Card>
-
-          <pre className="overflow-x-auto rounded-card bg-ink p-5 font-mono text-sm text-paper">
-            <code>{SNIPPET}</code>
-          </pre>
-
-          {isMailCaptured() && (
-            <p className="text-sm text-ink-soft">
-              Book a workshop or subscribe in My studio, then open the{' '}
-              <Link href="/mailbox" className="font-semibold text-clay hover:underline">
-                demo mailbox
-              </Link>{' '}
-              to read what was sent.
-            </p>
-          )}
         </div>
       ) : (
         <Alert tone="info" title="No templates yet">

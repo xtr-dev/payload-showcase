@@ -135,9 +135,19 @@ and mention it in your PR.
 - **Seed.** `seed<Plugin>(payload, ctx, { reset })` runs after the core seed and gets the seeded
   users, workshops, sessions, bookings and plans in `ctx`. It must work on an empty database and
   clear its own collections when `reset` is true.
-- **Showcase.** Each plugin has a section on `/showcase` with a live demo, inside the
-  `ShowcaseSection` frame. The frame shows the plugin's installed version next
-  to the package name: `next.config.ts` reads it from the package in `node_modules` when the site
+- **Showcase.** Each plugin has a section on `/showcase`, inside the `ShowcaseSection` frame,
+  which gives all six the same parts: a heading block (package, version, a summary of two or
+  three lines, one line on what the signed-in account gets, links to pages to try and to the
+  docs, the plugin's source and this site's config file), the live demo as the frame's children,
+  and the `wiring` notes and code in a "How it is wired" disclosure that is closed by default.
+  Keep the summary short and put explanation in `wiring`; what the plugin's README already says
+  belongs behind the docs link. The section's `id` is its anchor (`/showcase#billing`), with
+  `#billing-demo` and `#billing-wiring` inside it; other pages and the seed link to these, so
+  keep them. `showcase/plugins.ts` lists the six plugins once, for the overview cards at the top
+  of the page, the sticky section bar and the frame. `showcase/audience.ts` says who is looking
+  (visitor, member, read-only viewer or admin). The disclosures are `<details>` elements
+  (`showcase/Disclosure.tsx`), so they work without JavaScript. The frame shows the plugin's
+  installed version next to the package name: `next.config.ts` reads it from the package in `node_modules` when the site
   is built (`scripts/installed-plugins.mjs`) and passes it on as `KILN_PLUGIN_VERSIONS`, so the
   running server, the Docker image included, needs no `node_modules` for it.
 - **Tests.** Integration tests use `getTestPayload()`

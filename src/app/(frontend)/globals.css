@@ -14,6 +14,13 @@
     min-height: 100dvh;
   }
 
+  /* The showcase has a section bar that sticks to the top of the window. Links to an anchor on
+     that page, and focus moving to an element under the bar, stop this far below the top so the
+     bar does not cover the target. */
+  html:has(#showcase-nav) {
+    scroll-padding-top: 4rem;
+  }
+
   h1,
   h2,
   h3,
