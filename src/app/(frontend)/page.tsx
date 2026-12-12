@@ -183,8 +183,8 @@ export default async function HomePage() {
               Studio membership
             </h2>
             <p className="mt-4 max-w-xl text-lg text-white/90">
-              Members work in the studio in their own time. From the Studio Member plan, clay and
-              firings are included.
+              Members work in the studio in their own time, and the Studio Member plan includes clay
+              and firings.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <ButtonLink href="/membership" variant="light" size="lg">

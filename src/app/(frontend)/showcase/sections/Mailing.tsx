@@ -57,12 +57,12 @@ export const MailingShowcase = async () => {
         'Seven templates: booking confirmation, class reminder, welcome email, newsletter, newsletter confirmation, shop order confirmation and order shipped.',
         'The templates are written in Liquid, with variables, filters and conditionals, and share one Kiln & Co. layout.',
         'Staff edit a template as rich text in the admin panel and see a live preview filled with sample variables.',
-        'A booking confirmation is sent with sendEmail when the booking is paid, on a priority queue.',
+        'A booking confirmation is sent with the plugin’s sendEmail function when the booking is paid, on a priority queue.',
         'A class reminder is scheduled for 24 hours before the session. The seed schedules one newsletter for the 1st of next month.',
-        'Payload’s job queue delivers the email. The newsletter confirmation skips the queue with processImmediately.',
+        'The newsletter confirmation skips the job queue and is sent at once, with processImmediately.',
         'Members subscribe to and unsubscribe from the newsletter in My studio. Unsubscribing also takes them off an issue that is already scheduled.',
         'Without SMTP settings no email leaves the server. Every message is captured and can be read in the demo mailbox.',
-        'A shop order email is stored with a placeholder where the secret of its order link goes. A beforeSend hook fills it in as the message leaves, so staff who read the emails collection never see the secret.',
+        'The link in a shop order email contains a secret that opens the order. The email is stored with a placeholder in its place, and a beforeSend hook fills in the secret as the message leaves, so staff who read the emails collection never see it.',
       ]}
       usedOn={[
         ['My studio settings', '/account#settings'],

@@ -39,7 +39,7 @@ export const NotificationsShowcase = async () => {
         'A personal notification goes to one member, such as “Booking confirmed” when their booking is paid. A broadcast goes to every member, such as “Kiln firing schedule changed”.',
         'Staff write messages as rich text in the admin panel.',
         'Each notification is read or unread. The header shows the unread count, and “Mark all as read” clears it.',
-        'There are four channels: Bookings, Orders, Class reminders and Studio news. A member can turn off the last two in My studio or over REST, which is stored as the plugin’s channel subscriptions.',
+        'There are four channels: Bookings, Orders, Class reminders and Studio news. A member can turn off the last two in My studio or over REST. The choice is stored in the plugin’s channel subscriptions.',
         'When the server has VAPID keys, members can also get notifications as web push, through the plugin’s service worker.',
       ]}
       usedOn={[

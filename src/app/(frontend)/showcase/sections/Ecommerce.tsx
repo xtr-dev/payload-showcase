@@ -16,7 +16,7 @@ const STEPS = [
   ],
   [
     'Pay',
-    'The order gets an invoice and a payment from payload-billing. When the payment succeeds, a hook marks the order paid; when it fails, the order is cancelled and the plugin restocks it. The provider sends the customer back with the payment’s return token, which lets their browser open the order for an hour.',
+    'The order gets an invoice and a payment from payload-billing. When the payment succeeds, a hook marks the order paid; when it fails, the order is cancelled and the plugin restocks it. The payment provider sends the customer back with the payment’s return token, which lets their browser open the order for an hour.',
   ],
   [
     'Notify',
@@ -144,8 +144,8 @@ export const EcommerceShowcase = async () => {
           <code className="font-mono">FREESHIP</code> for free shipping, or sign in and use{' '}
           <code className="font-mono">STUDIO5</code> (€5 off from €40, once per member). The
           Kiln-door vase is sold out and there is one Ochre serving plate left, so you can see what
-          the shop does when stock runs out. Payment goes through the test provider: no real money
-          moves.
+          the shop does when stock runs out. Payment goes through payload-billing’s test provider,
+          so no money moves.
         </p>
       </Card>
     </ShowcaseSection>
