@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 
 import { registerMember, signIn, USERS } from '../helpers/e2e'
 
@@ -60,4 +60,84 @@ test.describe('Mailing (payload-mailing)', () => {
     await expect(inbox.getByRole('link', { name: /Welcome to Kiln & Co., Jonas/ })).toBeVisible()
     await expect(inbox.getByText(/Mara/)).toHaveCount(0)
   })
+
+  /**
+   * The rendered preview on a captured email in the admin panel, for both accounts that can open
+   * the panel. The welcome email to Mara is seeded, so the read-only viewer may read it too.
+   */
+  for (const account of ['admin', 'viewer'] as const) {
+    test(`the ${account} sees a captured email rendered in the dev outbox`, async ({ page }) => {
+      await signIn(page, USERS[account], '/admin')
+      await openSeededWelcomeEmail(page)
+
+      const frame = page.locator('iframe[title="Email preview"]')
+      await expect(frame).toBeVisible()
+      const sandbox = (await frame.getAttribute('sandbox')) ?? ''
+      expect(sandbox.split(' ')).toContain('allow-popups')
+      expect(sandbox).not.toContain('allow-scripts')
+      expect(sandbox).not.toContain('allow-same-origin')
+      expect(await frame.getAttribute('srcdoc')).toContain('<base target="_blank">')
+
+      const email = page.frameLocator('iframe[title="Email preview"]')
+      await expect(
+        email.getByRole('heading', { name: 'Welcome to the studio, Mara' }),
+      ).toBeVisible()
+      // The preview stands above the source it renders.
+      const previewTop = (await page.getByTestId('email-preview').boundingBox())!.y
+      const sourceTop = (await page.locator('.field-type.code-field').first().boundingBox())!.y
+      expect(previewTop).toBeLessThan(sourceTop)
+
+      // The phone width narrows the mail, not the field.
+      const desktopWidth = (await frame.boundingBox())!.width
+      await page.getByRole('button', { name: 'Phone' }).click()
+      await expect(page.getByRole('button', { name: 'Phone' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      expect((await frame.boundingBox())!.width).toBe(375)
+      expect(desktopWidth).toBeGreaterThan(375)
+    })
+  }
+
+  test('a link in the previewed email opens a new tab and leaves the admin panel where it was', async ({
+    page,
+  }) => {
+    await signIn(page, USERS.admin, '/admin')
+    await openSeededWelcomeEmail(page)
+    const adminUrl = page.url()
+
+    // The seeded mail links to the site's configured address, which is not this test server's.
+    // The link's page is served from here instead, with a script that shows whether the new tab
+    // runs scripts, which it would not if it had inherited the preview's sandbox.
+    await page.context().route('**/workshops', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: '<title>before</title><script>document.title = "scripts run"</script>',
+      }),
+    )
+    const email = page.frameLocator('iframe[title="Email preview"]')
+    const [tab] = await Promise.all([
+      page.waitForEvent('popup'),
+      email.getByRole('link', { name: 'Browse workshops' }).click(),
+    ])
+    await tab.waitForURL('**/workshops')
+    await expect(tab).toHaveTitle('scripts run')
+    // The new tab has no way back to the admin panel that opened it.
+    expect(await tab.evaluate(() => window.opener)).toBeNull()
+    expect(page.url()).toBe(adminUrl)
+    await expect(email.getByRole('heading', { name: 'Welcome to the studio, Mara' })).toBeVisible()
+  })
 })
+
+/** Opens the admin document of the seeded welcome email to Mara, as whoever is signed in. */
+const openSeededWelcomeEmail = async (page: Page) => {
+  const subject = 'Welcome to Kiln & Co., Mara'
+  const res = await page.request.get(
+    `/api/mail-outbox?where[subject][equals]=${encodeURIComponent(subject)}&depth=0&limit=1`,
+  )
+  expect(res.status()).toBe(200)
+  const { docs } = (await res.json()) as { docs: Array<{ id: number }> }
+  expect(docs, subject).toHaveLength(1)
+  await page.goto(`/admin/collections/mail-outbox/${docs[0].id}`)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(subject)
+}

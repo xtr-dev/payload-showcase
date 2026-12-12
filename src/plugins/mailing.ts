@@ -149,6 +149,12 @@ const MailOutbox: CollectionConfig = {
     { name: 'to', type: 'text', hasMany: true, required: true, index: true },
     { name: 'cc', type: 'text', hasMany: true },
     { name: 'from', type: 'text' },
+    // The rendered mail, above its source. A `ui` field stores nothing.
+    {
+      name: 'preview',
+      type: 'ui',
+      admin: { components: { Field: '@/components/admin/EmailPreview#EmailPreview' } },
+    },
     { name: 'html', type: 'code', admin: { language: 'html' } },
     { name: 'text', type: 'textarea' },
     { name: 'headers', type: 'json' },
