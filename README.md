@@ -371,6 +371,18 @@ A merge to `main` publishes nothing. The maintainer tags versions by hand: a pat
 fix or a dependency upgrade, a minor version for a new demo feature. The version in
 `package.json` stays `0.0.0`; the tag is the version.
 
+The site's footer shows that version and links it to its release page on GitHub. The publishing
+workflow passes the tag to the build as the build argument `KILN_VERSION`, so the number is fixed
+in the image and a deployment sets nothing. Every other build has no tag to show, and its footer
+says "Unreleased build": `pnpm dev`, `pnpm build`, and a `docker build` without the argument. To
+give a local image a version:
+
+```sh
+docker build --build-arg KILN_VERSION=1.2.3 -t kiln-showcase .
+```
+
+A value that is not a version (`main`, `pr-12`) also gives "Unreleased build".
+
 Deploy an exact version (`ghcr.io/xtr-dev/payload-showcase:1.2.3`), not `latest` or `1.2`, so
 that a restart never changes the site. A newer version can change the database schema, which is
 what `ON_SCHEMA_CHANGE` under [Schema changes](#schema-changes) is for.
@@ -383,15 +395,16 @@ until you give it one.
 
 ### Site
 
-| Variable                 | Default                                             | Effect                                                                                                                                                                                                                                                                                              |
-| ------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PAYLOAD_SECRET`         | Unset, required                                     | Signs logins and the access a browser gets to an order it placed. The Docker container exits without it, and with the placeholder from `.env.example`.                                                                                                                                              |
-| `DATABASE_URL`           | `file:./kiln.db`, in the image `file:/data/kiln.db` | The SQLite file.                                                                                                                                                                                                                                                                                    |
-| `SQLITE_SYNCHRONOUS`     | `FULL`; `.env.example` sets `NORMAL`                | `FULL` syncs every write to disk. `NORMAL` syncs at checkpoints of the write-ahead log: faster on a slow disk and a crash cannot corrupt the database, but a power cut can lose the last few writes, such as an order that was just confirmed. Use `FULL` for a site with real orders and payments. |
-| `NEXT_PUBLIC_SERVER_URL` | Unset; `.env.example` sets `http://localhost:3000`  | The public origin of the site. Without it the site uses relative URLs and links in emails point to `http://localhost:3000`. `pnpm build` fixes the value into the build when it is set then; the Docker image is built without it and reads it at every start.                                      |
-| `PAYLOAD_SERVER_URL`     | The value of `NEXT_PUBLIC_SERVER_URL`               | The origin a payment provider sends the visitor back to. Read at every start, so it can differ from the value in a build.                                                                                                                                                                           |
-| `MEDIA_DIR`              | `./media`, in the image `/data/media`               | Where uploaded images are stored.                                                                                                                                                                                                                                                                   |
-| `SEED_ON_INIT`           | `true`                                              | `false` stops `pnpm dev` from seeding an empty database. A production server never seeds.                                                                                                                                                                                                           |
+| Variable                 | Default                                              | Effect                                                                                                                                                                                                                                                                                              |
+| ------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PAYLOAD_SECRET`         | Unset, required                                      | Signs logins and the access a browser gets to an order it placed. The Docker container exits without it, and with the placeholder from `.env.example`.                                                                                                                                              |
+| `DATABASE_URL`           | `file:./kiln.db`, in the image `file:/data/kiln.db`  | The SQLite file.                                                                                                                                                                                                                                                                                    |
+| `SQLITE_SYNCHRONOUS`     | `FULL`; `.env.example` sets `NORMAL`                 | `FULL` syncs every write to disk. `NORMAL` syncs at checkpoints of the write-ahead log: faster on a slow disk and a crash cannot corrupt the database, but a power cut can lose the last few writes, such as an order that was just confirmed. Use `FULL` for a site with real orders and payments. |
+| `NEXT_PUBLIC_SERVER_URL` | Unset; `.env.example` sets `http://localhost:3000`   | The public origin of the site. Without it the site uses relative URLs and links in emails point to `http://localhost:3000`. `pnpm build` fixes the value into the build when it is set then; the Docker image is built without it and reads it at every start.                                      |
+| `PAYLOAD_SERVER_URL`     | The value of `NEXT_PUBLIC_SERVER_URL`                | The origin a payment provider sends the visitor back to. Read at every start, so it can differ from the value in a build.                                                                                                                                                                           |
+| `MEDIA_DIR`              | `./media`, in the image `/data/media`                | Where uploaded images are stored.                                                                                                                                                                                                                                                                   |
+| `SEED_ON_INIT`           | `true`                                               | `false` stops `pnpm dev` from seeding an empty database. A production server never seeds.                                                                                                                                                                                                           |
+| `KILN_VERSION`           | Unset; the published image is built with its git tag | The version in the site's footer, for example `0.6.1`. Read by `pnpm build`, `pnpm dev` and `docker build` (as a build argument), never by a running server or container. Unset, or not a version, gives "Unreleased build". See [Published image](#published-image).                               |
 
 ### Logins
 
@@ -447,22 +460,22 @@ The container's start script reads these two; they do nothing outside the image.
 
 ## Scripts
 
-| Command                                               | What it does                                                                                           |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `pnpm dev` / `pnpm build` / `pnpm start`              | Next.js dev server, production build, production server                                                |
-| `pnpm devsafe`                                        | Deletes `.next`, then starts the dev server                                                            |
-| `pnpm seed`                                           | Reset the database to the demo data                                                                    |
-| `pnpm lint` / `pnpm typecheck` / `pnpm format`        | ESLint / `tsc --noEmit` / Prettier, which rewrites the files                                           |
-| `pnpm test:int`                                       | Vitest integration tests: boots Payload through the Local API on a temporary SQLite file per test file |
-| `pnpm test:e2e`                                       | Playwright against a production build on a freshly seeded database in `.e2e/` (port 3100)              |
-| `pnpm test`                                           | Both test suites                                                                                       |
-| `pnpm e2e:server`                                     | Starts the server that `pnpm test:e2e` tests, without running the tests                                |
-| `pnpm generate:types` / `pnpm generate:importmap`     | Regenerate `src/payload-types.ts` / the admin import map                                               |
-| `pnpm generate:vapid`                                 | Print a VAPID key pair for optional web push (paste into `.env`)                                       |
-| `pnpm payload <command>`                              | The Payload CLI                                                                                        |
-| `bash scripts/kiln-alert.sh [temperature] [site URL]` | Post a reading to the kiln alert webhook. Defaults: 1290 °C, `http://localhost:3000`                   |
-| `node scripts/generate-icons.mjs`                     | Render `favicon.ico` and `apple-icon.png` from `src/app/icon.svg`                                      |
-| `bash scripts/docker-smoke.sh <image> [host port]`    | Start the Docker image on a throwaway volume and check that it answers. Default port: 3000             |
+| Command                                               | What it does                                                                                                                                                        |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev` / `pnpm build` / `pnpm start`              | Next.js dev server, production build, production server                                                                                                             |
+| `pnpm devsafe`                                        | Deletes `.next`, then starts the dev server                                                                                                                         |
+| `pnpm seed`                                           | Reset the database to the demo data                                                                                                                                 |
+| `pnpm lint` / `pnpm typecheck` / `pnpm format`        | ESLint / `tsc --noEmit` / Prettier, which rewrites the files                                                                                                        |
+| `pnpm test:int`                                       | Vitest integration tests: boots Payload through the Local API on a temporary SQLite file per test file                                                              |
+| `pnpm test:e2e`                                       | Playwright against a production build on a freshly seeded database in `.e2e/` (port 3100)                                                                           |
+| `pnpm test`                                           | Both test suites                                                                                                                                                    |
+| `pnpm e2e:server`                                     | Starts the server that `pnpm test:e2e` tests, without running the tests                                                                                             |
+| `pnpm generate:types` / `pnpm generate:importmap`     | Regenerate `src/payload-types.ts` / the admin import map                                                                                                            |
+| `pnpm generate:vapid`                                 | Print a VAPID key pair for optional web push (paste into `.env`)                                                                                                    |
+| `pnpm payload <command>`                              | The Payload CLI                                                                                                                                                     |
+| `bash scripts/kiln-alert.sh [temperature] [site URL]` | Post a reading to the kiln alert webhook. Defaults: 1290 °C, `http://localhost:3000`                                                                                |
+| `node scripts/generate-icons.mjs`                     | Render `favicon.ico` and `apple-icon.png` from `src/app/icon.svg`                                                                                                   |
+| `bash scripts/docker-smoke.sh <image> [host port]`    | Start the Docker image on a throwaway volume and check that it answers. Default port: 3000. Set `EXPECT_VERSION=1.2.3` for an image built with `KILN_VERSION=1.2.3` |
 
 Run `pnpm exec playwright install chromium` once before the first `pnpm test:e2e`. Every
 `pnpm test:e2e` builds the app; set `E2E_SKIP_BUILD=1` to reuse the build that is in `.next`. The

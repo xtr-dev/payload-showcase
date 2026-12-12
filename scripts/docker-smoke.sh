@@ -8,6 +8,8 @@
 # - the container runs as root,
 # - the health check (GET /api/health, which queries the database) does not pass within two minutes,
 # - the homepage, /shop or /admin answers with anything but a 2xx or 3xx status,
+# - the footer does not show the version the image was built with (EXPECT_VERSION), or shows a
+#   version although the image was built without one,
 # - a restart on the same volume does not keep the database,
 # - the container's log contains an error,
 # - the first start does not warn that the admin login is public,
@@ -20,7 +22,10 @@
 #   the experiment results page of the admin panel would open empty,
 # - a restart moves the dates of the installed data again.
 #
-# Usage: bash scripts/docker-smoke.sh <image> [host port, default 3000]
+# Usage: [EXPECT_VERSION=1.2.3] bash scripts/docker-smoke.sh <image> [host port, default 3000]
+#
+# EXPECT_VERSION is the value of the build argument KILN_VERSION the image was built with. Leave
+# it out for an image that was built without the argument.
 set -euo pipefail
 
 IMAGE="${1:?Usage: bash scripts/docker-smoke.sh <image> [host port]}"
@@ -33,6 +38,7 @@ PRIVATE="kiln-smoke-private-$$"
 # The container that wait_until_healthy and fail look at.
 NAME="$FRESH"
 VOLUME="kiln-smoke-data-$$"
+EXPECT_VERSION="${EXPECT_VERSION:-dev}"
 AGED_VOLUME="kiln-smoke-aged-data-$$"
 AGED_SEED_VOLUME="kiln-smoke-aged-seed-$$"
 
@@ -90,6 +96,24 @@ for path in / /shop /admin; do
   echo "GET $path -> $status"
   [[ "$status" =~ ^[23][0-9][0-9]$ ]] || fail "GET $path answered $status"
 done
+
+# The footer names the version the image was built from and links it to its page on GitHub. An
+# image built without a version says "Unreleased build" and links to no release.
+page="$(curl --silent --fail --max-time 60 "$BASE_URL/")" || fail "GET / failed"
+grep --quiet --fixed-strings "data-version=\"$EXPECT_VERSION\"" <<<"$page" ||
+  fail "the footer does not show version $EXPECT_VERSION: $(grep --only-matching 'data-version="[^"]*"' <<<"$page" || echo 'no version at all')"
+if [[ "$EXPECT_VERSION" == "dev" ]]; then
+  grep --quiet 'Unreleased build' <<<"$page" || fail "the footer does not say 'Unreleased build'"
+  if grep --quiet 'payload-showcase/releases/tag/' <<<"$page"; then
+    fail "the footer links to a release although the image was built without a version"
+  fi
+else
+  grep --quiet --fixed-strings "payload-showcase/releases/tag/v$EXPECT_VERSION\"" <<<"$page" ||
+    fail "the footer does not link to the release page of v$EXPECT_VERSION"
+  grep --quiet --fixed-strings ">Version $EXPECT_VERSION<" <<<"$page" ||
+    fail "the footer does not read 'Version $EXPECT_VERSION'"
+fi
+echo "Footer version: $EXPECT_VERSION"
 
 # A second start must find the database from the first one and keep it.
 docker restart "$NAME" >/dev/null

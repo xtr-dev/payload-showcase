@@ -4,6 +4,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 import { installedPluginVersions } from './scripts/installed-plugins.mjs'
+import { showcaseVersion } from './scripts/showcase-version.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(__filename)
@@ -17,6 +18,9 @@ const nextConfig: NextConfig = {
   // so /showcase can show it without reading node_modules at run time (src/lib/pluginVersions.ts).
   env: {
     KILN_PLUGIN_VERSIONS: JSON.stringify(installedPluginVersions(dirname)),
+    // The site's own version for the footer: the git tag an image is published from, which only
+    // the build knows (the Dockerfile's build argument KILN_VERSION). Anything else becomes `dev`.
+    KILN_VERSION: showcaseVersion(process.env.KILN_VERSION),
   },
   images: {
     localPatterns: [

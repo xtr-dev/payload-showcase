@@ -50,7 +50,12 @@ RUN mkdir /seed \
 # The build copies every file under src/ that server code can reach into the standalone output,
 # and that includes the seed's photo files (src/seed/photos). The running server never seeds, and
 # the same photos are already in /seed/media, so the second copy is removed.
-RUN NEXT_OUTPUT=standalone pnpm build \
+#
+# KILN_VERSION is the version the footer shows, for example 0.6.1. The workflow that publishes the
+# image passes the git tag; without the argument the footer says "Unreleased build". It is
+# declared here and not at the top of the stage, so that a new version does not run the seed again.
+ARG KILN_VERSION=
+RUN KILN_VERSION="$KILN_VERSION" NEXT_OUTPUT=standalone pnpm build \
     && rm -rf .next/standalone/src/seed/photos
 
 # --- Runtime -----------------------------------------------------------------------------------

@@ -90,6 +90,9 @@ jobs:
           push: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # The version the site shows in its footer: 1.2.3 for the tag v1.2.3.
+          build-args: |
+            KILN_VERSION=${{ steps.meta.outputs.version }}
           provenance: false
           cache-from: type=gha
 
@@ -97,6 +100,8 @@ jobs:
         run: bash scripts/docker-smoke.sh "$IMAGE:$VERSION"
         env:
           VERSION: ${{ steps.meta.outputs.version }}
+          # The smoke test fails when the footer of the image shows another version than its tag.
+          EXPECT_VERSION: ${{ steps.meta.outputs.version }}
 
       # After the smoke test, so a broken image is never published and the container under test
       # runs before any registry credential exists on the runner.
