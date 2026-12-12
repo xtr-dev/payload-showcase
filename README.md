@@ -213,6 +213,8 @@ demo that restarts every week with `RESEED_ON_START=true` always shows a current
 The site has no migrations, so a newer image may expect tables or columns that the database on
 the volume lacks. The container compares the two before it starts the server. It adds a new
 optional column to an existing table itself, which changes no stored row, and logs that it did.
+The server then fills what it needs in such a column when it starts (for example the search
+text of products that the shop's search reads).
 For every other difference it logs what differs and follows `ON_SCHEMA_CHANGE`:
 
 | Value            | What happens                                                                                              |

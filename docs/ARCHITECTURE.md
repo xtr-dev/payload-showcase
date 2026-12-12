@@ -84,6 +84,12 @@ the template or starts anyway. So after an upgrade that changes the schema the c
 what is missing instead of answering 500 on every page. See "Run with Docker" in the README.
 `tests/int/docker-data.int.spec.ts` runs the script against small hand-made databases.
 
+A column added this way is empty in the rows that were already there. Where the site needs a
+value in it, `upgradeKeptData` (`src/lib/keptData.ts`) fills it when the server starts: the
+search text of products (ecommerce 0.7), and it removes the return token that billing before
+0.14 stored in a payment's `providerData`. Both steps change nothing in a database that is
+already up to date.
+
 The seed dates its data from the moment it runs, which in the image is the build. Each time
 `docker/prepare-data.mjs` copies the template, `docker/shift-dates.mjs` moves the dates in the
 copy forward by the whole days since the build. It moves every timestamp in every table, and the
@@ -129,7 +135,10 @@ file, keep it minimal and mention it in your PR.
   users, workshops, sessions, bookings and plans in `ctx`. It must work on an empty database and
   clear its own collections when `reset` is true.
 - **Showcase.** Replace the `PluginPlaceholder` in your section with a live demo and set
-  `status="live"`. Keep the `ShowcaseSection` frame.
+  `status="live"`. Keep the `ShowcaseSection` frame. It shows the plugin's installed version next
+  to the package name: `next.config.ts` reads it from the package in `node_modules` when the site
+  is built (`scripts/installed-plugins.mjs`) and passes it on as `KILN_PLUGIN_VERSIONS`, so the
+  running server, the Docker image included, needs no `node_modules` for it.
 - **Tests.** Replace the `it.todo` / `test.fixme` stubs. Integration tests use `getTestPayload()`
   and `seed()`; e2e tests run against the seeded production build (use `tests/helpers/e2e.ts`).
   E2E tests run in parallel and share the seeded accounts: sign in with the helpers (`signIn`,
@@ -216,9 +225,16 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
 
 - **Flags.** `shop` gates every route under `/shop` and the nav link (404 while off).
   `shop-free-shipping-banner` shows the promo banner on `/shop`.
-- **Catalogue.** `/shop` and `/shop/[slug]` read products with `overrideAccess: false`, so only
-  `active` ones appear. Stock badges come from the plugin's `checkInventory`; a variant (glaze) with
-  its own `inventory` is counted on its own.
+- **Catalogue.** `/shop` lists products with the plugin's `getProducts` (`getShopProducts`), which
+  returns `active` ones only, and `/shop/[slug]` reads a product with `overrideAccess: false`.
+  Stock badges come from the plugin's `checkInventory`; a variant (glaze) with its own `inventory`
+  is counted on its own.
+- **Search.** The search field on `/shop` passes its word to `getProducts({ search })`, which
+  looks in the title, the SKU and the description. The description is searched through
+  `products.descriptionText`, a plain-text copy the plugin writes whenever a product is saved,
+  so the seed fills it. Products in a database kept from before ecommerce 0.7 have no copy yet;
+  `upgradeKeptData` (`src/lib/keptData.ts`) runs the plugin's `backfillProductDescriptionText`
+  from Payload's `onInit` at every start, which writes only the products that lack it.
 - **Cart.** The plugin's helpers bypass access control, because a guest cart belongs to nobody the
   API can identify. So the cart is always the one stored under the visitor's httpOnly `kiln_vid`
   cookie (set by `src/proxy.ts`): no action or page accepts a cart id, and every write passes the
@@ -229,6 +245,14 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   its quantity selector and the number in "Only 2 left", capped at 10 with the plugin's
   `maxQuantityCap`. A line whose product was taken off sale keeps the title it was added with, so
   the cart can say what to remove.
+- **Glazes.** Whether a line's glaze fits its product is the plugin's decision: it refuses a
+  glaze the product does not have (`unknown_variant`) and a line without one for a product that
+  has glazes (`variant_required`), and `orderRefusal` words both. A cart stored before ecommerce
+  0.7 can still hold a line without a glaze. The plugin returns it with
+  `availability: 'variant_required'`, a price of 0 and the product's glazes as `variantChoices`;
+  the cart page marks it, blocks checkout and offers the glazes. Picking one calls
+  `chooseCartLineVariant`, which adds that glaze in the line's quantity and then removes the
+  line.
 - **Orders on pages.** `getOrderForVisitor` and `placeOrder` return the plugin's order result
   (`ShopOrder`): `user` and `coupon` are ids and a line's product is its title, slug, SKU and
   pictures, and `couponCode` is the code of the order's coupon, which the order page shows.
@@ -242,7 +266,7 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   take the last units or the coupon's last use in between. The plugin then rejects the order with
   an error that carries its cause. `placeOrder` reads it with `getOrderRejection(error)` and
   `orderRefusal` words it: which product is short and how many are left, why the code no longer
-  applies, that a product was taken off sale, or that this cart is already being ordered (the
+  applies, that a product was taken off sale or needs a glaze, or that this cart is already being ordered (the
   plugin claims a cart while it makes an order from it, so a double submit creates one order).
   The cart actions word the plugin's refusal of a cart change the same way. Any other error is
   logged and the customer gets a general message.
@@ -326,18 +350,20 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   receives the order link, and the user decides who the demo mailbox shows it to again, so an
   admin can neither redirect a placed order's emails to themselves nor become its member.
 - **Order emails.** The link in the confirmation and shipped emails is the only place the token
-  leaves the server. Both are rendered with a placeholder for it (`?t=sent-only-to-the-customer`),
-  so the `emails` document (body, plain-text part and variables) never holds the token. The
-  mailing plugin's `beforeSend` hook (`withOrderLinkTokens` in `src/plugins/mailing.ts`) puts the
-  real token in while the message is handed to the transport, on every attempt, so a retried
-  email works too; if the order cannot be read the send fails instead of mailing a dead link.
-  The hook only fills in the token when every recipient is the order's `customerEmail`, so an
-  admin cannot get it by creating or readdressing an `emails` document, and `customerEmail`
-  itself is fixed once the order exists. The capturing transport
-  takes the token out again before it stores a message in `mail-outbox`. On `/mailbox` the link
-  is restored only for the signed-in member who placed the order and received the message
-  (`getMailboxMessage` in `src/lib/mailbox.ts`); admins see the placeholder there, in both
-  collections and through the API. `tests/int/order-token.int.spec.ts` sweeps every collection an
+  leaves the server. Both sends name `orderToken` in `template.sendTimeVariables`, so the mailing
+  plugin stores the `emails` document (body, plain-text part and variables) with its own signed
+  placeholder there (`?t=~~send-time.orderToken.…~~`) and never with the token. On every
+  delivery attempt the plugin asks `resolveSendTimeVariables` for the value
+  (`resolveOrderToken` in `src/plugins/mailing.ts`), so a retried email works too; if the order
+  cannot be read the attempt fails instead of mailing a dead link. `resolveOrderToken` only
+  returns the token when every recipient is the order's `customerEmail`, so an admin cannot get
+  it by creating or readdressing an `emails` document or by copying a placeholder into one, and
+  `customerEmail` itself is fixed once the order exists. The capturing transport takes the
+  token out again before it stores a message in `mail-outbox` and leaves
+  `?t=sent-only-to-the-customer` in the link, which is what the Dev outbox and its preview show.
+  On `/mailbox` the link is restored only for the signed-in member who placed the order and
+  received the message (`getMailboxMessage` in `src/lib/mailbox.ts`); admins see
+  `sent-only-to-the-customer` there and through the API. `tests/int/order-token.int.spec.ts` sweeps every collection an
   admin can read for tokens.
 - **Tie-ins.** An orders `afterChange` hook sends the `order-confirmation` email when an order
   becomes paid. When it ships, the hook sends the `order-shipped` email (to the order's

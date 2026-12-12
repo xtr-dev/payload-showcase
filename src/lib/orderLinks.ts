@@ -12,9 +12,11 @@ import { createHmac, timingSafeEqual } from 'crypto'
  *   httpOnly cookie for that one order instead of a link with the token. The cookie holds an
  *   expiry time and a signature, never the token, so nothing that issues it (the checkout action,
  *   the payment return route) has to store or reveal the token.
- * - **Link placeholders.** An order email is stored with a placeholder where the token goes; the
- *   real token is put in while the message is handed to the mail transport, and taken out again
- *   before the demo outbox stores what the transport received.
+ * - **No token in stored mail.** The `emails` collection never holds it: the token is a send-time
+ *   variable of the mailing plugin, filled in while the message is handed to the mail transport
+ *   (`resolveOrderToken` in src/plugins/mailing.ts). The demo outbox stores what the transport
+ *   received, so the token is taken out again there and a readable placeholder is left in its
+ *   place. The helpers for that placeholder are below.
  *
  * Everything here is a pure function, so it can be used from hooks, pages and tests alike.
  */
@@ -85,9 +87,9 @@ export const orderGrantCookie = (
 })
 
 /**
- * What stands in for the access token in the stored copy of an order email. It is passed to the
- * template as its `orderToken` variable, so the stored body, plain-text part and variables all
- * show `…?t=sent-only-to-the-customer`.
+ * What stands in for the access token in the demo outbox's copy of an order email, so a stored
+ * link reads `…?t=sent-only-to-the-customer`. The `emails` collection does not use it: there the
+ * mailing plugin stores its own signed placeholder for the send-time variable.
  */
 export const ORDER_TOKEN_PLACEHOLDER = 'sent-only-to-the-customer'
 
@@ -105,7 +107,8 @@ export const ordersWithPlaceholder = (body: string): string[] => [
 ]
 
 /**
- * Puts an order's real token into its links in a rendered email body. Only links to that order
+ * Puts an order's real token back into its links in an outbox copy of an email body, for the
+ * mailbox of the customer it was sent to (src/lib/mailbox.ts). Only links to that order
  * are touched, and only the `?t=` value, so text a customer typed (a name, an address) can never
  * turn into a token.
  */

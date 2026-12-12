@@ -351,9 +351,14 @@ export const EmailAdminsStepTask: TaskConfig<typeof EMAIL_ADMINS_STEP> = {
  * read them, with that admin's access. Two kinds of field are denied there by name:
  *
  * - Values that work as a credential: a payment's return token (it lets a browser open the order
- *   the payment is for), the URLs that carry it and the provider's raw answer, which repeats
- *   them and, with a real provider, holds whatever that provider sends back; a push
- *   subscription's endpoint and keys; and the session id that identifies a guest's cart.
+ *   the payment is for) and the URLs that carry it; a push subscription's endpoint and keys; and
+ *   the session id that identifies a guest's cart.
+ * - A payment's and a refund's `providerData`, as a whole. Billing keeps the return token and
+ *   Stripe's client secret out of it since 0.14, but what is left is the provider's own answer:
+ *   with Mollie the customer's name and bank account (`details`) and the link to the payment
+ *   page (`_links.checkout`, the same URL as the denied `checkoutUrl`), with Stripe the
+ *   PaymentIntent with its receipt email and shipping address. Its keys are the provider's and
+ *   change with the provider's API, so a list of the ones to leave out would not stay complete.
  * - The copies of an order's customer details that sit one relationship away from the order: an
  *   invoice's customer and billing address, and the recipients and bodies in the mail outbox.
  *   Without these, reading a payment with its invoice would bring back the email address the

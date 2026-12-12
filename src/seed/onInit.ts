@@ -1,6 +1,7 @@
 import type { Payload } from 'payload'
 
 import { applyAdminPassword } from '@/lib/adminPassword'
+import { upgradeKeptData } from '@/lib/keptData'
 
 import { seed } from './index'
 
@@ -17,9 +18,11 @@ export const seedIfEmpty = async (payload: Payload): Promise<void> => {
 
 /**
  * Payload's `onInit` hook. Payload finishes it before it hands itself to the code that asked for
- * it, so no request is answered until the admin's password is the one from ADMIN_PASSWORD.
+ * it, so no request is answered until the admin's password is the one from ADMIN_PASSWORD and
+ * the rows of a database kept from an earlier version are up to date (src/lib/keptData.ts).
  */
 export const onInit = async (payload: Payload): Promise<void> => {
   await seedIfEmpty(payload)
   await applyAdminPassword(payload)
+  await upgradeKeptData(payload)
 }

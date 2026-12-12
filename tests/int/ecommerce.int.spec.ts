@@ -12,6 +12,7 @@ import { ORDER_TOKEN_PLACEHOLDER } from '@/lib/orderLinks'
 import {
   addToCart,
   cancelStaleOrders,
+  chooseCartLineVariant,
   FREE_SHIPPING_FROM,
   getCartCount,
   getCartView,
@@ -66,6 +67,20 @@ afterAll(async () => {
 })
 
 const DELIVERY = { ...ADDRESS, firstName: 'Guus', lastName: 'Gast' }
+
+/**
+ * Adds a line without a glaze to a stored cart, past the carts collection's hooks, which refuse
+ * it for a product that has glazes. This is the row ecommerce 0.6 stored for such a line.
+ */
+const storeLineWithoutGlaze = async (cartId: number, productId: number, quantity: number) => {
+  const client = (
+    payload.db as unknown as { client: { execute: (q: unknown) => Promise<unknown> } }
+  ).client
+  await client.execute({
+    sql: 'INSERT INTO carts_items (_order, _parent_id, id, product_id, quantity) VALUES (99, ?, ?, ?, ?)',
+    args: [cartId, randomUUID(), productId, quantity],
+  })
+}
 
 const relId = (v: unknown) => (v && typeof v === 'object' ? (v as { id: number }).id : v)
 
@@ -291,13 +306,23 @@ describe('Shop (payload-ecommerce)', () => {
     for (const quantity of [0, -1, '1.5', 'abc', '', null, MAX_LINE_QUANTITY + 1, '1e3']) {
       await expect(add({ productId: bowl.id, quantity })).rejects.toBeInstanceOf(ShopError)
     }
-    await expect(add({ productId: mug.id, quantity: 1 })).rejects.toThrow('Choose a glaze')
+    // The plugin refuses a line whose glaze does not fit the product; the site words the refusal.
+    await expect(add({ productId: mug.id, quantity: 1 })).rejects.toThrow(
+      '“Speckled mug” comes in more than one glaze. Choose one and try again.',
+    )
     await expect(add({ productId: mug.id, variant: 'Gold', quantity: 1 })).rejects.toThrow(
-      'Choose a glaze',
+      '“Speckled mug” doesn’t come in “Gold”.',
     )
     await expect(add({ productId: bowl.id, variant: 'Oat', quantity: 1 })).rejects.toThrow(
-      'does not exist',
+      '“Breakfast bowl” doesn’t come in “Oat”.',
     )
+    for (const refused of [
+      add({ productId: mug.id, quantity: 1 }),
+      add({ productId: mug.id, variant: 'Gold', quantity: 1 }),
+    ]) {
+      await expect(refused).rejects.toBeInstanceOf(ShopError)
+    }
+    expect((await getCartView(payload, session)).lines).toEqual([])
     await expect(add({ productId: draft.id, quantity: 1 })).rejects.toThrow('no longer for sale')
     await expect(add({ productId: 999_999, quantity: 1 })).rejects.toThrow('no longer for sale')
     await expect(add({ productId: '1; DROP', quantity: 1 })).rejects.toThrow('no longer for sale')
@@ -311,6 +336,81 @@ describe('Shop (payload-ecommerce)', () => {
       setCartLineQuantity(payload, session, { productId: bowl.id, quantity: 11 }),
     ).rejects.toThrow(`up to ${MAX_LINE_QUANTITY}`)
     expect((await getCartView(payload, session)).count).toBe(6)
+  })
+
+  it('shows a line stored without a glaze, lets the customer pick one and blocks checkout until then', async () => {
+    const session = randomUUID()
+    const mug = await product('Speckled mug')
+    const bowl = await product('Breakfast bowl')
+    await addToCart(payload, session, { productId: bowl.id, quantity: 1 })
+    const stored = await getCartView(payload, session)
+    // Ecommerce 0.6 accepted a mug without a glaze. The plugin refuses that line now, so a cart
+    // from before the upgrade is imitated by writing the line straight to the database.
+    await storeLineWithoutGlaze(stored.id!, mug.id, 2)
+
+    const cart = await getCartView(payload, session)
+    expect(cart.blocked).toBe(true)
+    // The line adds nothing to the subtotal and can only be removed or replaced.
+    expect(cart.subtotal).toBe(3400)
+    expect(cart.lines[1]).toMatchObject({
+      product: { id: mug.id, title: 'Speckled mug' },
+      variant: null,
+      quantity: 2,
+      unitPrice: 0,
+      total: 0,
+      maxQuantity: 0,
+      problem: 'Choose a glaze',
+      variantChoices: [
+        { name: 'Oat', price: 2800, available: true },
+        { name: 'Celadon', price: 2800, available: true },
+        { name: 'Cobalt', price: 3200, available: true },
+      ],
+    })
+    expect(cart.lines[0].variantChoices).toBeUndefined()
+
+    // Another quantity is refused by the plugin, and so is the order.
+    await expect(
+      setCartLineQuantity(payload, session, { productId: mug.id, quantity: 1 }),
+    ).rejects.toThrow('“Speckled mug” comes in more than one glaze')
+    const refused = await orderFromCart(session).catch((error: unknown) => error)
+    expect(getOrderRejection(refused)).toMatchObject({
+      type: 'line',
+      reason: 'variant_required',
+      product: mug.id,
+      variantChoices: [{ name: 'Oat' }, { name: 'Celadon' }, { name: 'Cobalt' }],
+    })
+    expect(orderRefusal(getOrderRejection(refused)!, cart.lines)).toBe(
+      '“Speckled mug” comes in more than one glaze. Choose one and try again.',
+    )
+    await expect(
+      placeOrder(payload, session, null, { ...DELIVERY, email: 'glaze@kiln.test' }),
+    ).rejects.toThrow('Check your cart')
+
+    // A glaze that does not exist, or none, leaves the cart as it was.
+    for (const variant of ['Gold', '', undefined]) {
+      await expect(
+        chooseCartLineVariant(payload, session, { productId: mug.id, variant }),
+      ).rejects.toBeInstanceOf(ShopError)
+    }
+    expect((await getCartView(payload, session)).lines).toHaveLength(2)
+    // Only a line of the visitor's own cart can be replaced.
+    await expect(
+      chooseCartLineVariant(payload, randomUUID(), { productId: mug.id, variant: 'Oat' }),
+    ).rejects.toThrow('not in your cart')
+
+    // Picking a glaze replaces the line with the same quantity of that glaze.
+    await chooseCartLineVariant(payload, session, { productId: mug.id, variant: 'Oat' })
+    const chosen = await getCartView(payload, session)
+    expect(chosen.lines.map((l) => [l.product.title, l.variant, l.quantity, l.problem])).toEqual([
+      ['Breakfast bowl', null, 1, undefined],
+      ['Speckled mug', 'Oat', 2, undefined],
+    ])
+    expect(chosen).toMatchObject({ subtotal: 3400 + 2 * 2800, blocked: false })
+
+    // The line can also just be removed.
+    await storeLineWithoutGlaze(stored.id!, mug.id, 1)
+    await setCartLineQuantity(payload, session, { productId: mug.id, quantity: 0 })
+    expect((await getCartView(payload, session)).lines.map((l) => l.variant)).toEqual([null, 'Oat'])
   })
 
   it('refuses sold-out products and more units than are in stock', async () => {
@@ -897,8 +997,24 @@ describe('Shop (payload-ecommerce)', () => {
       expect(
         orderRefusal({ type: 'line', reason: 'product_unavailable', product: bowl.id }, lines),
       ).toBe('“Breakfast bowl” is no longer for sale. Remove it from your cart and try again.')
-      expect(orderRefusal({ type: 'line', reason: 'unknown_variant', product: 987_654 })).toBe(
+      expect(orderRefusal({ type: 'line', reason: 'product_unavailable', product: 987_654 })).toBe(
         'One of your items is no longer for sale. Remove it from your cart and try again.',
+      )
+      // A line whose glaze does not fit the product, and one stored without a glaze.
+      expect(
+        orderRefusal(
+          { type: 'line', reason: 'unknown_variant', product: mug.id, variant: 'Gold' },
+          lines,
+        ),
+      ).toBe('“Speckled mug” doesn’t come in “Gold”. Choose another glaze.')
+      expect(
+        orderRefusal(
+          { type: 'line', reason: 'variant_required', product: mug.id, variantChoices: [] },
+          lines,
+        ),
+      ).toBe('“Speckled mug” comes in more than one glaze. Choose one and try again.')
+      expect(orderRefusal({ type: 'line', reason: 'variant_required', product: 987_654 })).toBe(
+        'One of your items comes in more than one glaze. Choose one and try again.',
       )
       expect(
         orderRefusal({ type: 'line', reason: 'invalid_quantity', product: bowl.id, quantity: 1.5 }),

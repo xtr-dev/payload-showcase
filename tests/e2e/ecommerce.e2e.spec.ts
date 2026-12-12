@@ -76,6 +76,26 @@ test.describe('Shop (payload-ecommerce)', () => {
     await expect(page.getByTestId('result-count')).toHaveText('2 products in Tools & clay')
     await expect(products).toHaveCount(2)
 
+    // The search looks in descriptions: "ramen" is only in the breakfast bowl's, and "canvas"
+    // only in the tool set's, which is in this category. The category stays while searching.
+    await page.getByRole('search', { name: 'Search the shop' }).getByLabel('Search').fill('canvas')
+    await page.getByRole('button', { name: 'Search' }).click()
+    await expect(page.getByTestId('result-count')).toHaveText(
+      '1 product in Tools & clay for “canvas”',
+    )
+    await expect(products).toContainText('Trimming tool set')
+    await page.goto('/shop?q=ramen')
+    await expect(page.getByTestId('result-count')).toHaveText('1 product for “ramen”')
+    await expect(products).toHaveCount(1)
+    await expect(products).toContainText('Breakfast bowl')
+    await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveValue('ramen')
+    // A word from the draft's description finds nothing, and the search can be cleared.
+    await page.goto('/shop?q=Draft%20products')
+    await expect(page.getByTestId('result-count')).toHaveText('0 products for “Draft products”')
+    await expect(page.getByText('Nothing on the shelves matches that.')).toBeVisible()
+    await page.getByRole('link', { name: 'Clear' }).click()
+    await expect(products).toHaveCount(6)
+
     // A draft product has no public page.
     const res = await page.goto('/shop/raku-tea-bowl-draft')
     expect(res?.status()).toBe(404)
@@ -230,8 +250,16 @@ test.describe('Shop (payload-ecommerce)', () => {
           `/api/emails?where[subject][contains]=${number}&where[status][equals]=sent&depth=2`,
         )
         const outbox = await admin.get(`/api/mail-outbox?where[subject][contains]=${number}`)
-        stored = (await emails.text()) + (await outbox.text())
-        expect(stored.match(/\?t=sent-only-to-the-customer/g)?.length).toBeGreaterThanOrEqual(4)
+        // The `emails` document holds the mailing plugin's placeholder for the token, in the
+        // HTML and the text part; the outbox holds a readable one in both, never the plugin's.
+        const queued = await emails.text()
+        const captured = await outbox.text()
+        stored = queued + captured
+        expect(
+          queued.match(/\?t=~~send-time\.orderToken\.[0-9a-f]+~~/g)?.length,
+        ).toBeGreaterThanOrEqual(2)
+        expect(captured.match(/\?t=sent-only-to-the-customer/g)?.length).toBeGreaterThanOrEqual(2)
+        expect(captured).not.toContain('send-time')
       }).toPass({ timeout: 30_000 })
       expect(stored).not.toMatch(new RegExp(`/shop/orders/${number}\\?t=[A-Za-z0-9_-]{43}`))
 
@@ -334,6 +362,22 @@ test.describe('Shop (payload-ecommerce)', () => {
         .frameLocator('iframe[title^="Email:"]')
         .getByRole('link', { name: 'Follow your order' }),
     ).toHaveAttribute('href', new RegExp(`/shop/orders/${number}\\?t=sent-only-to-the-customer$`))
+
+    // The same message in the admin panel's Dev outbox: its preview shows the link the same
+    // way, and neither the token nor the mailing plugin's placeholder for it.
+    const captured = (await (
+      await admin.request.get(`/api/mail-outbox?where[subject][contains]=${number}&depth=0&limit=1`)
+    ).json()) as { docs: Array<{ id: number; html: string; text: string }> }
+    expect(captured.docs).toHaveLength(1)
+    expect(captured.docs[0].html + captured.docs[0].text).not.toContain('send-time')
+    await admin.goto(`/admin/collections/mail-outbox/${captured.docs[0].id}`)
+    const preview = admin.frameLocator('iframe[title="Email preview"]')
+    await expect(preview.getByText('Thank you, Guus')).toBeVisible()
+    await expect(preview.getByRole('link', { name: 'Follow your order' })).toHaveAttribute(
+      'href',
+      new RegExp(`/shop/orders/${number}\\?t=sent-only-to-the-customer$`),
+    )
+    await expect(preview.locator('body')).not.toContainText('send-time')
 
     // payload-notifications: the admin ships the order and the member hears about it.
     const found = await admin.request.get(

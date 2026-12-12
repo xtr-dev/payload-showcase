@@ -3,6 +3,8 @@ import type { NextConfig } from 'next'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
+import { installedPluginVersions } from './scripts/installed-plugins.mjs'
+
 const __filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(__filename)
 
@@ -11,6 +13,11 @@ const nextConfig: NextConfig = {
   // .next/standalone. It is opt-in because `next start` (pnpm start, the e2e server) does not
   // serve a standalone build.
   output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
+  // The installed version of each @xtr-dev plugin, read here once and written into the bundle,
+  // so /showcase can show it without reading node_modules at run time (src/lib/pluginVersions.ts).
+  env: {
+    KILN_PLUGIN_VERSIONS: JSON.stringify(installedPluginVersions(dirname)),
+  },
   images: {
     localPatterns: [
       {

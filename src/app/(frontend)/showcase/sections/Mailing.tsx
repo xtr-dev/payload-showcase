@@ -62,7 +62,7 @@ export const MailingShowcase = async () => {
         'The newsletter confirmation skips the job queue and is sent at once, with processImmediately.',
         'Members subscribe to and unsubscribe from the newsletter in My studio. Unsubscribing also takes them off an issue that is already scheduled.',
         'Without SMTP settings no email leaves the server. Every message is captured and can be read in the demo mailbox.',
-        'The link in a shop order email contains a secret that opens the order. The email is stored with a placeholder in its place, and a beforeSend hook fills in the secret as the message leaves, so staff who read the emails collection never see it.',
+        'The link in a shop order email contains a secret that opens the order. It is a send-time variable: the email is stored with a placeholder in its place, and the plugin asks the site for the secret each time it sends the message, so staff who read the emails collection never see it.',
       ]}
       usedOn={[
         ['My studio settings', '/account#settings'],
