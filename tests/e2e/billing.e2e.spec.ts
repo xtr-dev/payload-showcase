@@ -1,6 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { registerMember, signIn, signInToAdmin, USERS } from '../helpers/e2e'
+import {
+  adminApi,
+  createSession,
+  registerMember,
+  signIn,
+  signInToAdmin,
+  USERS,
+} from '../helpers/e2e'
 
 /**
  * End-to-end tests for the @xtr-dev/payload-billing integration: a full checkout through the
@@ -59,9 +66,18 @@ test.describe('Billing (payload-billing)', () => {
   test('a declined payment can be retried, and an admin refund frees the seat', async ({
     page,
     browser,
+    playwright,
+    baseURL,
   }) => {
+    // A session of the test's own: the seat count checked after the refund below must not move
+    // because a test in another worker books or refunds the same session.
+    const api = await adminApi(playwright, baseURL)
+    const sessionId = await createSession(api, 'glaze-lab').finally(() => api.dispose())
+
     await registerMember(page, 'Pim Draaischijf')
-    await bookWorkshop(page, 'glaze-lab')
+    await page.goto(`/book/${sessionId}`)
+    await page.getByRole('button', { name: /^Reserve seat/ }).click()
+    await page.waitForURL(/\/api\/payload-billing\/test\/payment\/test_pay_/)
     await payOnTestProvider(page, 'declined-payment')
 
     // The test provider sends the visitor back to the site's return page after a decline too.
@@ -95,6 +111,7 @@ test.describe('Billing (payload-billing)', () => {
       docs: Array<{ id: number; session: number; status: string }>
     }
     expect(docs[0].status).toBe('paid')
+    expect(docs[0].session).toBe(sessionId)
     const seats = async () =>
       (
         (await (await admin.request.get(`/api/sessions/${docs[0].session}`)).json()) as {

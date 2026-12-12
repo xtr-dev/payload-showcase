@@ -109,3 +109,39 @@ export const registerMember = async (page: Page, name: string): Promise<string> 
   await expect(page.getByRole('heading', { level: 1 })).toContainText(name.split(' ')[0])
   return email
 }
+
+/**
+ * Creates a member over REST (sign-up is public) without signing anyone in, for tests that need a
+ * member of their own but act as someone else, such as an admin booking on a member's behalf.
+ * `api` may be signed in or not. Returns the new member's id.
+ */
+export const createMember = async (api: APIRequestContext, name: string): Promise<number> => {
+  const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@kiln.test`
+  const res = await api.post('/api/users', { data: { name, email, password: 'e2e-password' } })
+  expect(res.status()).toBe(201)
+  return ((await res.json()) as { doc: { id: number } }).doc.id
+}
+
+/**
+ * Adds a session to a published workshop, as an admin, and returns its id. A test that checks how
+ * many seats a session has left books a session of its own, because tests in other workers book
+ * the seeded sessions at the same time. The new session starts more than a year from now, after
+ * every seeded session, so the tests that book a workshop's first session keep getting a seeded one.
+ */
+export const createSession = async (
+  admin: APIRequestContext,
+  workshopSlug: string,
+): Promise<number> => {
+  const found = await admin.get(
+    `/api/workshops?where[slug][equals]=${workshopSlug}&depth=0&limit=1`,
+  )
+  const { docs } = (await found.json()) as { docs: Array<{ id: number }> }
+  expect(docs, `workshop ${workshopSlug}`).toHaveLength(1)
+  // A random minute within a month, so sessions made by tests running side by side differ.
+  const startsAt = new Date(Date.now() + (400 * 1440 + Math.floor(Math.random() * 43_200)) * 60_000)
+  const res = await admin.post('/api/sessions', {
+    data: { workshop: docs[0].id, startsAt: startsAt.toISOString() },
+  })
+  expect(res.status()).toBe(201)
+  return ((await res.json()) as { doc: { id: number } }).doc.id
+}
