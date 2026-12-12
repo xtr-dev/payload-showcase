@@ -2,6 +2,7 @@ import type { Payload } from 'payload'
 
 import { slugify } from '@/hooks/slugify'
 import { richText } from '@/lib/richtext'
+import { STUDIO_ADDRESS_LINES } from '@/lib/studioAddress'
 import type { Booking, Session, Workshop } from '@/payload-types'
 
 import { MEMBERSHIP_PLANS, SEED_USERS, TESTIMONIALS, WORKSHOPS } from './data'
@@ -196,8 +197,10 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
       announcement: 'New dates for the Six-Week Wheel Course are open for booking.',
       contact: {
         email: 'hello@kiln.test',
-        phone: '+31 23 000 0000',
-        address: 'Strandweg 12\n2042 AA Zandvoort aan Zee',
+        // The studio has no phone number: the Netherlands reserves none for fiction. Null and
+        // not left out, so that seeding over a database that has a number takes it away.
+        phone: null,
+        address: STUDIO_ADDRESS_LINES,
       },
       openingHours: [
         { days: 'Tue – Fri', hours: '10:00 – 22:00' },

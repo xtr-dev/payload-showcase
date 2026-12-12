@@ -88,8 +88,10 @@ what is missing instead of answering 500 on every page. See "Run with Docker" in
 A column added this way is empty in the rows that were already there. Where the site needs a
 value in it, `upgradeKeptData` (`src/lib/keptData.ts`) fills it when the server starts: the
 search text of products (ecommerce 0.7), and it removes the return token that billing before
-0.14 stored in a payment's `providerData`. Both steps change nothing in a database that is
-already up to date.
+0.14 stored in a payment's `providerData`. It also replaces the studio address that the seed
+wrote before the address became fictional (`src/lib/studioAddress.ts`), and removes the phone
+number that went with it. None of the steps changes anything in a database that is already up
+to date.
 
 The seed dates its data from the moment it runs, which in the image is the build. Each time
 `docker/prepare-data.mjs` copies the template, `docker/shift-dates.mjs` moves the dates in the

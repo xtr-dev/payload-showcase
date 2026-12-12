@@ -64,7 +64,7 @@ const address = (street: string) => ({
   lastName: 'Bezoeker',
   address1: street,
   city: 'Zandvoort',
-  postalCode: '2042 AA',
+  postalCode: '2042 SD',
   country: 'NL',
 })
 

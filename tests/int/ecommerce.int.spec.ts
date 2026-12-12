@@ -49,9 +49,9 @@ let jonas: User
 const ADDRESS = {
   firstName: 'Mara',
   lastName: 'de Vries',
-  address1: 'Strandweg 12',
+  address1: 'Vloedlijnpad 7',
   city: 'Zandvoort',
-  postalCode: '2042 AA',
+  postalCode: '2042 SD',
   country: 'NL',
 }
 
@@ -1318,7 +1318,7 @@ describe('Shop (payload-ecommerce)', () => {
       // 2 × €34 − 10% + €6.95 shipping.
       expect(html).toContain('€68.15')
       expect(html).toContain('€6.80 discount')
-      expect(html).toContain('Guus Gast, Strandweg 12, 2042 AA Zandvoort')
+      expect(html).toContain('Guus Gast, Vloedlijnpad 7, 2042 SD Zandvoort')
       // The outbox keeps the link without the order's token; tests/int/order-token.int.spec.ts
       // checks that the message as sent carries it.
       expect(html).toContain(`${orderPath(order)}?t=${ORDER_TOKEN_PLACEHOLDER}`)
@@ -1418,7 +1418,7 @@ describe('Shop (payload-ecommerce)', () => {
       expect(html).toContain('on its way, Guus')
       expect(html).toContain('2 × Breakfast bowl')
       expect(html).toContain('Tracking number: 3SKILN0099')
-      expect(html).toContain('Guus Gast, Strandweg 12, 2042 AA Zandvoort')
+      expect(html).toContain('Guus Gast, Vloedlijnpad 7, 2042 SD Zandvoort')
       // The outbox keeps the link without the order's token; tests/int/order-token.int.spec.ts
       // checks that the message as sent carries it.
       expect(html).toContain(`${orderPath(order)}?t=${ORDER_TOKEN_PLACEHOLDER}`)

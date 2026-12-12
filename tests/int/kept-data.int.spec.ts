@@ -66,7 +66,7 @@ describe('the seeded data after the plugin upgrades', () => {
       expect(JSON.stringify(payment.providerData ?? null)).not.toContain(payment.returnToken)
       expect(JSON.stringify(payment.providerData ?? null)).not.toContain('client_secret')
     }
-    expect(await upgradeKeptData(payload)).toEqual({ products: 0, payments: 0 })
+    expect(await upgradeKeptData(payload)).toEqual({ products: 0, payments: 0, settings: 0 })
   })
 })
 
@@ -97,7 +97,7 @@ describe('a database kept from before the upgrades', () => {
     const before = await payload.findByID({ collection: 'payments', id: first.id })
     expect(JSON.stringify(before.providerData)).toContain(first.returnToken)
 
-    expect(await upgradeKeptData(payload)).toEqual({ products: 7, payments: 2 })
+    expect(await upgradeKeptData(payload)).toEqual({ products: 7, payments: 2, settings: 0 })
 
     expect(await titles('ramen')).toEqual(['Breakfast bowl'])
     const cleaned = await payload.find({ collection: 'payments', limit: 2, sort: 'id', depth: 0 })
@@ -114,6 +114,6 @@ describe('a database kept from before the upgrades', () => {
     })
 
     // Nothing is left for a second start.
-    expect(await upgradeKeptData(payload)).toEqual({ products: 0, payments: 0 })
+    expect(await upgradeKeptData(payload)).toEqual({ products: 0, payments: 0, settings: 0 })
   })
 })

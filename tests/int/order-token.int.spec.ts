@@ -64,9 +64,9 @@ const SEND_TIME_PLACEHOLDER = /~~send-time\.orderToken\.[0-9a-f]+~~/
 const DELIVERY = {
   firstName: 'Guus',
   lastName: 'Gast',
-  address1: 'Strandweg 12',
+  address1: 'Vloedlijnpad 7',
   city: 'Zandvoort',
-  postalCode: '2042 AA',
+  postalCode: '2042 SD',
   country: 'NL',
 }
 
@@ -665,7 +665,7 @@ describe('the order access token and admins', () => {
     expect(await stored()).toBe(address)
 
     // The update mutation requires the delivery address, so it is sent along unchanged.
-    const delivery = `shippingAddress: { firstName: "Guus", lastName: "Gast", address1: "Strandweg 12", city: "Zandvoort", country: "NL" }`
+    const delivery = `shippingAddress: { firstName: "Guus", lastName: "Gast", address1: "Vloedlijnpad 7", city: "Zandvoort", country: "NL" }`
     const gql = await graphqlAsAdmin(
       `mutation { updateOrder(id: ${placed.id}, data: { customerEmail: "${ctx.admin.email}", notes: "Back door", ${delivery} }) { customerEmail notes } }`,
     )
@@ -819,7 +819,7 @@ describe('the order access token and admins', () => {
     await payload.update({ collection: 'orders', id: placed.id, data: { user: jonas.id } })
     await payload.update({ collection: 'orders', id: guest.id, data: { user: null, notes: null } })
 
-    const delivery = `shippingAddress: { firstName: "Guus", lastName: "Gast", address1: "Strandweg 12", city: "Zandvoort", country: "NL" }`
+    const delivery = `shippingAddress: { firstName: "Guus", lastName: "Gast", address1: "Vloedlijnpad 7", city: "Zandvoort", country: "NL" }`
     const gql = await graphqlAsAdmin(
       `mutation { updateOrder(id: ${placed.id}, data: { user: ${ctx.admin.id}, notes: "Back door", ${delivery} }) { user { id } notes } }`,
     )
