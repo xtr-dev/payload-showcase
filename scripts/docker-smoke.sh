@@ -10,6 +10,10 @@
 # - the homepage, /shop or /admin answers with anything but a 2xx or 3xx status,
 # - a restart on the same volume does not keep the database,
 # - the container's log contains an error,
+# - the first start does not warn that the admin login is public,
+# - a start with ADMIN_PASSWORD leaves the public admin password working, does not accept the new
+#   one, shows the admin's login on /login or /admin/login, or writes the password to the log,
+# - the read-only viewer cannot sign in, or can change a workshop,
 # - demo data that was seeded 30 days ago is installed with its first workshop session in the
 #   past, or the workshop's page does not list that session,
 # - a restart moves the dates of the installed data again.
@@ -23,6 +27,7 @@ BASE_URL="http://127.0.0.1:$PORT"
 # The process id keeps two runs on one machine from sharing a container or a volume.
 FRESH="kiln-smoke-$$"
 AGED="kiln-smoke-aged-$$"
+PRIVATE="kiln-smoke-private-$$"
 # The container that wait_until_healthy and fail look at.
 NAME="$FRESH"
 VOLUME="kiln-smoke-data-$$"
@@ -30,7 +35,7 @@ AGED_VOLUME="kiln-smoke-aged-data-$$"
 AGED_SEED_VOLUME="kiln-smoke-aged-seed-$$"
 
 cleanup() {
-  docker rm --force "$FRESH" "$AGED" >/dev/null 2>&1 || true
+  docker rm --force "$FRESH" "$AGED" "$PRIVATE" >/dev/null 2>&1 || true
   docker volume rm "$VOLUME" "$AGED_VOLUME" "$AGED_SEED_VOLUME" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -97,6 +102,63 @@ if grep --extended-regexp 'ERROR|FATAL|⨯|Error:' <<<"$(container_log)"; then
   fail "the container log contains the error lines above"
 fi
 
+grep --quiet 'The admin login is public' <<<"$(container_log)" ||
+  fail "the log does not warn that the admin login is public"
+
+docker stop "$NAME" >/dev/null
+
+# --- The admin's password from ADMIN_PASSWORD ---------------------------------------------------
+# On the volume of the container above, whose admin has the public password from the README.
+NAME="$PRIVATE"
+admin_password="$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+docker run --detach --name "$NAME" \
+  --publish "127.0.0.1:$PORT:3000" \
+  --volume "$VOLUME:/data" \
+  --env PAYLOAD_SECRET="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
+  --env ADMIN_PASSWORD="$admin_password" \
+  --health-interval 2s \
+  "$IMAGE" >/dev/null
+wait_until_healthy
+
+# Prints the status of a login with the given email and password.
+login_status() {
+  curl --silent --output /dev/null --max-time 60 --write-out '%{http_code}' \
+    --header 'Content-Type: application/json' \
+    --data "{\"email\":\"$1\",\"password\":\"$2\"}" "$BASE_URL/api/users/login"
+}
+
+status="$(login_status admin@kiln.test kiln-admin)"
+[[ "$status" == "401" ]] || fail "the public admin password answered $status with ADMIN_PASSWORD set"
+status="$(login_status admin@kiln.test "$admin_password")"
+[[ "$status" == "200" ]] || fail "the password from ADMIN_PASSWORD answered $status"
+for path in /login /admin/login; do
+  page="$(curl --silent --fail --max-time 60 "$BASE_URL$path")" || fail "GET $path failed"
+  grep --quiet 'kiln-viewer' <<<"$page" || fail "$path does not offer the viewer's login"
+  if grep --quiet 'kiln-admin' <<<"$page"; then
+    fail "$path shows the admin's login with ADMIN_PASSWORD set"
+  fi
+done
+
+viewer_token="$(curl --silent --max-time 60 --header 'Content-Type: application/json' \
+  --data '{"email":"viewer@kiln.test","password":"kiln-viewer"}' "$BASE_URL/api/users/login" |
+  sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
+[[ -n "$viewer_token" ]] || fail "the viewer could not sign in"
+status="$(curl --silent --output /dev/null --max-time 60 --write-out '%{http_code}' \
+  --header "Authorization: JWT $viewer_token" "$BASE_URL/api/workshops?limit=1")"
+[[ "$status" == "200" ]] || fail "the viewer's read of the workshops answered $status"
+status="$(curl --silent --output /dev/null --max-time 60 --write-out '%{http_code}' \
+  --request PATCH --header "Authorization: JWT $viewer_token" \
+  --header 'Content-Type: application/json' --data '{"title":"Changed"}' \
+  "$BASE_URL/api/workshops/1")"
+[[ "$status" == "403" ]] || fail "the viewer's change of a workshop answered $status"
+
+if grep --quiet --fixed-strings "$admin_password" <<<"$(container_log)"; then
+  fail "the container log contains the value of ADMIN_PASSWORD"
+fi
+if grep --quiet 'The admin login is public' <<<"$(container_log)"; then
+  fail "the log warns about a public admin login with ADMIN_PASSWORD set"
+fi
+echo "ADMIN_PASSWORD: public admin password refused, the set one works, the viewer cannot write."
 docker stop "$NAME" >/dev/null
 
 # --- Demo data from an image that is 30 days old ------------------------------------------------

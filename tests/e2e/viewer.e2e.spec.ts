@@ -153,8 +153,9 @@ test.describe('the viewer on the site', () => {
       .getByRole('button', { name: /^Add to cart/ })
       .click()
     await expect(page.getByTestId('add-to-cart')).toContainText(READ_ONLY)
-    await page.goto('/shop/cart')
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your cart is empty')
+    // The header counts the lines of the visitor's cart in its link.
+    await page.reload()
+    await expect(page.getByRole('link', { name: /^Cart \(/ })).toHaveCount(0)
   })
 })
 

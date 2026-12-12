@@ -114,6 +114,11 @@ With the variable set:
   The admin signs in with the email and password form.
 - The value is stored as a salted hash, like any Payload password, and is not written to the log.
 
+A database that an earlier version of the site made has no viewer account, and none of its
+documents count as demo data. The site runs on it, and the dropdown lists the accounts that
+exist. Reset the demo data once to get the viewer: with Docker, start the container once with
+`RESEED_ON_START=true`, which deletes the database and the uploads.
+
 Taking the variable away again leaves the admin with the last password it had. To get the public
 one back, reset the demo data.
 
