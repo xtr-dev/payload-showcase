@@ -106,14 +106,15 @@ To reseed, start the container once with `-e RESEED_ON_START=true` (this deletes
 the uploads), or remove the volume.
 
 The site has no migrations, so a newer image may expect tables or columns that the database on
-the volume lacks. The container compares the two before it starts the server. When they differ it
-logs each difference and follows `ON_SCHEMA_CHANGE`:
+the volume lacks. The container compares the two before it starts the server. It adds a new
+optional column to an existing table itself, which changes no stored row, and logs that it did.
+For every other difference it logs what differs and follows `ON_SCHEMA_CHANGE`:
 
 | Value            | What happens                                                                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
 | `fail` (default) | The container exits and the data is untouched. Add what the log lists by hand, or pick one of the others. |
 | `reseed`         | The old database and media move to `/data/before-reseed/` and the site starts from the demo data.         |
-| `ignore`         | The site starts as it is. Pages that use what is missing answer 500.                                      |
+| `ignore`         | The site starts as it is, with no column added. Pages that use what is missing answer 500.                |
 
 Use `reseed` for a demo whose data may be thrown away.
 

@@ -1,9 +1,8 @@
-import type { Media } from '@/payload-types'
-
 import { cn } from './cn'
 
 /**
- * Renders an uploaded media document. Uses a plain <img> because the seed art is SVG, which
+ * Renders an uploaded media document, or the picture fields the shop plugin copies from one into
+ * a cart line. Uses a plain <img> because the seed art is SVG, which
  * next/image does not optimise; real photos uploaded later still render correctly.
  */
 export const MediaImage = ({
@@ -12,7 +11,10 @@ export const MediaImage = ({
   sizes,
   priority,
 }: {
-  media: Media | null | undefined
+  media:
+    | { url?: string | null; alt?: string | null; width?: number | null; height?: number | null }
+    | null
+    | undefined
   className?: string
   sizes?: string
   priority?: boolean

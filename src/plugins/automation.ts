@@ -45,10 +45,18 @@ import { CancelStaleOrdersStepTask } from './ecommerce'
  *   discarded (`discardRunWhen`), so the run history only shows the ones that did.
  *
  * Retries, error handling, run timeouts and `discardRunWhen` are declared in the seed definitions
- * and kept in line with them by the plugin on every boot.
+ * and kept in line with them by the plugin on every boot. The plugin stores seeded workflows as
+ * published, which they have to be to run; a workflow an admin builds in the panel runs once it
+ * is published.
+ *
+ * None of the seven changes the collection that triggers it, and none is started by another's
+ * steps more than one level deep, so the plugin's loop guard keeps its defaults (a workflow never
+ * starts itself; a chain of workflows stops after depth 5).
  *
  * Env: AUTOMATION_WEBHOOK_SECRET (the kiln alert webhook secret) and, optionally,
- * PUBLIC_KILN_PAGER_URL (where the alert workflow's HTTP step posts; defaults to this site).
+ * PUBLIC_KILN_PAGER_URL (where the alert workflow's HTTP step posts; defaults to this site) and
+ * PAYLOAD_AUTOMATION_LOG_LEVEL (the plugin logs warnings and errors only unless this says `info`
+ * or `debug`).
  */
 
 /**

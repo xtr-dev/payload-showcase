@@ -1,0 +1,150 @@
+import { spawnSync } from 'child_process'
+import fs from 'fs'
+import { DatabaseSync } from 'node:sqlite'
+import os from 'os'
+import path from 'path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+/**
+ * docker/prepare-data.mjs, the script that gets the data volume ready before the server starts in
+ * the container. Run here as the container runs it, against small hand-made databases: a template
+ * (what the image ships) and a database "on the volume" from an older version of the site.
+ */
+
+const SCRIPT = path.resolve('docker/prepare-data.mjs')
+
+/** The schema of the image's template: carts_items as payload-ecommerce 0.6 defines it. */
+const TEMPLATE_SCHEMA = `
+  CREATE TABLE products (id integer PRIMARY KEY, title text NOT NULL);
+  CREATE TABLE carts_items (
+    id text PRIMARY KEY,
+    product_id integer NOT NULL REFERENCES products(id),
+    quantity numeric NOT NULL,
+    title text
+  );
+`
+/** The same tables before the upgrade: cart lines have no title yet. */
+const OLD_SCHEMA = `
+  CREATE TABLE products (id integer PRIMARY KEY, title text NOT NULL);
+  CREATE TABLE carts_items (
+    id text PRIMARY KEY,
+    product_id integer NOT NULL REFERENCES products(id),
+    quantity numeric NOT NULL
+  );
+  INSERT INTO products VALUES (1, 'Speckled mug');
+  INSERT INTO carts_items VALUES ('line-1', 1, 2);
+`
+
+let dir: string
+let dataFile: string
+
+const createDatabase = (file: string, sql: string) => {
+  const db = new DatabaseSync(file)
+  db.exec(sql)
+  db.close()
+}
+
+const columnsOf = (table: string): string[] => {
+  const db = new DatabaseSync(dataFile, { readOnly: true })
+  try {
+    return db
+      .prepare('SELECT name FROM pragma_table_info(?)')
+      .all(table)
+      .map((column) => String(column.name))
+  } finally {
+    db.close()
+  }
+}
+
+const prepareData = (env: Record<string, string> = {}) =>
+  spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', SCRIPT], {
+    encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH,
+      NODE_ENV: 'production',
+      PAYLOAD_SECRET: 'a-secret-for-this-test-only',
+      SEED_DIR: path.join(dir, 'seed'),
+      DATABASE_URL: `file:${dataFile}`,
+      MEDIA_DIR: path.join(dir, 'data', 'media'),
+      ...env,
+    },
+  })
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kiln-data-'))
+  fs.mkdirSync(path.join(dir, 'seed', 'media'), { recursive: true })
+  fs.mkdirSync(path.join(dir, 'data'))
+  fs.writeFileSync(path.join(dir, 'seed', 'seeded-at'), new Date().toISOString())
+  createDatabase(path.join(dir, 'seed', 'kiln.db'), TEMPLATE_SCHEMA)
+  dataFile = path.join(dir, 'data', 'kiln.db')
+})
+
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+describe('docker/prepare-data.mjs', () => {
+  it('copies the template on a first start and keeps the database afterwards', () => {
+    const first = prepareData()
+    expect(first.status).toBe(0)
+    expect(first.stdout).toContain('first start')
+    expect(columnsOf('carts_items')).toContain('title')
+
+    const second = prepareData()
+    expect(second.status).toBe(0)
+    expect(second.stdout).toContain('Keeping the database')
+  })
+
+  it('adds a new optional column to a kept database and keeps its rows', () => {
+    createDatabase(dataFile, OLD_SCHEMA)
+
+    const result = prepareData()
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('column carts_items.title')
+    expect(result.stdout).toContain('Keeping the database')
+    expect(columnsOf('carts_items')).toEqual(['id', 'product_id', 'quantity', 'title'])
+
+    const db = new DatabaseSync(dataFile, { readOnly: true })
+    expect({ ...db.prepare('SELECT * FROM carts_items').get() }).toEqual({
+      id: 'line-1',
+      product_id: 1,
+      quantity: 2,
+      title: null,
+    })
+    db.close()
+  })
+
+  it('leaves the database as it is with ON_SCHEMA_CHANGE=ignore', () => {
+    createDatabase(dataFile, OLD_SCHEMA)
+
+    const result = prepareData({ ON_SCHEMA_CHANGE: 'ignore' })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('missing: column carts_items.title')
+    expect(columnsOf('carts_items')).not.toContain('title')
+  })
+
+  it('does not add what could invalidate stored rows, and stops the container', () => {
+    // A required column, a relationship and a new table: none can be added without deciding
+    // what the existing rows get.
+    createDatabase(
+      path.join(dir, 'seed', 'kiln-next.db'),
+      `${TEMPLATE_SCHEMA}
+       ALTER TABLE carts_items ADD COLUMN note text;
+       ALTER TABLE carts_items ADD COLUMN sku text NOT NULL DEFAULT '';
+       ALTER TABLE carts_items ADD COLUMN gift_id integer REFERENCES products(id);
+       CREATE TABLE coupons (id integer PRIMARY KEY);`,
+    )
+    fs.renameSync(path.join(dir, 'seed', 'kiln-next.db'), path.join(dir, 'seed', 'kiln.db'))
+    createDatabase(dataFile, OLD_SCHEMA)
+
+    const result = prepareData()
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain('missing: column carts_items.sku')
+    expect(result.stdout).toContain('missing: column carts_items.gift_id')
+    expect(result.stdout).toContain('missing: table coupons')
+    expect(result.stderr).toContain('Not starting')
+    // The optional columns were added; the rest is for whoever runs the site to decide.
+    expect(columnsOf('carts_items')).toEqual(['id', 'product_id', 'quantity', 'title', 'note'])
+  })
+})
