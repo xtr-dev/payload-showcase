@@ -24,10 +24,18 @@
  *
  * RESEED_ON_START=true replaces the database and media with the template on every start, without
  * a backup.
+ *
+ * The seed dates its data from the day it ran: workshop sessions start three days later. So each
+ * time the template is copied, its dates are moved forward by the whole days since the image was
+ * built (docker/shift-dates.mjs), and the calendar starts on the day of the copy. The moment the
+ * data is dated from is written to `demo-data-dated-from` next to the database. A database that
+ * is kept is never moved: its dates may be somebody's own bookings and orders.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+
+import { shiftDemoDates, wholeDaysBetween } from './shift-dates.mjs'
 
 const SEED_DIR = process.env.SEED_DIR || '/app/seed'
 const SEED_DB = path.join(SEED_DIR, 'kiln.db')
@@ -35,6 +43,17 @@ const SEED_MEDIA = path.join(SEED_DIR, 'media')
 /** Files SQLite keeps next to a database: write-ahead log, its index, and a rollback journal. */
 const SIDE_FILES = ['-wal', '-shm', '-journal']
 const SCHEMA_CHANGE_MODES = ['fail', 'reseed', 'ignore']
+/**
+ * File next to the database that holds the moment its demo data is dated from, as an ISO
+ * timestamp. Written when the template is installed, moved away with the database on a reseed.
+ */
+const DATED_FROM_FILE = 'demo-data-dated-from'
+/**
+ * Age in days from which demo data that was never reset gets a warning. The seed plans the
+ * first workshop session three days after the day the data is dated from, so on the fourth day
+ * at least one session is over.
+ */
+const STALE_AFTER_DAYS = 4
 /** The value `.env.example` ships with; a container started with it has no real secret. */
 const PLACEHOLDER_SECRET = 'change-me-to-a-long-random-string'
 
@@ -187,26 +206,95 @@ const emptyDirectory = (directory) => {
   }
 }
 
-/** Copies the template database and media into place, replacing whatever is there. */
+const day = (date) => date.toISOString().slice(0, 10)
+
+/**
+ * Moves the dates in the copy of the template at `file` forward to today and returns the moment
+ * the data is then dated from. Returns the moment the template was seeded when there is nothing
+ * to move or the dates could not be moved, and null when the template does not say when it was
+ * seeded.
+ */
+const moveDatesToToday = (file) => {
+  let seededAt
+  try {
+    seededAt = new Date(fs.readFileSync(path.join(SEED_DIR, 'seeded-at'), 'utf8').trim())
+  } catch {
+    seededAt = new Date(NaN)
+  }
+  if (Number.isNaN(seededAt.getTime())) {
+    log(
+      'WARNING: the image does not say when its demo data was generated, so the dates in it are left as they are.',
+    )
+    return null
+  }
+  const now = new Date()
+  // A clock that is behind the build machine's must not move the calendar into the past.
+  if (wholeDaysBetween(seededAt, now) <= 0) return seededAt
+  try {
+    const { days, datedFrom, changed } = shiftDemoDates(file, { from: seededAt, to: now })
+    const values = [...changed.values()].reduce((sum, count) => sum + count, 0)
+    log(
+      `The demo data was generated on ${day(seededAt)}, ${days} ${days === 1 ? 'day' : 'days'} ago: ` +
+        `moved its dates ${days} ${days === 1 ? 'day' : 'days'} forward (${values} values in ${changed.size} columns).`,
+    )
+    return datedFrom
+  } catch (error) {
+    log(
+      `WARNING: could not move the dates in the demo data (${error.message}). It is installed as ` +
+        `generated on ${day(seededAt)}, so workshop sessions before today are in the past.`,
+    )
+    return seededAt
+  }
+}
+
+/**
+ * Copies the template database and media into place, replacing whatever is there, and moves the
+ * dates in the copy forward to today.
+ */
 const installTemplate = (dataFile, mediaDir) => {
-  for (const file of databaseFiles(dataFile)) fs.rmSync(file, { force: true })
-  // Copy under another name and rename, so a container stopped halfway never leaves a partial
-  // file that the next start would take for a database.
+  const datedFromFile = path.join(path.dirname(dataFile), DATED_FROM_FILE)
+  for (const file of [...databaseFiles(dataFile), datedFromFile]) fs.rmSync(file, { force: true })
+  // Copy under another name, move the dates there and rename, so a container stopped halfway
+  // never leaves a partial file, or one with old dates, that the next start would take for the
+  // database.
   const partial = `${dataFile}.partial`
+  for (const file of databaseFiles(partial)) fs.rmSync(file, { force: true })
   fs.copyFileSync(SEED_DB, partial)
+  const datedFrom = moveDatesToToday(partial)
   fs.renameSync(partial, dataFile)
 
   emptyDirectory(mediaDir)
   fs.cpSync(SEED_MEDIA, mediaDir, { recursive: true })
 
-  const seededAt = new Date(fs.readFileSync(path.join(SEED_DIR, 'seeded-at'), 'utf8').trim())
-  const days = Math.floor((Date.now() - seededAt.getTime()) / 86_400_000)
-  log(`Installed the demo data generated on ${seededAt.toISOString().slice(0, 10)}.`)
-  if (days >= 3) {
-    // The seed plans the first workshop session three days after the day it ran.
+  if (datedFrom) {
+    fs.writeFileSync(datedFromFile, `${datedFrom.toISOString()}\n`)
+    log(`Installed the demo data: demo data dated from ${day(datedFrom)}.`)
+  } else {
+    log('Installed the demo data.')
+  }
+}
+
+/**
+ * Says which day the kept database's demo data is dated from, and warns when that is long
+ * enough ago for workshop sessions to be over. Says nothing for a database that was installed
+ * by a version of the image that did not record the date.
+ */
+const reportDatedFrom = (dataFile) => {
+  let datedFrom
+  try {
+    const file = path.join(path.dirname(dataFile), DATED_FROM_FILE)
+    datedFrom = new Date(fs.readFileSync(file, 'utf8').trim())
+  } catch {
+    return
+  }
+  if (Number.isNaN(datedFrom.getTime())) return
+  log(`Demo data dated from ${day(datedFrom)}.`)
+  const days = wholeDaysBetween(datedFrom, new Date())
+  if (days >= STALE_AFTER_DAYS) {
     log(
-      `WARNING: that is ${days} days ago, and workshop sessions are dated from that day, so ` +
-        'some or all of them are in the past. Use a newer image for an up-to-date calendar.',
+      `WARNING: the demo data was installed ${days} days ago and has not been reset since, so ` +
+        'its workshop sessions before today are in the past. For a calendar that starts today, ' +
+        'start the container once with RESEED_ON_START=true, which deletes the database and the uploads.',
     )
   }
 }
@@ -218,6 +306,10 @@ const backUp = (dataFile, mediaDir) => {
   fs.mkdirSync(backupDir, { recursive: true })
   for (const file of databaseFiles(dataFile)) {
     if (fs.existsSync(file)) fs.renameSync(file, path.join(backupDir, path.basename(file)))
+  }
+  const datedFromFile = path.join(path.dirname(dataFile), DATED_FROM_FILE)
+  if (fs.existsSync(datedFromFile)) {
+    fs.renameSync(datedFromFile, path.join(backupDir, DATED_FROM_FILE))
   }
   // Copied, not renamed: the media directory may be a mount of its own.
   fs.cpSync(mediaDir, path.join(backupDir, 'media'), { recursive: true })
@@ -290,6 +382,7 @@ const main = () => {
   }
   if (differences.length === 0) {
     log(`Keeping the database at ${dataFile}: its schema matches this version of the site.`)
+    reportDatedFrom(dataFile)
     return
   }
 

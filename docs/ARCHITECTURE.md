@@ -80,6 +80,15 @@ the template or starts anyway. So after an upgrade that changes the schema the c
 what is missing instead of answering 500 on every page. See "Run with Docker" in the README.
 `tests/int/docker-data.int.spec.ts` runs the script against small hand-made databases.
 
+The seed dates its data from the moment it runs, which in the image is the build. Each time
+`docker/prepare-data.mjs` copies the template, `docker/shift-dates.mjs` moves the dates in the
+copy forward by the whole days since the build. It moves every timestamp in every table, and the
+session dates and months that the seed wrote out in emails, notifications and payment lines; its
+header lists what moves and what does not. It finds timestamps by their stored form, so a new
+date field needs no change there. A seed that writes a date into text in a new form does: add
+the form to `shift-dates.mjs`. `tests/int/docker-dates-seed.int.spec.ts` runs the shift on a
+database made by the real seed and fails when text still names the old date of a session.
+
 ## Per-plugin extension points
 
 Each plugin has its own files, so the five phase-2 integrations can be built in parallel without

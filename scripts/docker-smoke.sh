@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Smoke test for the Docker image: starts a container on an empty volume and checks that the site
-# answers. CI runs it on every build, and before an image is published (.github/workflows/docker.yml).
+# answers, then starts a second one whose demo data is 30 days old and checks that its calendar
+# starts today all the same. CI runs it on every build, and before an image is published
+# (.github/workflows/docker.yml).
 #
 # It fails when
 # - the container runs as root,
 # - the health check (GET /api/health, which queries the database) does not pass within two minutes,
 # - the homepage, /shop or /admin answers with anything but a 2xx or 3xx status,
 # - a restart on the same volume does not keep the database,
-# - the container's log contains an error.
+# - the container's log contains an error,
+# - demo data that was seeded 30 days ago is installed with its first workshop session in the
+#   past, or the workshop's page does not list that session,
+# - a restart moves the dates of the installed data again.
 #
 # Usage: bash scripts/docker-smoke.sh <image> [host port, default 3000]
 set -euo pipefail
@@ -16,12 +21,17 @@ IMAGE="${1:?Usage: bash scripts/docker-smoke.sh <image> [host port]}"
 PORT="${2:-3000}"
 BASE_URL="http://127.0.0.1:$PORT"
 # The process id keeps two runs on one machine from sharing a container or a volume.
-NAME="kiln-smoke-$$"
+FRESH="kiln-smoke-$$"
+AGED="kiln-smoke-aged-$$"
+# The container that wait_until_healthy and fail look at.
+NAME="$FRESH"
 VOLUME="kiln-smoke-data-$$"
+AGED_VOLUME="kiln-smoke-aged-data-$$"
+AGED_SEED_VOLUME="kiln-smoke-aged-seed-$$"
 
 cleanup() {
-  docker rm --force "$NAME" >/dev/null 2>&1 || true
-  docker volume rm "$VOLUME" >/dev/null 2>&1 || true
+  docker rm --force "$FRESH" "$AGED" >/dev/null 2>&1 || true
+  docker volume rm "$VOLUME" "$AGED_VOLUME" "$AGED_SEED_VOLUME" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -30,6 +40,13 @@ fail() {
   echo "--- container log ---" >&2
   docker logs "$NAME" >&2 2>&1 || true
   exit 1
+}
+
+# Prints the container's whole log. The checks below search it as `grep ... <<<"$(container_log)"`
+# and not through a pipe: `grep --quiet` stops reading at the first match, and with `pipefail` a
+# `docker logs` that is still writing then fails the pipeline although the line was found.
+container_log() {
+  docker logs "$NAME" 2>&1
 }
 
 # Waits until Docker reports the image's HEALTHCHECK as passing.
@@ -70,14 +87,97 @@ done
 # A second start must find the database from the first one and keep it.
 docker restart "$NAME" >/dev/null
 wait_until_healthy
-docker logs "$NAME" 2>&1 | grep --quiet 'Keeping the database' ||
+grep --quiet 'Keeping the database' <<<"$(container_log)" ||
   fail "the restart did not keep the database on the volume"
 echo "Healthy after a restart, database kept."
 
 # Payload logs failures at level ERROR, Next.js marks a failed request with "⨯", and
 # docker/prepare-data.mjs prefixes its own with "ERROR:".
-if docker logs "$NAME" 2>&1 | grep --extended-regexp 'ERROR|FATAL|⨯|Error:'; then
+if grep --extended-regexp 'ERROR|FATAL|⨯|Error:' <<<"$(container_log)"; then
   fail "the container log contains the error lines above"
+fi
+
+docker stop "$NAME" >/dev/null
+
+# --- Demo data from an image that is 30 days old ------------------------------------------------
+# A copy of the image's template with `seeded-at` and every session start set 30 days back, which
+# is what a container started 30 days after the build finds. The sessions are moved here in SQL
+# and not with docker/shift-dates.mjs, so the check does not rely on the code under test.
+docker volume create "$AGED_SEED_VOLUME" >/dev/null
+docker volume create "$AGED_VOLUME" >/dev/null
+docker run --rm --user 0 --entrypoint node --volume "$AGED_SEED_VOLUME:/aged" "$IMAGE" \
+  --disable-warning=ExperimentalWarning --input-type=module --eval '
+    import fs from "node:fs"
+    import { DatabaseSync } from "node:sqlite"
+    fs.cpSync("/app/seed", "/aged", { recursive: true })
+    const seededAt = new Date(fs.readFileSync("/aged/seeded-at", "utf8").trim())
+    fs.writeFileSync("/aged/seeded-at", new Date(seededAt.getTime() - 30 * 86_400_000).toISOString())
+    const db = new DatabaseSync("/aged/kiln.db")
+    db.prepare("UPDATE sessions SET starts_at = strftime(?, starts_at, ?)")
+      .run("%Y-%m-%dT%H:%M:%fZ", "-30 days")
+    const { first } = db.prepare("SELECT min(starts_at) AS first FROM sessions").get()
+    db.close()
+    if (!(first < new Date().toISOString())) throw new Error(`the aged template starts at ${first}`)
+  ' || fail "could not make a 30 days old copy of the demo data"
+
+NAME="$AGED"
+docker run --detach --name "$NAME" \
+  --publish "127.0.0.1:$PORT:3000" \
+  --volume "$AGED_VOLUME:/data" \
+  --volume "$AGED_SEED_VOLUME:/aged:ro" \
+  --env SEED_DIR=/aged \
+  --env PAYLOAD_SECRET="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
+  --health-interval 2s \
+  "$IMAGE" >/dev/null
+
+wait_until_healthy
+grep --extended-regexp 'moved its dates 3[01] days forward' <<<"$(container_log)" ||
+  fail "the 30 days old demo data was installed without moving its dates"
+grep --quiet 'demo data dated from' <<<"$(container_log)" ||
+  fail "the log does not say which day the demo data is dated from"
+
+# Prints "<start> <slug>" for the first session of a published workshop, read from the database
+# on the volume, and fails when that session has started already.
+first_session() {
+  docker exec "$NAME" node --disable-warning=ExperimentalWarning --input-type=module --eval '
+    import { DatabaseSync } from "node:sqlite"
+    const db = new DatabaseSync("/data/kiln.db", { readOnly: true })
+    const session = db
+      .prepare(
+        `SELECT sessions.starts_at AS start, workshops.slug AS slug
+         FROM sessions JOIN workshops ON workshops.id = sessions.workshop_id
+         WHERE workshops._status = ? AND sessions.status = ?
+         ORDER BY sessions.starts_at LIMIT 1`,
+      )
+      .get("published", "scheduled")
+    console.log(`${session.start} ${session.slug}`)
+    process.exit(session.start > new Date().toISOString() ? 0 : 1)
+  '
+}
+
+session="$(first_session)" || fail "the first workshop session is in the past: $session"
+starts_at="${session%% *}"
+slug="${session#* }"
+echo "First session after installing 30 days old demo data: $starts_at ($slug)"
+# The workshop's page lists its upcoming sessions, each in a <time datetime="..."> element.
+page="$(curl --silent --fail --max-time 60 "$BASE_URL/workshops/$slug")" ||
+  fail "GET /workshops/$slug failed"
+grep --quiet --ignore-case "datetime=\"$starts_at\"" <<<"$page" ||
+  fail "/workshops/$slug does not list the session of $starts_at"
+echo "GET /workshops/$slug lists it."
+
+docker restart "$NAME" >/dev/null
+wait_until_healthy
+[[ "$(grep --count 'moved its dates' <<<"$(container_log)")" == "1" ]] ||
+  fail "the restart moved the dates of the installed data again"
+grep --quiet 'Demo data dated from' <<<"$(container_log)" ||
+  fail "the restart does not say which day the demo data is dated from"
+[[ "$(first_session)" == "$session" ]] || fail "the restart changed the first session"
+echo "Dates unchanged after a restart."
+
+# A warning from docker/prepare-data.mjs here would mean it takes the data for outdated.
+if grep --extended-regexp 'ERROR|FATAL|\[data\] WARNING|⨯|Error:' <<<"$(container_log)"; then
+  fail "the container log contains the error or warning lines above"
 fi
 
 docker stop "$NAME" >/dev/null
