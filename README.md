@@ -194,4 +194,9 @@ per-plugin conventions. PR titles follow Conventional Commits.
 
 ## License
 
-MIT
+MIT for the code, see [`LICENSE`](LICENSE).
+
+The photographs in `src/seed/photos/` are excluded from the MIT licence. They come from Unsplash
+and are used under the [Unsplash License](https://unsplash.com/license). [`CREDITS.md`](CREDITS.md)
+lists every file with its photographer and source. A Docker image built from this repository
+contains them too, as part of the demo data.

@@ -14,6 +14,12 @@ const HEADINGS = {
   b: 'Your first bowl is one evening away.',
 }
 
+/** The photo each hero variant shows (file names from src/seed/photos.ts, without extension). */
+const HERO_PHOTOS = {
+  a: 'hero-wheel-and-tools',
+  b: 'hero-first-bowl',
+}
+
 const setFlag = async (
   request: APIRequestContext,
   name: string,
@@ -40,6 +46,19 @@ test.describe('FeatureFlags (payload-feature-flags)', () => {
         variant,
       )
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(HEADINGS[variant])
+
+      // Each variant has its own photo. The browser picks one of the pre-generated sizes, all
+      // of which carry the photo's name, and the file is served by the site itself.
+      const photo = page.locator('[data-hero-variant] img')
+      await expect(photo).toHaveAttribute('alt', /\S/)
+      await expect(photo).toHaveJSProperty('complete', true)
+      const loaded = await photo.evaluate((img: HTMLImageElement) => ({
+        src: img.currentSrc,
+        width: img.naturalWidth,
+      }))
+      expect(loaded.src).toContain(`/api/media/file/${HERO_PHOTOS[variant]}`)
+      expect(new URL(loaded.src).origin).toBe(new URL(baseURL!).origin)
+      expect(loaded.width).toBeGreaterThan(0)
     })
   }
 

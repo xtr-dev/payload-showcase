@@ -23,5 +23,13 @@ export const Media: CollectionConfig = {
     // MEDIA_DIR lets tests and the e2e server keep uploads away from the dev media folder.
     staticDir: path.resolve(process.cwd(), process.env.MEDIA_DIR || 'media'),
     mimeTypes: ['image/*'],
+    // Smaller copies of every uploaded photo, made once at upload. MediaImage lists them in
+    // `srcset`, so a phone downloads the 480 or 800 pixel file instead of the original. They are
+    // files on disk, served like the original: nothing is resized while a page is requested.
+    // A size is skipped when the upload is not wider than it, and for SVG.
+    imageSizes: [
+      { name: 'small', width: 480, formatOptions: { format: 'webp', options: { quality: 74 } } },
+      { name: 'medium', width: 800, formatOptions: { format: 'webp', options: { quality: 74 } } },
+    ],
   },
 }

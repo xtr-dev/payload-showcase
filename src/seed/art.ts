@@ -1,6 +1,6 @@
 /**
- * Generates the seed's illustrations as SVG strings: glazed pots on warm backgrounds. Everything
- * is drawn locally so the seed needs no network access and nothing is hotlinked.
+ * Generates SVG illustrations of glazed pots on warm backgrounds. The seed uses one for each shop
+ * product that has no photograph in ./photos.
  */
 
 export type VesselShape = 'vase' | 'bowl' | 'jar' | 'mug' | 'tumbler' | 'plate'
@@ -17,8 +17,6 @@ export interface VesselArtOptions {
   glaze: string
   /** Height (0-1, from the top of the pot) where the glaze ends. */
   dip?: number
-  /** Draw only the pot and its shadow, without background, floor or grain (for compositions). */
-  bare?: boolean
 }
 
 const SHAPES: Record<VesselShape, { d: string; top: number; bottom: number; extra?: string }> = {
@@ -79,7 +77,6 @@ export const vesselArt = ({
   body,
   glaze,
   dip = 0.62,
-  bare = false,
 }: VesselArtOptions): string => {
   const s = SHAPES[shape]
   const glazeY = Math.round(s.top + (s.bottom - s.top) * dip)
@@ -94,13 +91,9 @@ export const vesselArt = ({
     </linearGradient>
     <filter id="${id}-grain"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.09 0"/></filter>
   </defs>
-  ${
-    bare
-      ? ''
-      : `<rect width="800" height="600" fill="${bg}"/>
+  <rect width="800" height="600" fill="${bg}"/>
   <circle cx="560" cy="220" r="190" fill="${sun}"/>
-  <rect y="500" width="800" height="100" fill="rgba(0,0,0,0.08)"/>`
-  }
+  <rect y="500" width="800" height="100" fill="rgba(0,0,0,0.08)"/>
   <ellipse cx="400" cy="${s.bottom + 4}" rx="170" ry="16" fill="rgba(0,0,0,0.18)"/>
   <g style="color:${glaze}">${s.extra && shape === 'mug' ? s.extra : ''}</g>
   <path d="${s.d}" fill="${body}"/>
@@ -109,45 +102,6 @@ export const vesselArt = ({
     <rect width="800" height="600" fill="url(#${id}-light)"/>
   </g>
   ${s.extra && shape !== 'mug' ? s.extra : ''}
-  ${bare ? '' : `<rect width="800" height="600" filter="url(#${id}-grain)"/>`}
-</svg>`
-}
-
-/** Renders a pot without background, re-keyed so several can share one SVG document. */
-const barePot = (pot: VesselArtOptions, key: string): string =>
-  vesselArt({ ...pot, bare: true })
-    .replace(/^<svg[^>]*>/, '')
-    .replace(/<\/svg>$/, '')
-    .replace(/id="v-/g, `id="${key}-`)
-    .replace(/#v-/g, `#${key}-`)
-
-/**
- * A tall studio scene with two shelves of pots, used for the arch-framed homepage hero.
- * Pots are drawn at 0.85 scale; in their own frame they are centred at x=400 with the base at y=500.
- */
-export const shelvesArt = (palette: {
-  bg: string
-  shelf: string
-  top: VesselArtOptions[]
-  bottom: VesselArtOptions[]
-}): string => {
-  const row = (pots: VesselArtOptions[], shelfY: number, centres: number[], key: string) =>
-    pots
-      .map(
-        (pot, i) =>
-          `<g transform="translate(${centres[i] - 340} ${shelfY - 425}) scale(0.85)">${barePot(pot, `${key}${i}`)}</g>`,
-      )
-      .join('\n')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1100" width="900" height="1100" role="img">
-  <rect width="900" height="1100" fill="${palette.bg}"/>
-  <circle cx="640" cy="230" r="210" fill="rgba(255,255,255,0.3)"/>
-  ${row(palette.top, 500, [270, 640], 't')}
-  <rect x="0" y="500" width="900" height="24" rx="4" fill="${palette.shelf}"/>
-  <rect x="0" y="524" width="900" height="40" fill="rgba(0,0,0,0.06)"/>
-  ${row(palette.bottom, 1010, [300, 650], 'b')}
-  <rect x="0" y="1010" width="900" height="24" rx="4" fill="${palette.shelf}"/>
-  <rect x="0" y="1034" width="900" height="66" fill="rgba(0,0,0,0.06)"/>
-  <filter id="shelves-grain"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.09 0"/></filter>
-  <rect width="900" height="1100" filter="url(#shelves-grain)"/>
+  <rect width="800" height="600" filter="url(#${id}-grain)"/>
 </svg>`
 }

@@ -276,6 +276,24 @@ export interface Media {
   height?: number | null;
   focalX?: number | null;
   focalY?: number | null;
+  sizes?: {
+    small?: {
+      url?: string | null;
+      width?: number | null;
+      height?: number | null;
+      mimeType?: string | null;
+      filesize?: number | null;
+      filename?: string | null;
+    };
+    medium?: {
+      url?: string | null;
+      width?: number | null;
+      height?: number | null;
+      mimeType?: string | null;
+      filesize?: number | null;
+      filename?: string | null;
+    };
+  };
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -2270,6 +2288,30 @@ export interface MediaSelect<T extends boolean = true> {
   height?: T;
   focalX?: T;
   focalY?: T;
+  sizes?:
+    | T
+    | {
+        small?:
+          | T
+          | {
+              url?: T;
+              width?: T;
+              height?: T;
+              mimeType?: T;
+              filesize?: T;
+              filename?: T;
+            };
+        medium?:
+          | T
+          | {
+              url?: T;
+              width?: T;
+              height?: T;
+              mimeType?: T;
+              filesize?: T;
+              filename?: T;
+            };
+      };
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -3001,6 +3043,10 @@ export interface Home {
     subheading?: string | null;
     ctaLabel?: string | null;
     ctaHref?: string | null;
+    /**
+     * Leave empty to show the image of the first hero.
+     */
+    image?: (number | null) | Media;
   };
   featuredHeading?: string | null;
   featuredWorkshops?: (number | Workshop)[] | null;
@@ -3022,6 +3068,10 @@ export interface Home {
       [k: string]: unknown;
     } | null;
     image?: (number | null) | Media;
+    /**
+     * Optional. A small upright picture that overlaps a corner of the first one.
+     */
+    secondImage?: (number | null) | Media;
   };
   testimonials?:
     | {
@@ -3050,6 +3100,13 @@ export interface SiteSetting {
     email?: string | null;
     phone?: string | null;
     address?: string | null;
+  };
+  /**
+   * Pictures at the top of pages that have no document of their own.
+   */
+  pageImages?: {
+    membership?: (number | null) | Media;
+    giftCards?: (number | null) | Media;
   };
   openingHours?:
     | {
@@ -3109,6 +3166,7 @@ export interface HomeSelect<T extends boolean = true> {
         subheading?: T;
         ctaLabel?: T;
         ctaHref?: T;
+        image?: T;
       };
   featuredHeading?: T;
   featuredWorkshops?: T;
@@ -3118,6 +3176,7 @@ export interface HomeSelect<T extends boolean = true> {
         heading?: T;
         body?: T;
         image?: T;
+        secondImage?: T;
       };
   testimonials?:
     | T
@@ -3145,6 +3204,12 @@ export interface SiteSettingsSelect<T extends boolean = true> {
         email?: T;
         phone?: T;
         address?: T;
+      };
+  pageImages?:
+    | T
+    | {
+        membership?: T;
+        giftCards?: T;
       };
   openingHours?:
     | T

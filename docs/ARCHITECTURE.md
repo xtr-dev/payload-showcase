@@ -10,7 +10,7 @@ src/
   collections/               Users, Media, Workshops, Sessions, Bookings, MembershipPlans
   globals/                   Home (homepage content, incl. hero variant B), SiteSettings
   plugins/                   one file per xtr-dev plugin, see below
-  seed/                      core.ts (site data), <plugin>.ts, data.ts (logins, content), art.ts (SVG art)
+  seed/                      core.ts (site data), <plugin>.ts, data.ts (logins, content), photos.ts + photos/ (photographs, see CREDITS.md), art.ts (SVG art)
   lib/                       payload client, auth, demoAccounts.ts, formatting, flags.ts, checkout.ts, shop.ts
   styles/tokens.css          design tokens (single source of truth)
   components/ui/             Button, Card, Badge, Field, Alert, Container, SectionHeading, MediaImage

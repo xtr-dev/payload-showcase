@@ -33,8 +33,16 @@ export const Home: GlobalConfig = {
           name: 'heroVariantB',
           label: 'Hero (variant B)',
           description:
-            'Alternative hero copy for the homepage A/B test. Which visitors see it is decided by the feature-flags plugin.',
-          fields: [...heroFields],
+            'Alternative hero copy and photo for the homepage A/B test. Which visitors see it is decided by the feature-flags plugin.',
+          fields: [
+            ...heroFields,
+            {
+              name: 'image',
+              type: 'upload',
+              relationTo: 'media',
+              admin: { description: 'Leave empty to show the image of the first hero.' },
+            },
+          ],
         },
         {
           label: 'Featured',
@@ -56,6 +64,15 @@ export const Home: GlobalConfig = {
             { name: 'heading', type: 'text' },
             { name: 'body', type: 'richText' },
             { name: 'image', type: 'upload', relationTo: 'media' },
+            {
+              name: 'secondImage',
+              type: 'upload',
+              relationTo: 'media',
+              admin: {
+                description:
+                  'Optional. A small upright picture that overlaps a corner of the first one.',
+              },
+            },
           ],
         },
         {

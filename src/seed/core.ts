@@ -1,11 +1,11 @@
-import type { File, Payload } from 'payload'
+import type { Payload } from 'payload'
 
 import { slugify } from '@/hooks/slugify'
 import { richText } from '@/lib/richtext'
-import type { Booking, Media, Session, Workshop } from '@/payload-types'
+import type { Booking, Session, Workshop } from '@/payload-types'
 
-import { shelvesArt, vesselArt, type VesselArtOptions } from './art'
-import { MEMBERSHIP_PLANS, PALETTE, SEED_USERS, TESTIMONIALS, WORKSHOPS } from './data'
+import { MEMBERSHIP_PLANS, SEED_USERS, TESTIMONIALS, WORKSHOPS } from './data'
+import { uploadPhoto } from './media'
 import type { SeedContext } from './types'
 
 /** Site collections owned by the core seed, in an order that is safe to delete. */
@@ -17,14 +17,6 @@ export const CORE_COLLECTIONS = [
   'media',
   'users',
 ] as const
-
-const svgFile = (name: string, svg: string): File => {
-  const data = Buffer.from(svg, 'utf8')
-  return { name, data, mimetype: 'image/svg+xml', size: data.byteLength }
-}
-
-const uploadSvg = (payload: Payload, name: string, alt: string, svg: string): Promise<Media> =>
-  payload.create({ collection: 'media', data: { alt }, file: svgFile(name, svg) })
 
 /** Removes every document from the core collections. */
 export const resetCore = async (payload: Payload): Promise<void> => {
@@ -79,12 +71,7 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
   const sessions: Session[] = []
   const sessionsByWorkshop: Session[][] = []
   for (const w of WORKSHOPS) {
-    const image = await uploadSvg(
-      payload,
-      `${w.art.shape}-${workshops.length + 1}.svg`,
-      `Illustration of a ${w.art.shape} glazed for ${w.title}`,
-      vesselArt(w.art),
-    )
+    const image = await uploadPhoto(payload, w.photo)
     const workshop = await payload.create({
       collection: 'workshops',
       data: {
@@ -157,37 +144,12 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
     )
   }
 
-  const heroPots: VesselArtOptions[] = [
-    { shape: 'vase', bg: '', sun: '', body: PALETTE.terracotta, glaze: PALETTE.glaze, dip: 0.55 },
-    { shape: 'jar', bg: '', sun: '', body: '#b77a55', glaze: PALETTE.ochre, dip: 0.5 },
-    { shape: 'tumbler', bg: '', sun: '', body: '#c2a68a', glaze: PALETTE.cobalt, dip: 0.68 },
-  ]
-  const heroImage = await uploadSvg(
-    payload,
-    'studio-shelves.svg',
-    'Glazed pots drying on two studio shelves: a green vase, an ochre jar, a blue tumbler and a white mug',
-    shelvesArt({
-      bg: PALETTE.bisque,
-      shelf: '#8a5a3c',
-      top: [heroPots[0], heroPots[1]],
-      bottom: [
-        heroPots[2],
-        { shape: 'mug', bg: '', sun: '', body: '#a0583d', glaze: '#efe9df', dip: 0.66 },
-      ],
-    }),
-  )
-  const aboutImage = await uploadSvg(
-    payload,
-    'about-bowl.svg',
-    'A celadon-glazed bowl drying on a warm background',
-    vesselArt({
-      shape: 'bowl',
-      bg: '#e9dccb',
-      sun: PALETTE.sand,
-      body: '#9c5a3c',
-      glaze: PALETTE.celadon,
-    }),
-  )
+  const heroImage = await uploadPhoto(payload, 'heroA')
+  const heroImageB = await uploadPhoto(payload, 'heroB')
+  const aboutImage = await uploadPhoto(payload, 'aboutShelves')
+  const aboutSecondImage = await uploadPhoto(payload, 'aboutDunes')
+  const membershipImage = await uploadPhoto(payload, 'membership')
+  const giftCardsImage = await uploadPhoto(payload, 'giftCards')
 
   await payload.updateGlobal({
     slug: 'home',
@@ -208,6 +170,7 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
           'No experience needed. We provide the clay, a wheel and an apron, and we fire and glaze your best piece afterwards. The class has eight seats.',
         ctaLabel: 'Book a beginner class',
         ctaHref: `/workshops/${workshops[0].slug}`,
+        image: heroImageB.id,
       },
       featuredHeading: 'Start here',
       featuredWorkshops: workshops.filter((w) => w.featured).map((w) => w.id),
@@ -218,6 +181,7 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
           'We keep classes small so there is time for everyone, and we fire everything you make in our own kilns. Members use the studio during opening hours and help shape what we teach next.',
         ),
         image: aboutImage.id,
+        secondImage: aboutSecondImage.id,
       },
       testimonials: TESTIMONIALS,
     },
@@ -243,6 +207,7 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
         { label: 'Instagram', url: 'https://instagram.com/' },
         { label: 'Newsletter', url: '/showcase#mailing' },
       ],
+      pageImages: { membership: membershipImage.id, giftCards: giftCardsImage.id },
     },
   })
 

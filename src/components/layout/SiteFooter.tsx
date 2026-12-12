@@ -83,7 +83,10 @@ export const SiteFooter = async () => {
       </Container>
       <Container className="flex flex-col gap-2 border-t border-paper/15 py-6 text-sm text-paper/60 sm:flex-row sm:justify-between">
         <p>Kiln &amp; Co. is a fictional studio: a demo of the xtr-dev Payload CMS plugins.</p>
-        <p>
+        <p className="flex flex-wrap gap-x-6 gap-y-2">
+          <Link href="/credits" className="underline-offset-4 hover:text-white hover:underline">
+            Photo credits
+          </Link>
           <a
             href="https://github.com/xtr-dev/payload-showcase"
             className="underline-offset-4 hover:text-white hover:underline"

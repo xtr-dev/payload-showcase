@@ -1,10 +1,12 @@
-import type { File, Payload } from 'payload'
+import type { Payload } from 'payload'
 
 import { richText } from '@/lib/richtext'
 import type { Coupon, Product } from '@/payload-types'
 
 import { vesselArt, type VesselArtOptions } from './art'
 import { PALETTE } from './data'
+import { uploadPhoto, uploadSvg } from './media'
+import type { PhotoKey } from './photos'
 import type { SeedContext } from './types'
 
 /** Shop collections, in an order that is safe to delete. */
@@ -31,7 +33,8 @@ export interface SeedProduct {
   lowStockThreshold?: number
   variants?: Array<{ name: string; inventory: number; price?: number }>
   status?: Product['status']
-  art: VesselArtOptions
+  /** The product's picture: a photo from ./photos, or an illustration drawn by ./art. */
+  picture: { photo: PhotoKey } | { art: VesselArtOptions }
 }
 
 const art = (shape: VesselArtOptions['shape'], glaze: string, body: string): VesselArtOptions => ({
@@ -61,7 +64,7 @@ export const PRODUCT_SEEDS: SeedProduct[] = [
       { name: 'Celadon', inventory: 8 },
       { name: 'Cobalt', inventory: 3, price: 3200 },
     ],
-    art: art('mug', '#e6dccb', '#a0583d'),
+    picture: { photo: 'mug' },
   },
   {
     title: 'Breakfast bowl',
@@ -75,7 +78,7 @@ export const PRODUCT_SEEDS: SeedProduct[] = [
     categories: ['Tableware'],
     quantity: 15,
     lowStockThreshold: 3,
-    art: art('bowl', PALETTE.celadon, '#9c5a3c'),
+    picture: { art: art('bowl', PALETTE.celadon, '#9c5a3c') },
   },
   {
     title: 'Ochre serving plate',
@@ -88,7 +91,7 @@ export const PRODUCT_SEEDS: SeedProduct[] = [
     sku: 'KC-PLATE-1',
     categories: ['Tableware', 'Gift sets'],
     quantity: 1,
-    art: art('plate', PALETTE.ochre, '#b77a55'),
+    picture: { photo: 'plate' },
   },
   {
     title: 'Kiln-door vase',
@@ -101,7 +104,7 @@ export const PRODUCT_SEEDS: SeedProduct[] = [
     sku: 'KC-VASE',
     categories: ['Tableware', 'Gift sets'],
     quantity: 0,
-    art: art('vase', PALETTE.glaze, PALETTE.terracotta),
+    picture: { photo: 'vase' },
   },
   {
     title: 'Trimming tool set',
@@ -114,7 +117,7 @@ export const PRODUCT_SEEDS: SeedProduct[] = [
     categories: ['Tools & clay', 'Gift sets'],
     quantity: 25,
     lowStockThreshold: 3,
-    art: art('tumbler', PALETTE.cobalt, '#c2a68a'),
+    picture: { photo: 'tools' },
   },
   {
     title: 'Stoneware clay 5 kg',
@@ -127,7 +130,7 @@ export const PRODUCT_SEEDS: SeedProduct[] = [
     categories: ['Tools & clay'],
     quantity: 4,
     lowStockThreshold: 5,
-    art: art('jar', '#c9b79f', '#8a6a52'),
+    picture: { photo: 'clay' },
   },
   {
     title: 'Raku tea bowl (draft)',
@@ -138,7 +141,7 @@ export const PRODUCT_SEEDS: SeedProduct[] = [
     categories: ['Tableware'],
     quantity: 6,
     status: 'draft',
-    art: art('bowl', PALETTE.umber, '#b77a55'),
+    picture: { art: art('bowl', PALETTE.umber, '#b77a55') },
   },
 ]
 
@@ -159,13 +162,8 @@ export const COUPON_SEEDS: CouponSeed[] = [
   { code: 'FREESHIP', type: 'freeShipping', description: 'Free shipping on any order.' },
 ]
 
-const svgFile = (name: string, svg: string): File => {
-  const data = Buffer.from(svg, 'utf8')
-  return { name, data, mimetype: 'image/svg+xml', size: data.byteLength }
-}
-
 /**
- * Seed data for the shop: categories, products with their illustrations, and coupon codes.
+ * Seed data for the shop: categories, products with their pictures, and coupon codes.
  * Carts and orders start empty. Product images live in `media`, which the core seed clears.
  */
 export const seedEcommerce = async (
@@ -186,11 +184,15 @@ export const seedEcommerce = async (
   }
 
   for (const product of PRODUCT_SEEDS) {
-    const image = await payload.create({
-      collection: 'media',
-      data: { alt: `Illustration of the ${product.title.toLowerCase()}` },
-      file: svgFile(`shop-${product.sku.toLowerCase()}.svg`, vesselArt(product.art)),
-    })
+    const image =
+      'photo' in product.picture
+        ? await uploadPhoto(payload, product.picture.photo)
+        : await uploadSvg(
+            payload,
+            `shop-${product.sku.toLowerCase()}.svg`,
+            `Illustration of the ${product.title.toLowerCase()}`,
+            vesselArt(product.picture.art),
+          )
     await payload.create({
       collection: 'products',
       data: {
