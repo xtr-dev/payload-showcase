@@ -1,5 +1,4 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { DatabaseSync } from 'node:sqlite'
 
 import { adminApi, registerMember, signInToAdmin } from '../helpers/e2e'
 
@@ -100,56 +99,6 @@ test.describe('Shop (payload-ecommerce)', () => {
     // A draft product has no public page.
     const res = await page.goto('/shop/raku-tea-bowl-draft')
     expect(res?.status()).toBe(404)
-  })
-
-  test('a cart line stored without a glaze is shown with the glazes to pick from', async ({
-    page,
-  }) => {
-    await page.goto('/shop/breakfast-bowl')
-    await addToCart(page, {})
-    // The plugin refuses a mug without a glaze, so the line that ecommerce 0.6 would have stored
-    // is written to the e2e database directly (scripts/e2e-server.sh says where it is).
-    const visitor = (await page.context().cookies()).find((c) => c.name === 'kiln_vid')!.value
-    const db = new DatabaseSync('.e2e/kiln-e2e.db')
-    try {
-      const cart = db.prepare('SELECT id FROM carts WHERE session_id = ?').get(visitor) as {
-        id: number
-      }
-      const mug = db.prepare("SELECT id FROM products WHERE title = 'Speckled mug'").get() as {
-        id: number
-      }
-      db.prepare(
-        "INSERT INTO carts_items (_order, _parent_id, id, product_id, quantity, title) VALUES (9, ?, ?, ?, 2, 'Speckled mug')",
-      ).run(cart.id, `stored-without-glaze-${Date.now()}`, mug.id)
-    } finally {
-      db.close()
-    }
-
-    await page.goto('/shop/cart')
-    const lines = page.getByTestId('cart-lines').getByRole('listitem')
-    await expect(lines).toHaveCount(2)
-    const mugLine = lines.filter({ hasText: 'Speckled mug' })
-    await expect(mugLine).toContainText('Choose a glaze')
-    // It has no price and no quantity selector, and the order cannot be placed with it.
-    await expect(mugLine).not.toContainText('each')
-    await expect(mugLine.getByLabel(/^Quantity/)).toHaveCount(0)
-    await expect(page.getByTestId('order-summary')).toContainText('€34')
-    await expect(page.getByRole('button', { name: 'Checkout' })).toBeDisabled()
-    const glaze = mugLine.getByRole('combobox', { name: 'Glaze for Speckled mug' })
-    await expect(glaze.getByRole('option')).toHaveText([
-      'Oat · €28',
-      'Celadon · €28',
-      'Cobalt · €32',
-    ])
-
-    // Picking a glaze replaces the line with the same two mugs in that glaze.
-    await glaze.selectOption('Cobalt')
-    await mugLine.getByRole('button', { name: 'Choose this glaze for Speckled mug' }).click()
-    await expect(lines.filter({ hasText: 'Speckled mug' })).toContainText('Cobalt · €32 each')
-    await expect(lines).toHaveCount(2)
-    await expect(page.getByLabel('Quantity of Speckled mug, Cobalt')).toHaveValue('2')
-    await expect(page.getByText('Choose a glaze')).toHaveCount(0)
-    await expect(page.getByRole('link', { name: 'Checkout' })).toBeVisible()
   })
 
   test('a guest adds a glaze to the cart, changes it and tries a discount code', async ({

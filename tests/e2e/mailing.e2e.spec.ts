@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test'
 
-import { registerMember, signIn, USERS } from '../helpers/e2e'
+import { registerMember, signIn, signInToAdmin, USERS } from '../helpers/e2e'
 
 /**
  * End-to-end tests for the @xtr-dev/payload-mailing integration. The e2e server runs without
@@ -59,6 +59,28 @@ test.describe('Mailing (payload-mailing)', () => {
     await expect(inbox.getByRole('link', { name: /^Booked: / }).first()).toBeVisible()
     await expect(inbox.getByRole('link', { name: /Welcome to Kiln & Co., Jonas/ })).toBeVisible()
     await expect(inbox.getByText(/Mara/)).toHaveCount(0)
+  })
+
+  test('an admin sees a stored email rendered on its document in the Emails collection', async ({
+    page,
+  }) => {
+    // The preview is the mailing plugin's own field. Its component reaches the admin panel
+    // through the import map, so this fails when the map was not regenerated after an upgrade.
+    await signInToAdmin(page)
+    const res = await page.request.get(
+      `/api/emails?where[subject][equals]=${encodeURIComponent('Welcome to Kiln & Co., Mara')}&depth=0&limit=1`,
+    )
+    const { docs } = (await res.json()) as { docs: Array<{ id: number }> }
+    expect(docs).toHaveLength(1)
+    await page.goto(`/admin/collections/emails/${docs[0].id}`)
+    const frame = page.locator('iframe[title="Email HTML preview"]')
+    await expect(frame).toBeVisible()
+    expect(await frame.getAttribute('sandbox')).toBe('')
+    await expect(
+      page
+        .frameLocator('iframe[title="Email HTML preview"]')
+        .getByRole('heading', { name: 'Welcome to the studio, Mara' }),
+    ).toBeVisible()
   })
 
   /**
