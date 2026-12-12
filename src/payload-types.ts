@@ -207,7 +207,7 @@ export interface UserAuthOperations {
 export interface User {
   id: number;
   name: string;
-  role: 'admin' | 'member';
+  role: 'admin' | 'viewer' | 'member';
   membershipPlan?: (number | null) | MembershipPlan;
   membershipStatus?: ('none' | 'pending' | 'active' | 'cancelled') | null;
   membershipRenewsAt?: string | null;
@@ -215,6 +215,10 @@ export interface User {
    * Receives the monthly studio newsletter.
    */
   newsletter?: boolean | null;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
   email: string;
@@ -397,6 +401,10 @@ export interface Booking {
    * The latest payment for this booking (set by checkout).
    */
   payment?: (number | null) | Payment;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -486,6 +494,10 @@ export interface Payment {
    * The shop order this payment is for.
    */
   order?: (number | null) | Order;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -613,6 +625,10 @@ export interface Invoice {
     | number
     | boolean
     | null;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -680,6 +696,10 @@ export interface Refund {
     | number
     | boolean
     | null;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -768,6 +788,10 @@ export interface Order {
   couponUsageCounted?: boolean | null;
   trackingNumber?: string | null;
   trackingUrl?: string | null;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -941,6 +965,10 @@ export interface MailOutbox {
     | number
     | boolean
     | null;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1118,6 +1146,10 @@ export interface Email {
   booking?: (number | null) | Booking;
   recipient?: (number | null) | User;
   order?: (number | null) | Order;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1772,6 +1804,10 @@ export interface WorkflowRun {
         id?: string | null;
       }[]
     | null;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1834,6 +1870,10 @@ export interface Notification {
    * The shop order this notification is about.
    */
   order?: (number | null) | Order;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1873,6 +1913,10 @@ export interface PushSubscription {
    * Whether this subscription is still active
    */
   isActive?: boolean | null;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1887,6 +1931,10 @@ export interface NotificationRead {
   notification: number | Notification;
   user: number | User;
   readAt: string;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1904,6 +1952,10 @@ export interface ChannelSubscription {
    * Unchecked means the user opted out of this channel.
    */
   subscribed: boolean;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1995,6 +2047,10 @@ export interface ExperimentEvent {
   variant: string;
   type: 'exposure' | 'conversion';
   visitorId: string;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -2039,6 +2095,10 @@ export interface Cart {
    * Set while an order is being made from this cart, and for 15 minutes after one was made. Managed by createOrderFromCart.
    */
   checkoutClaimedAt?: string | null;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -2253,6 +2313,7 @@ export interface UsersSelect<T extends boolean = true> {
   membershipStatus?: T;
   membershipRenewsAt?: T;
   newsletter?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
   email?: T;
@@ -2362,6 +2423,7 @@ export interface BookingsSelect<T extends boolean = true> {
   currency?: T;
   notes?: T;
   payment?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2407,6 +2469,7 @@ export interface PaymentsSelect<T extends boolean = true> {
   booking?: T;
   membershipPlan?: T;
   order?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2456,6 +2519,7 @@ export interface InvoicesSelect<T extends boolean = true> {
   payment?: T;
   notes?: T;
   metadata?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2476,6 +2540,7 @@ export interface RefundsSelect<T extends boolean = true> {
   description?: T;
   metadata?: T;
   providerData?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2491,6 +2556,7 @@ export interface MailOutboxSelect<T extends boolean = true> {
   html?: T;
   text?: T;
   headers?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2544,6 +2610,7 @@ export interface EmailsSelect<T extends boolean = true> {
   booking?: T;
   recipient?: T;
   order?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2562,6 +2629,7 @@ export interface NotificationsSelect<T extends boolean = true> {
   booking?: T;
   event?: T;
   order?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2577,6 +2645,7 @@ export interface PushSubscriptionsSelect<T extends boolean = true> {
   userAgent?: T;
   channels?: T;
   isActive?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2588,6 +2657,7 @@ export interface NotificationReadsSelect<T extends boolean = true> {
   notification?: T;
   user?: T;
   readAt?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2599,6 +2669,7 @@ export interface ChannelSubscriptionsSelect<T extends boolean = true> {
   user?: T;
   channel?: T;
   subscribed?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2638,6 +2709,7 @@ export interface ExperimentEventsSelect<T extends boolean = true> {
   variant?: T;
   type?: T;
   visitorId?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2748,6 +2820,7 @@ export interface OrdersSelect<T extends boolean = true> {
   couponUsageCounted?: T;
   trackingNumber?: T;
   trackingUrl?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2770,6 +2843,7 @@ export interface CartsSelect<T extends boolean = true> {
   subtotal?: T;
   expiresAt?: T;
   checkoutClaimedAt?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2944,6 +3018,7 @@ export interface WorkflowRunsSelect<T extends boolean = true> {
         data?: T;
         id?: T;
       };
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }

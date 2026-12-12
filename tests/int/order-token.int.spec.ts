@@ -845,7 +845,8 @@ describe('the order access token and admins', () => {
       expect(JSON.stringify(shown)).not.toContain(token)
     } finally {
       await payload.update({ collection: 'users', id: ctx.admin.id, data: { email: adminEmail } })
-      await payload.update({ collection: 'users', id: jonas.id, data: { email: jonas.email } })
+      // As the admin: nobody else may change a shared demo account's address (Users.ts).
+      await rename(jonas.id, jonas.email)
     }
     // The member still sees the working link, and it still opens the order.
     expect((await getMailboxMessage(payload, message, jonas)).html).toContain(workingLink)

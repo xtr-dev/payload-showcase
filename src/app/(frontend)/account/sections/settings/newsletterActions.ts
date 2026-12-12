@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentUser, refuseViewer, VIEWER_REFUSAL } from '@/lib/auth'
 import { setNewsletterSubscription } from '@/lib/mailing'
 import { getPayloadClient } from '@/lib/payload'
 
@@ -19,6 +19,7 @@ export async function updateNewsletter(
   _prev: NewsletterState,
   formData: FormData,
 ): Promise<NewsletterState> {
+  if (await refuseViewer()) return { error: VIEWER_REFUSAL }
   const user = await getCurrentUser()
   if (!user) return { error: 'Please sign in again.' }
   const subscribe = formData.get('subscribe') === 'true'

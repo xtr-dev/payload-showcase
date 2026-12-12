@@ -1,14 +1,25 @@
 import type { Payload } from 'payload'
 
+import { applyAdminPassword } from '@/lib/adminPassword'
+
 import { seed } from './index'
 
 /**
- * Payload `onInit` hook: seeds an empty development database on first boot, so `pnpm dev` works
- * without a separate `pnpm seed`. Set SEED_ON_INIT=false to turn this off.
+ * Seeds an empty development database on first boot, so `pnpm dev` works without a separate
+ * `pnpm seed`. Set SEED_ON_INIT=false to turn this off.
  */
 export const seedIfEmpty = async (payload: Payload): Promise<void> => {
   if (process.env.NODE_ENV !== 'development' || process.env.SEED_ON_INIT === 'false') return
   const { totalDocs } = await payload.count({ collection: 'users', overrideAccess: true })
   if (totalDocs > 0) return
   await seed(payload, { reset: false })
+}
+
+/**
+ * Payload's `onInit` hook. Payload finishes it before it hands itself to the code that asked for
+ * it, so no request is answered until the admin's password is the one from ADMIN_PASSWORD.
+ */
+export const onInit = async (payload: Payload): Promise<void> => {
+  await seedIfEmpty(payload)
+  await applyAdminPassword(payload)
 }

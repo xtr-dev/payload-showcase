@@ -677,22 +677,29 @@ const AUTOMATION_HISTORY_COLLECTIONS = ['studio-log', 'workflow-runs'] as const
  * Seed data for the Automation integration.
  *
  * The workflows themselves are seeded by the plugin from `automationWorkflows` (they are code,
- * not data). This seed owns the run history and the studio log: on reset it clears both, so the
- * history only shows what happened since the last `pnpm seed`. Payload jobs that workflow steps
- * created are removed along with their runs.
+ * not data). This seed owns the run history and the studio log: on reset it clears both, and
+ * removes the Payload jobs that workflow steps created along with their runs.
+ *
+ * It then runs the studio digest once as the seeded admin, so the history starts with one
+ * finished run. The read-only viewer account sees seeded runs only (src/access/viewer.ts), and
+ * without this one its run history would stay empty whatever happens on the site.
  */
 export const seedAutomation = async (
   payload: Payload,
-  _ctx: SeedContext,
+  ctx: SeedContext,
   { reset }: { reset: boolean },
 ): Promise<void> => {
-  if (!reset) return
-  await payload.delete({
-    collection: 'payload-jobs',
-    where: { automationWorkflowRun: { exists: true } },
-    overrideAccess: true,
-  })
-  for (const collection of AUTOMATION_HISTORY_COLLECTIONS) {
-    await payload.delete({ collection, where: { id: { exists: true } }, overrideAccess: true })
+  if (reset) {
+    await payload.delete({
+      collection: 'payload-jobs',
+      where: { automationWorkflowRun: { exists: true } },
+      overrideAccess: true,
+    })
+    for (const collection of AUTOMATION_HISTORY_COLLECTIONS) {
+      await payload.delete({ collection, where: { id: { exists: true } }, overrideAccess: true })
+    }
   }
+  // Imported here: src/lib/automation.ts reads this file's constants when it loads.
+  const { runStudioDigest } = await import('@/lib/automation')
+  await runStudioDigest(payload, ctx.admin)
 }

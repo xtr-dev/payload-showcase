@@ -1,6 +1,6 @@
 'use client'
 
-import { Button, useDocumentInfo, useFormFields } from '@payloadcms/ui'
+import { Button, useAuth, useDocumentInfo, useFormFields } from '@payloadcms/ui'
 import { useState } from 'react'
 
 /**
@@ -10,10 +10,12 @@ import { useState } from 'react'
  */
 export const RefundBookingButton = () => {
   const { id } = useDocumentInfo()
+  // The endpoint refuses everyone but admins; the read-only viewer is not offered the button.
+  const isAdmin = (useAuth().user as { role?: string } | null)?.role === 'admin'
   const status = useFormFields(([fields]) => fields.status?.value as string | undefined)
   const [state, setState] = useState<{ busy?: boolean; message?: string; error?: boolean }>({})
 
-  if (!id || status !== 'paid') return null
+  if (!id || status !== 'paid' || !isAdmin) return null
 
   const refund = async () => {
     if (!window.confirm('Refund this booking in full? The seat goes back on sale.')) return

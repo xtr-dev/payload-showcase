@@ -440,7 +440,8 @@ describe('Studio digest (manual run)', () => {
   it('is admin-only', async () => {
     await expect(runStudioDigest(payload, null)).rejects.toThrow()
     await expect(runStudioDigest(payload, mara)).rejects.toThrow()
-    expect(await runsOf(WORKFLOW_SLUGS.studioDigest)).toHaveLength(0)
+    // Only the run the seed made (src/seed/automation.ts).
+    expect(await runsOf(WORKFLOW_SLUGS.studioDigest)).toHaveLength(1)
   })
 
   it('runs from server code for an admin and returns the finished run', async () => {
@@ -483,7 +484,8 @@ describe('run history', () => {
       user: ctx.admin,
       overrideAccess: false,
     })
-    expect(asAdmin.totalDocs).toBe(7)
+    // Seven from the tests above and the digest the seed ran.
+    expect(asAdmin.totalDocs).toBe(8)
   })
 
   it('summarises runs for the public without trigger data, step data or errors', async () => {
@@ -497,6 +499,8 @@ describe('run history', () => {
       WORKFLOW_SLUGS.kilnAlert,
       WORKFLOW_SLUGS.bookingConfirmed,
       WORKFLOW_SLUGS.bookingConfirmed,
+      // The digest the seed ran.
+      WORKFLOW_SLUGS.studioDigest,
     ])
     const serialized = JSON.stringify(runs)
     expect(serialized).not.toContain(mara.email)
@@ -506,7 +510,7 @@ describe('run history', () => {
 
   it('lets the public read the studio log but not which booking an entry is about', async () => {
     const { docs } = await payload.find({ collection: 'studio-log', overrideAccess: false })
-    expect(docs.length).toBe(6)
+    expect(docs.length).toBe(7)
     expect(docs.every((d) => d.booking === undefined)).toBe(true)
     await expect(
       payload.create({
@@ -518,10 +522,14 @@ describe('run history', () => {
     ).rejects.toThrow()
   })
 
-  it('clears the run history and studio log on a reset seed', async () => {
+  it('clears the run history and studio log on a reset seed, down to the seeded digest', async () => {
     await seed(payload)
-    expect((await payload.count({ collection: 'workflow-runs' })).totalDocs).toBe(0)
-    expect((await payload.count({ collection: 'studio-log' })).totalDocs).toBe(0)
+    const runs = await payload.find({ collection: 'workflow-runs', depth: 1 })
+    expect(runs.docs.map((run) => (run.workflow as { slug: string }).slug)).toEqual([
+      WORKFLOW_SLUGS.studioDigest,
+    ])
+    expect(runs.docs[0].status).toBe('completed')
+    expect((await payload.count({ collection: 'studio-log' })).totalDocs).toBe(1)
     // The workflows are code and survive the reset.
     expect((await payload.count({ collection: 'workflows' })).totalDocs).toBe(
       Object.keys(WORKFLOW_SLUGS).length,

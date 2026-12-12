@@ -206,16 +206,23 @@ describe('users', () => {
     const { docs } = await payload.find({ collection: 'users', user: mara, overrideAccess: false })
     expect(docs.map((u) => u.id)).toEqual([mara.id])
 
-    const updated = await payload.update({
+    // A member who registered themselves; the seeded members' names are fixed (see
+    // tests/int/demo-accounts.int.spec.ts).
+    const finn = await payload.create({
       collection: 'users',
-      id: mara.id,
-      data: { name: 'Mara V.', role: 'admin', membershipStatus: 'cancelled' },
-      user: mara,
+      data: { name: 'Finn', email: 'finn@kiln.test', password: 'password123', role: 'member' },
       overrideAccess: false,
     })
-    expect(updated.name).toBe('Mara V.')
+    const updated = await payload.update({
+      collection: 'users',
+      id: finn.id,
+      data: { name: 'Finn V.', role: 'admin', membershipStatus: 'active' },
+      user: finn,
+      overrideAccess: false,
+    })
+    expect(updated.name).toBe('Finn V.')
     expect(updated.role).toBe('member')
-    expect(updated.membershipStatus).toBe('active')
+    expect(updated.membershipStatus).toBe('none')
 
     await expect(
       payload.update({

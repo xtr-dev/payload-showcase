@@ -27,9 +27,13 @@ tests/
 
 ## Data model
 
-- **users**: auth. `role` is `admin` or `member`; only admins can set it, so self-registration
-  always yields a member. Membership fields (`membershipPlan`, `membershipStatus`,
-  `membershipRenewsAt`) are admin/server-only. Only admins can open `/admin`.
+- **users**: auth. `role` is `admin`, `viewer` or `member`; only admins can set it, so
+  self-registration always yields a member. Membership fields (`membershipPlan`,
+  `membershipStatus`, `membershipRenewsAt`) are admin/server-only. Admins and the viewer can open
+  `/admin`; see [The read-only viewer](#the-read-only-viewer) for what the viewer can do there.
+  The seeded members and the viewer are shared by every visitor of the demo, so nobody but an
+  admin can change their name, email or password, "forgot password" is refused for them, and
+  failed logins do not lock them (`src/collections/Users.ts`).
 - **workshops**: drafts enabled. The public reads published ones only. `price` is in cents (EUR).
 - **sessions**: a workshop plus `startsAt`; `seatsLeft` defaults to the workshop capacity. The
   public can read sessions of published workshops.
@@ -133,11 +137,53 @@ file, keep it minimal and mention it in your PR.
   login yourself, because logins of one account that overlap sign each other out.
   `tests/e2e/login.e2e.spec.ts` covers the login page and is the exception. A second server
   (`scripts/e2e-plain-server.sh`, reached through `plainURL`) runs with `DEMO_LOGIN_PICKER=false`
+  and `ADMIN_PASSWORD`
   on its own copy of the database.
   CI must stay green with no secrets.
+- **New collections and endpoints.** A collection you add needs a line in `VIEWER_COLLECTIONS`
+  (`src/access/viewer.ts`) that says what the read-only viewer reads of it;
+  `tests/int/viewer.int.spec.ts` fails until it has one. Use `demo` for anything a visitor's
+  actions write to. A custom endpoint is closed for the viewer without a line; list it in
+  `VIEWER_ENDPOINTS` only when it reads and the viewer needs it. A server action starts with
+  `if (await refuseViewer())`.
 - **Generated files.** `src/payload-types.ts` and `src/app/(payload)/admin/importMap.js` will
   conflict between branches. Resolve by taking either side and rerunning `pnpm generate:types`
   and `pnpm generate:importmap`. Resolve `pnpm-lock.yaml` conflicts with `pnpm install`.
+
+## The read-only viewer
+
+A public demo cannot give out its admin login, so it gives out the `viewer` role
+(`viewer@kiln.test`). Everything about it is decided in `src/access/viewer.ts`:
+
+- **No writes.** `closeForViewer` runs on the finished config in `src/payload.config.ts`, after
+  the plugins and after Payload has added its own collections and default endpoints. For the
+  viewer it answers false to create, update, delete and unlock on every collection and global,
+  and to running, queueing and cancelling jobs. Everyone else gets the answer of the access
+  function that was there.
+- **Endpoints.** Access functions do not reach a custom endpoint that works with the Local API's
+  full access (refund a booking, settle a test payment, mark a notification read). So every
+  endpoint in the config gets a check in front of its handler, and for the viewer only these pass:
+  Payload's read endpoints, signing in and out, and the few listed in `VIEWER_ENDPOINTS`. The rest
+  answer 403. This is a list of what is allowed, so an endpoint a plugin adds in a later version
+  is closed until someone lists it.
+- **Demo data only.** Collections that a visitor's actions write to have a `demoData` checkbox.
+  No request and no hook can set it; `markDemoData` writes it straight to the database at the end
+  of the seed, for the documents the seed made. The viewer reads those documents and no others
+  in such a collection: not in a list, not by id, not populated inside another document, not
+  through a join and not by querying on a field. It reads every document of the collections that
+  hold no visitor's data (workshops, products, templates, flags, workflows), and nothing of the
+  job queue. `VIEWER_COLLECTIONS` has the rule per collection.
+- **Server functions.** The admin panel's own server functions go through
+  `src/lib/adminServerFunctions.ts`, which lets the viewer render lists and documents and
+  refuses the functions that write. It also keeps the viewer from taking a document lock.
+- **Server actions.** The storefront's actions write with full access, so each one starts with
+  `refuseViewer()` (`src/lib/auth.ts`).
+- **What the viewer does write.** Its own rows in `payload-preferences` (the columns, sort order
+  and page size of a list). The panel stores them from server code while it renders a list, and
+  the list does not render without it.
+
+The run history would be empty for the viewer, because runs made after the seed are not demo
+data. The automation seed therefore runs the studio digest once.
 
 ## Frontend
 
@@ -148,7 +194,9 @@ file, keep it minimal and mention it in your PR.
 - `/login` shows the demo account picker: `src/lib/demoAccounts.ts` takes the accounts and their
   passwords from `SEED_USERS` in `src/seed/data.ts`, and the picker posts them to the same login
   endpoint as the form. There is no separate way to log in as someone. `DEMO_LOGIN_PICKER=false`
-  turns the picker off.
+  turns the picker off. The admin is in the picker only while its password is the public one:
+  `ADMIN_PASSWORD` replaces it at every start (`src/lib/adminPassword.ts`, called from
+  `src/seed/onInit.ts` and at the end of the seed).
 - Booking: `/workshops/[slug]` → `/book/[sessionId]` → `reserveSeat` server action creates a
   pending booking → `beginBookingCheckout()` → redirect to the payment page.
 - Membership: `/membership/join/[plan]` → `joinMembership` → `beginMembershipCheckout()`.

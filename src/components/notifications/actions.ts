@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentUser, refuseViewer } from '@/lib/auth'
 import { notifyMember, setFollowedChannels } from '@/lib/notifications'
 import { getPayloadClient } from '@/lib/payload'
 import type { User } from '@/payload-types'
@@ -19,6 +19,7 @@ const refresh = () => revalidatePath('/', 'layout')
 
 /** Saves which broadcast channels the member follows (checkboxes named `channel`). */
 export async function saveNotificationChannels(formData: FormData): Promise<void> {
+  if (await refuseViewer()) redirect('/admin')
   const user = await signedIn()
   // Always written for the signed-in member: the plugin keeps one channel-subscription row per
   // member and channel, and an unticked channel is stored as an opt-out.
@@ -31,6 +32,7 @@ export async function saveNotificationChannels(formData: FormData): Promise<void
  * hook also delivers it to every device they subscribed.
  */
 export async function sendTestNotification(): Promise<void> {
+  if (await refuseViewer()) redirect('/admin')
   const user = await signedIn()
   await notifyMember(await getPayloadClient(), user.id, {
     title: 'Test notification',

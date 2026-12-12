@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 
+import { isViewerUser } from '@/access'
 import { LogoutButton } from '@/components/layout/LogoutButton'
 import { Alert, Badge, ButtonLink, Card, Container } from '@/components/ui'
 import { requireUser } from '@/lib/auth'
@@ -28,6 +30,8 @@ export default async function AccountPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const user = await requireUser('/account')
+  // The read-only viewer is not a member: it has no bookings or orders to show here.
+  if (isViewerUser(user)) redirect('/admin')
   const params = await searchParams
   const plan = typeof user.membershipPlan === 'object' ? user.membershipPlan : null
   const status = user.membershipStatus ?? 'none'

@@ -9,6 +9,18 @@ export const getUser = (req: PayloadRequest): User | null =>
 export const isAdminUser = (user: Pick<User, 'role'> | null | undefined): boolean =>
   user?.role === 'admin'
 
+/**
+ * The read-only demo account (role `viewer`). It may open the admin panel and read the demo data
+ * there, and may change nothing: see src/access/viewer.ts, which closes every collection, global
+ * and endpoint for it.
+ */
+export const isViewerUser = (user: Pick<User, 'role'> | null | undefined): boolean =>
+  user?.role === 'viewer'
+
+/** Whether the user may open the Payload admin panel: admins, and the read-only viewer. */
+export const mayOpenAdminPanel = (user: Pick<User, 'role'> | null | undefined): boolean =>
+  isAdminUser(user) || isViewerUser(user)
+
 export const isAdmin: Access = ({ req }) => isAdminUser(getUser(req))
 
 export const isAdminField: FieldAccess = ({ req }) => isAdminUser(getUser(req))

@@ -4,9 +4,19 @@ import type { PhotoKey } from './photos'
  * Seeded logins. Development and demo use only: `pnpm seed` refuses to run in production.
  * The login page offers these accounts in a dropdown and signs in with these passwords (see
  * src/lib/demoAccounts.ts), so they reach the browser.
+ *
+ * The viewer opens the admin panel and can change nothing there (src/access/viewer.ts). It is
+ * the admin login a public demo gives out; the admin's own password then comes from
+ * ADMIN_PASSWORD (src/lib/adminPassword.ts).
  */
 export const SEED_USERS = {
   admin: { name: 'Ilse Bakker', email: 'admin@kiln.test', password: 'kiln-admin', role: 'admin' },
+  viewer: {
+    name: 'Pim Jansen',
+    email: 'viewer@kiln.test',
+    password: 'kiln-viewer',
+    role: 'viewer',
+  },
   members: [
     { name: 'Mara Visser', email: 'mara@kiln.test', password: 'kiln-member', role: 'member' },
     { name: 'Jonas de Wit', email: 'jonas@kiln.test', password: 'kiln-member', role: 'member' },

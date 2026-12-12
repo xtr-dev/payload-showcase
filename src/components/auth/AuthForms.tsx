@@ -45,7 +45,8 @@ const useHydrated = () =>
  * Sign-in for the demo: the visitor chooses one of the seeded accounts and is logged in through
  * Payload's login endpoint with that account's seeded password, as if they had typed it.
  *
- * `next` is where members go afterwards and `adminNext` where the admin goes. `manualHref` leads
+ * `next` is where members go afterwards and `adminNext` where the admin and the read-only viewer
+ * go, whose work is in the admin panel. `manualHref` leads
  * to the email and password form, for accounts a visitor registered and for a deployment where a
  * seeded password no longer works.
  */
@@ -83,7 +84,7 @@ export const DemoAccountPicker = ({
       setPending(false)
       return
     }
-    router.push(account.role === 'admin' ? adminNext : next)
+    router.push(account.role === 'member' ? next : adminNext)
     router.refresh()
   }
 
@@ -101,7 +102,7 @@ export const DemoAccountPicker = ({
       >
         {accounts.map((a) => (
           <option key={a.email} value={a.email}>
-            {a.name}, {a.role}
+            {a.name}, {a.kind}
           </option>
         ))}
       </SelectField>

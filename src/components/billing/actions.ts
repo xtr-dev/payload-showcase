@@ -2,7 +2,7 @@
 
 import { redirect } from 'next/navigation'
 
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentUser, refuseViewer } from '@/lib/auth'
 import { beginBookingCheckout } from '@/lib/checkout'
 import { getPayloadClient } from '@/lib/payload'
 
@@ -11,6 +11,7 @@ import { getPayloadClient } from '@/lib/payload'
  * (after a declined or cancelled attempt). The booking keeps its seat and its open invoice.
  */
 export async function retryBookingPayment(formData: FormData): Promise<void> {
+  if (await refuseViewer()) redirect('/admin')
   const bookingId = Number(formData.get('bookingId'))
   const user = await getCurrentUser()
   if (!user) redirect('/login?next=%2Faccount')

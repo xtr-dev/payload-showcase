@@ -45,7 +45,8 @@ describe('seed', () => {
     const sessionCount = WORKSHOPS.reduce((n, w) => n + w.sessions.length, 0)
 
     expect(await counts()).toEqual({
-      users: 1 + SEED_USERS.members.length,
+      // The admin, the read-only viewer and the members.
+      users: 2 + SEED_USERS.members.length,
       workshops: WORKSHOPS.length + 1, // plus one draft
       sessions: sessionCount,
       bookings: 3,
@@ -76,9 +77,10 @@ describe('seed', () => {
 
   it('offers the seeded accounts in the login picker, members first', async () => {
     const accounts = await getDemoAccounts(payload, {})
-    expect(accounts.map((a) => `${a.name}, ${a.role}`)).toEqual([
+    expect(accounts.map((a) => `${a.name}, ${a.kind}`)).toEqual([
       'Mara Visser, member',
       'Jonas de Wit, member',
+      'Pim Jansen, admin panel, read-only',
       'Ilse Bakker, admin',
     ])
     for (const account of accounts) {
@@ -93,9 +95,9 @@ describe('seed', () => {
 
   it('leaves the admin out of the picker, or switches it off, by environment variable', async () => {
     const withoutAdmin = await getDemoAccounts(payload, { DEMO_LOGIN_PICKER_ADMIN: 'false' })
-    expect(withoutAdmin.map((a) => a.role)).toEqual(['member', 'member'])
+    expect(withoutAdmin.map((a) => a.role)).toEqual(['member', 'member', 'viewer'])
     expect(await getDemoAccounts(payload, { DEMO_LOGIN_PICKER: 'false' })).toEqual([])
-    expect(configuredDemoAccounts({ DEMO_LOGIN_PICKER: 'true' })).toHaveLength(3)
+    expect(configuredDemoAccounts({ DEMO_LOGIN_PICKER: 'true' })).toHaveLength(4)
   })
 
   it('lists only the demo accounts that exist with their seeded role', async () => {
@@ -108,7 +110,7 @@ describe('seed', () => {
     try {
       const accounts = await getDemoAccounts(payload, {})
       expect(accounts.map((a) => a.email)).not.toContain(mara.email)
-      expect(accounts).toHaveLength(2)
+      expect(accounts).toHaveLength(3)
     } finally {
       await payload.update({ collection: 'users', id: docs[0].id, data: { role: 'member' } })
     }

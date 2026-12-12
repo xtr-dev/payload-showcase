@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentUser, refuseViewer, VIEWER_REFUSAL } from '@/lib/auth'
 import { runStudioDigest, type StudioDigestRun } from '@/lib/automation'
 import { getPayloadClient } from '@/lib/payload'
 
@@ -16,6 +16,7 @@ export const runDigestAction = async (
   _prev: DigestState,
   _form: FormData,
 ): Promise<DigestState> => {
+  if (await refuseViewer()) return { error: VIEWER_REFUSAL }
   const [payload, user] = await Promise.all([getPayloadClient(), getCurrentUser()])
   try {
     const run = await runStudioDigest(payload, user)
