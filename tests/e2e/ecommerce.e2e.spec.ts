@@ -33,8 +33,8 @@ const fillDelivery = async (page: Page, email?: string) => {
   if (email) await form.getByLabel('Email').fill(email)
   await form.getByLabel('First name').fill('Guus')
   await form.getByLabel('Last name').fill('Gast')
-  await form.getByLabel('Street and house number').fill('Strandweg 12')
-  await form.getByLabel('Postcode').fill('2042 AA')
+  await form.getByLabel('Street and house number').fill('Vloedlijnpad 7')
+  await form.getByLabel('Postcode').fill('2042 SD')
   await form.getByLabel('Town or city').fill('Zandvoort')
 }
 

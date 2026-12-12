@@ -276,9 +276,22 @@ describe('Booking confirmed (collection hook)', () => {
   })
 
   it('skips the tips when a booking is paid a second time, and duplicates nothing', async () => {
-    await payload.update({ collection: 'bookings', id: booking.id, data: { status: 'paid' } })
-    const [run] = await runsOf(WORKFLOW_SLUGS.bookingConfirmed)
+    // Saved at depth 0 this time, so the workflow gets the booking's session as an id where the
+    // first run got the session document. The "Read session" step takes either as its id.
+    await payload.update({
+      collection: 'bookings',
+      id: booking.id,
+      data: { status: 'paid' },
+      depth: 0,
+    })
+    const [run, firstRun] = await runsOf(WORKFLOW_SLUGS.bookingConfirmed)
+    const sessionOf = (r: typeof run) =>
+      (r.triggerData as { doc: { session: unknown } }).doc.session
+    expect(sessionOf(run)).toBe(relId(booking.session))
+    expect(sessionOf(firstRun)).toMatchObject({ id: relId(booking.session) })
     expect(run.status).toBe('completed')
+    expect(findStepResult(run.stepResults, 'read-session')?.status).toBe('succeeded')
+    expect(findStepResult(run.stepResults, 'read-workshop')?.status).toBe('succeeded')
     expect(findStepResult(run.stepResults, 'send-tips')?.status).toBe('skipped')
     expect((await latestLogEntry()).message).toContain('What-to-bring tips: already sent earlier.')
 

@@ -262,7 +262,7 @@ const templates = (featured: Workshop | undefined) => [
       shipping: 0,
       discount: 9,
       total: 81,
-      shipTo: 'Mara de Vries, Strandweg 12, 2042 AA Zandvoort',
+      shipTo: 'Mara de Vries, Vloedlijnpad 7, 2042 SD Zandvoort',
     },
   },
   {
@@ -298,7 +298,7 @@ const templates = (featured: Workshop | undefined) => [
       orderToken: 'sample-token-000000000000000000000000000000',
       trackingNumber: '3SKILN0042',
       items: '2 × Speckled mug (Celadon), 1 × Breakfast bowl',
-      shipTo: 'Mara de Vries, Strandweg 12, 2042 AA Zandvoort',
+      shipTo: 'Mara de Vries, Vloedlijnpad 7, 2042 SD Zandvoort',
     },
   },
 ]

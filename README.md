@@ -6,6 +6,10 @@ site calls My studio. The site is a working demo of the six [xtr-dev](https://gi
 plugins for [Payload CMS](https://payloadcms.com): each plugin powers a real feature instead of a
 toy example.
 
+The studio's address in the footer and in the emails does not exist either: no Dutch street has
+that name and the postcode is one that is not issued (`src/lib/studioAddress.ts`). The studio
+gives no phone number, and its email addresses end in `.test`.
+
 Stack: Payload 3 · Next.js 16 (App Router) · SQLite · Lexical · Tailwind CSS v4 · Vitest · Playwright.
 
 Contents: [Quick start](#quick-start) · [What is in the demo](#what-is-in-the-demo) ·
