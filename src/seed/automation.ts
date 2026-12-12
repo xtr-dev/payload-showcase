@@ -19,6 +19,12 @@ import type { SeedContext } from './types'
  * - Earlier steps are read as ``steps.`<step slug>`.output`` and ``.state``. Steps are also
  *   keyed by their display name, but the slug stays stable when a step is renamed; hyphenated
  *   slugs need the backticks, or JSONata reads the `-` as subtraction.
+ * - A relationship field arrives as an id or as the related document, depending on the depth of
+ *   the save that fired the trigger. The `id` input of a document step takes either as it is
+ *   (`{{trigger.doc.session}}`); anywhere else, such as a `where` query or a recipient,
+ *   `$id(value)` gives the id in both cases (payload-automation 0.11.0). A document step whose
+ *   `id` expression comes out empty fails, so `id` is only used on relationships that are
+ *   required: a booking's session and a session's workshop.
  * - A read-document step returns the matching documents as `output.docs`, the first one (or the
  *   document read by `id`) as `output.doc`, and the number of matches as `output.totalDocs`.
  * - Every workflow declares `errorHandling: 'stop'` (a step that fails after its last attempt
@@ -122,9 +128,6 @@ export const KILN_ALERT_THRESHOLD_C = 1250
  */
 export const DEV_WEBHOOK_SECRET = 'kiln-dev-webhook-secret-change-me'
 
-/** JSONata for the id of a relationship value at `path`, whether or not it is populated. */
-const relIdExpr = (path: string) => `($type(${path}) = "object" ? ${path}.id : ${path})`
-
 /** JSONata formatting the date-time at `path` as "Sat 12 Dec, 10:00" in studio winter time (CET). */
 const studioDateExpr = (path: string) =>
   `$fromMillis($toMillis(${path}), "[FNn,*-3] [D] [MNn,*-3], [H01]:[m01]", "+0100")`
@@ -177,7 +180,7 @@ export const automationWorkflows = ({
         type: 'read-document',
         input: {
           collectionSlug: 'sessions',
-          id: `{{${relIdExpr('trigger.doc.session')}}}`,
+          id: '{{trigger.doc.session}}',
           depth: 0,
         },
       },
@@ -188,7 +191,7 @@ export const automationWorkflows = ({
         dependencies: ['read-session'],
         input: {
           collectionSlug: 'workshops',
-          id: `{{${relIdExpr('steps.`read-session`.output.doc.workshop')}}}`,
+          id: '{{steps.`read-session`.output.doc.workshop}}',
           depth: 0,
         },
       },
@@ -256,7 +259,7 @@ export const automationWorkflows = ({
               'Arrive ten minutes early for tea and a spot at the wheel.',
             ),
             channel: 'class-reminders',
-            recipient: `{{${relIdExpr('trigger.doc.member')}}}`,
+            recipient: '{{$id(trigger.doc.member)}}',
             booking: '{{trigger.doc.id}}',
           },
         },
@@ -563,7 +566,7 @@ export const automationWorkflows = ({
         type: 'read-document',
         input: {
           collectionSlug: 'products',
-          where: { id: { in: `{{[trigger.doc.items.${relIdExpr('product')}]}}` } },
+          where: { id: { in: '{{[trigger.doc.items.$id(product)]}}' } },
           limit: 50,
           depth: 0,
         },

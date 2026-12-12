@@ -3565,7 +3565,7 @@ export interface TaskReadDocument {
      */
     collectionSlug: string;
     /**
-     * The ID of a specific document to read. Use a whole-string JSONata template (e.g., "{{trigger.doc.relatedId}}"). Leave empty to find multiple.
+     * The ID of a specific document to read. Use a whole-string JSONata template (e.g., "{{trigger.doc.id}}"). A relationship value works as it is, whether it is an ID or the populated document (e.g., "{{trigger.doc.author}}"). Leave empty to find multiple.
      */
     id?: string | null;
     /**
@@ -3639,7 +3639,7 @@ export interface TaskUpdateDocument {
      */
     collectionSlug: string;
     /**
-     * The ID of the document to update. Use whole-string JSONata templates to reference IDs (e.g., "{{trigger.doc.id}}" or "{{steps.previousStep.output.id}}")
+     * The ID of the document to update. Use whole-string JSONata templates to reference IDs (e.g., "{{trigger.doc.id}}" or "{{steps.previousStep.output.id}}"). A relationship value works as it is, whether it is an ID or the populated document
      */
     id: string;
     /**
@@ -3693,7 +3693,7 @@ export interface TaskDeleteDocument {
      */
     collectionSlug: string;
     /**
-     * The ID of a specific document to delete. Use a whole-string JSONata template (e.g., "{{trigger.doc.id}}"). Leave empty to delete multiple.
+     * The ID of a specific document to delete. Use a whole-string JSONata template (e.g., "{{trigger.doc.id}}"). A relationship value works as it is, whether it is an ID or the populated document. Leave empty to delete multiple.
      */
     id?: string | null;
     /**
