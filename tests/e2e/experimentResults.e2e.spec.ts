@@ -153,7 +153,9 @@ test.describe('experiment results', () => {
   test('a member cannot open the view or its data', async ({ page }) => {
     await signIn(page, USERS.jonas)
     await page.goto('/admin/experiment-results')
-    await expect(page).not.toHaveURL(/experiment-results/)
+    // Payload serves a custom view to anyone, so the view itself sends a member away.
+    await page.waitForURL(/\/admin\/unauthorized/)
+    await expect(page.getByRole('heading', { name: 'Experiment results' })).toHaveCount(0)
     await expect(page.getByTestId('experiment-detail')).toHaveCount(0)
     await expect(page.getByTestId('experiment-summary')).toHaveCount(0)
     const res = await page.request.get('/api/experiment-events/results?experiment=home-hero')
@@ -162,7 +164,9 @@ test.describe('experiment results', () => {
 
   test('a visitor who is not signed in is sent to the login page', async ({ page }) => {
     await page.goto('/admin/experiment-results')
-    await page.waitForURL(/\/(admin\/)?login/)
+    await page.waitForURL(/\/admin\/login/)
+    await expect(page.getByRole('heading', { name: 'Experiment results' })).toHaveCount(0)
+    await expect(page.locator('#nav-experiment-events')).toHaveCount(0)
     await expect(page.getByTestId('experiment-summary')).toHaveCount(0)
     const res = await page.request.get('/api/experiment-events/results?experiment=home-hero')
     expect(res.status()).toBe(403)

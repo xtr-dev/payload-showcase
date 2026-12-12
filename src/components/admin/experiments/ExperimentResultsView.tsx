@@ -1,7 +1,9 @@
 import { DefaultTemplate } from '@payloadcms/next/templates'
 import { Gutter, SetStepNav } from '@payloadcms/ui'
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import type { AdminViewServerProps } from 'payload'
+import { formatAdminURL } from 'payload/shared'
 
 import {
   DEFAULT_RANGE,
@@ -34,8 +36,12 @@ import './results.css'
  *
  * It renders on the server from `getExperimentReport` and shows totals only, no single event.
  * Which events are counted follows the reader's access to the events collection: all for an
- * admin, the seeded demo events for the read-only viewer. Payload itself turns away anyone who
- * may not open the admin panel before this component runs.
+ * admin, the seeded demo events for the read-only viewer.
+ *
+ * Payload does not check who opens a custom view: it serves one to members and to visitors who
+ * are not signed in, menu included. So this component decides before it renders anything. A
+ * visitor without a session goes to the admin login, and an account that may not read the events
+ * goes to the panel's "unauthorized" page, as Payload does for its own screens.
  *
  * The period and the experiment are in the URL (`?range=7|30|all&experiment=<name>`), so every
  * state of the page is a link and nothing here needs client-side JavaScript.
@@ -224,8 +230,8 @@ const Findings = ({ report }: { report: ExperimentReport }) => {
         )
       )}
       <p className="xr-muted">
-        The intervals are 95% intervals: of 20 experiments without any real difference, about one
-        still shows an interval that excludes zero. They hold for numbers that are read once.
+        These are 95% intervals. Of 20 experiments without any real difference, about one still
+        shows an interval that excludes zero. The intervals hold for numbers that are read once.
         Looking every day and stopping at the first clear difference finds differences that are not
         there far more often than that.
       </p>
@@ -344,20 +350,30 @@ export const ExperimentResultsView = async ({
   searchParams,
 }: AdminViewServerProps) => {
   const { req, permissions, visibleEntities, locale } = initPageResult
+  const {
+    routes: { admin: adminRoute },
+    admin: { routes: adminRoutes },
+  } = req.payload.config
+  if (!req.user) {
+    const login = formatAdminURL({ adminRoute, path: adminRoutes.login })
+    redirect(`${login}?redirect=${encodeURIComponent(`${adminRoute}${RESULTS_VIEW_PATH}`)}`)
+  }
   const filter = await eventFilterFor(req)
+  if (!filter) redirect(formatAdminURL({ adminRoute, path: adminRoutes.unauthorized }))
   const query = (await searchParams) ?? {}
   const range = isRange(first(query.range)) ? (first(query.range) as Range) : DEFAULT_RANGE
-  const experiments = filter ? await listExperiments(req.payload, { filter }) : []
+  const experiments = await listExperiments(req.payload, { filter })
   const requested = first(query.experiment)
   const selected =
     requested && experiments.includes(requested) ? requested : (experiments[0] ?? null)
-  const report =
-    filter && selected ? await getExperimentReport(req.payload, selected, { filter, range }) : null
+  const report = selected
+    ? await getExperimentReport(req.payload, selected, { filter, range })
+    : null
   const href = (next: { range?: Range; experiment?: string }) => {
     const search = new URLSearchParams({ range: next.range ?? range })
     const experiment = next.experiment ?? selected
     if (experiment && experiments.length > 1) search.set('experiment', experiment)
-    return `/admin${RESULTS_VIEW_PATH}?${search.toString()}`
+    return `${adminRoute}${RESULTS_VIEW_PATH}?${search.toString()}`
   }
 
   return (
@@ -376,53 +392,47 @@ export const ExperimentResultsView = async ({
       <SetStepNav nav={[{ label: 'Experiment results' }]} />
       <Gutter className="xr">
         <h1>Experiment results</h1>
-        {!filter ? (
-          <p data-testid="results-refused">Your account may not read experiment events.</p>
-        ) : (
-          <>
-            <p className="xr-lead">
-              Visitors, conversions and conversion rate per variant of each A/B test, with what the
-              difference between the variants does and does not show.
-            </p>
-            <nav className="xr-controls" aria-label="Period">
-              {(Object.keys(RANGE_LABELS) as Range[]).map((option) => (
-                <Link
-                  key={option}
-                  href={href({ range: option })}
-                  className="xr-pill"
-                  aria-current={option === range ? 'true' : undefined}
-                  prefetch={false}
-                >
-                  {RANGE_LABELS[option]}
-                </Link>
-              ))}
-            </nav>
-            {experiments.length > 1 && (
-              <nav className="xr-controls" aria-label="Experiment">
-                {experiments.map((name) => (
-                  <Link
-                    key={name}
-                    href={href({ experiment: name })}
-                    className="xr-pill"
-                    aria-current={name === selected ? 'true' : undefined}
-                    prefetch={false}
-                  >
-                    {name}
-                  </Link>
-                ))}
-              </nav>
-            )}
-            {report ? (
-              <ExperimentDetail report={report} />
-            ) : (
-              <p className="xr-empty" data-testid="experiment-empty">
-                There is no experiment yet. A feature flag becomes an experiment when it has
-                variants; add them under Feature Flags.
-              </p>
-            )}
-            <HowItIsCounted demoDataOnly={filter.demoDataOnly} />
-          </>
+        <p className="xr-lead">
+          Visitors, conversions and conversion rate per variant of each A/B test, with what the
+          difference between the variants does and does not show.
+        </p>
+        <nav className="xr-controls" aria-label="Period">
+          {(Object.keys(RANGE_LABELS) as Range[]).map((option) => (
+            <Link
+              key={option}
+              href={href({ range: option })}
+              className="xr-pill"
+              aria-current={option === range ? 'true' : undefined}
+              prefetch={false}
+            >
+              {RANGE_LABELS[option]}
+            </Link>
+          ))}
+        </nav>
+        {experiments.length > 1 && (
+          <nav className="xr-controls" aria-label="Experiment">
+            {experiments.map((name) => (
+              <Link
+                key={name}
+                href={href({ experiment: name })}
+                className="xr-pill"
+                aria-current={name === selected ? 'true' : undefined}
+                prefetch={false}
+              >
+                {name}
+              </Link>
+            ))}
+          </nav>
         )}
+        {report ? (
+          <ExperimentDetail report={report} />
+        ) : (
+          <p className="xr-empty" data-testid="experiment-empty">
+            There is no experiment yet. A feature flag becomes an experiment when it has variants;
+            add them under Feature Flags.
+          </p>
+        )}
+        <HowItIsCounted demoDataOnly={filter.demoDataOnly} />
       </Gutter>
     </DefaultTemplate>
   )

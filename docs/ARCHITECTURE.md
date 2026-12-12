@@ -7,6 +7,7 @@ src/
   payload.config.ts          collections, globals, plugins, onInit (auto-seed)
   instrumentation.ts         boots Payload with its job crons when the Next.js server starts
   access/                    shared access helpers (isAdmin, adminOrSelf, publishedOrAdmin, ...)
+  analytics/                 experiment results: statistics, counting in SQLite, report, endpoint
   collections/               Users, Media, Workshops, Sessions, Bookings, MembershipPlans
   globals/                   Home (homepage content, incl. hero variant B), SiteSettings
   plugins/                   one file per xtr-dev plugin, see below
@@ -78,8 +79,9 @@ The Docker image cannot push a schema either: it runs the production server. Its
 data volume when there is no database, and on later starts compares the tables, columns and
 indexes of the database on the volume with the template's. A column the template has and the
 volume lacks is added in place when no stored row can be affected: the table exists and the column
-is optional and not a relationship, like the two columns above. That happens with every value of
-`ON_SCHEMA_CHANGE`. For any other difference it logs
+is optional and not a relationship, like the two columns above. An index the volume lacks is
+created when it is not unique and its columns exist, like the one on `experiment_events` that
+the experiment results query by. Both happen with every value of `ON_SCHEMA_CHANGE`. For any other difference it logs
 each one and, depending on `ON_SCHEMA_CHANGE`, stops the container (the default), reseeds from
 the template or starts anyway. So after an upgrade that changes the schema the container says
 what is missing instead of answering 500 on every page. See "Run with Docker" in the README.
@@ -108,14 +110,14 @@ Each of the six plugins has its own files, so work on two plugins does not meet 
 **Only edit the files for your plugin.** If you need a change in a shared file, keep it minimal
 and mention it in your PR.
 
-| Plugin        | Config                         | Seed                        | Tests                                                            | Showcase                                           | Site touchpoints (owned)                                                                                                 |
-| ------------- | ------------------------------ | --------------------------- | ---------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| billing       | `src/plugins/billing.ts`       | `src/seed/billing.ts`       | `tests/int/billing.int.spec.ts`, `tests/e2e/billing.e2e.spec.ts` | `src/app/(frontend)/showcase/sections/Billing.tsx` | `src/lib/checkout.ts`, `src/components/billing/*`, `checkout/return`, `account/invoices`, `account/sections/Billing.tsx` |
-| mailing       | `src/plugins/mailing.ts`       | `src/seed/mailing.ts`       | `tests/{int,e2e}/mailing.*`                                      | `…/sections/Mailing.tsx`                           | `src/app/(frontend)/account/sections/settings/Newsletter.tsx`                                                            |
-| notifications | `src/plugins/notifications.ts` | `src/seed/notifications.ts` | `tests/{int,e2e}/notifications.*`                                | `…/sections/Notifications.tsx`                     | `account/sections/Notifications.tsx`, `account/sections/settings/Push.tsx`, `src/components/layout/NotificationBell.tsx` |
-| feature-flags | `src/plugins/featureFlags.ts`  | `src/seed/featureFlags.ts`  | `tests/{int,e2e}/featureFlags.*`                                 | `…/sections/FeatureFlags.tsx`                      | `src/lib/flags.ts`, `src/components/booking/BookingFlowV2.tsx`                                                           |
-| automation    | `src/plugins/automation.ts`    | `src/seed/automation.ts`    | `tests/{int,e2e}/automation.*`                                   | `…/sections/Automation.tsx`                        | (workflows live in the seed)                                                                                             |
-| ecommerce     | `src/plugins/ecommerce.ts`     | `src/seed/ecommerce.ts`     | `tests/{int,e2e}/ecommerce.*`                                    | `…/sections/Ecommerce.tsx`                         | `src/lib/shop.ts`, `src/components/shop/*`, `src/app/(frontend)/shop/*`, `account/sections/Orders.tsx`                   |
+| Plugin        | Config                         | Seed                                                       | Tests                                                                                       | Showcase                                           | Site touchpoints (owned)                                                                                                 |
+| ------------- | ------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| billing       | `src/plugins/billing.ts`       | `src/seed/billing.ts`                                      | `tests/int/billing.int.spec.ts`, `tests/e2e/billing.e2e.spec.ts`                            | `src/app/(frontend)/showcase/sections/Billing.tsx` | `src/lib/checkout.ts`, `src/components/billing/*`, `checkout/return`, `account/invoices`, `account/sections/Billing.tsx` |
+| mailing       | `src/plugins/mailing.ts`       | `src/seed/mailing.ts`                                      | `tests/{int,e2e}/mailing.*`                                                                 | `…/sections/Mailing.tsx`                           | `src/app/(frontend)/account/sections/settings/Newsletter.tsx`                                                            |
+| notifications | `src/plugins/notifications.ts` | `src/seed/notifications.ts`                                | `tests/{int,e2e}/notifications.*`                                                           | `…/sections/Notifications.tsx`                     | `account/sections/Notifications.tsx`, `account/sections/settings/Push.tsx`, `src/components/layout/NotificationBell.tsx` |
+| feature-flags | `src/plugins/featureFlags.ts`  | `src/seed/featureFlags.ts`, `src/seed/experimentEvents.ts` | `tests/{int,e2e}/featureFlags.*`, `tests/int/experiment-*`, `tests/e2e/experimentResults.*` | `…/sections/FeatureFlags.tsx`                      | `src/lib/flags.ts`, `src/components/booking/BookingFlowV2.tsx`, `src/analytics/*`, `src/components/admin/experiments/*`  |
+| automation    | `src/plugins/automation.ts`    | `src/seed/automation.ts`                                   | `tests/{int,e2e}/automation.*`                                                              | `…/sections/Automation.tsx`                        | (workflows live in the seed)                                                                                             |
+| ecommerce     | `src/plugins/ecommerce.ts`     | `src/seed/ecommerce.ts`                                    | `tests/{int,e2e}/ecommerce.*`                                                               | `…/sections/Ecommerce.tsx`                         | `src/lib/shop.ts`, `src/components/shop/*`, `src/app/(frontend)/shop/*`, `account/sections/Orders.tsx`                   |
 
 ### Conventions
 
@@ -171,6 +173,37 @@ and mention it in your PR.
 - **Generated files.** `src/payload-types.ts` and `src/app/(payload)/admin/importMap.js` will
   conflict between branches. Resolve by taking either side and rerunning `pnpm generate:types`
   and `pnpm generate:importmap`. Resolve `pnpm-lock.yaml` conflicts with `pnpm install`.
+
+## Experiment results
+
+The homepage hero A/B test stores an `experiment-events` document per visitor for the first
+exposure and the first click on the hero's button (`recordExperimentEvent` in
+`src/lib/experiments.ts`). The admin panel sums these up at `/admin/experiment-results`. The code
+is a prototype for an analytics plugin and is laid out so that it can move:
+[`analytics-plugin-notes.md`](analytics-plugin-notes.md) has the design.
+
+- `src/analytics/stats.ts` holds the statistics as pure functions: the Wilson interval on a
+  conversion rate, Newcombe's interval on the difference between two rates, the thresholds below
+  which nothing is compared, and the chi-square check of the observed split against the
+  configured weights.
+- `src/analytics/types.ts` defines `ExperimentAggregator` and how an exposure, a visitor and a
+  conversion are counted. `src/analytics/sqlite.ts` is the SQLite implementation: it groups in
+  the database by variant and UTC day and never loads the events. The compound index on
+  (`experiment`, `type`, `createdAt`) serves its queries.
+- `src/analytics/results.ts` builds the report from the counts, the flag's variants and the
+  statistics. `eventFilterFor` takes the reader's rule from the read access of the events
+  collection: an admin counts every event, the read-only viewer the seeded ones, and anyone else
+  is refused. `src/analytics/endpoint.ts` serves the same report as JSON at
+  `GET /api/experiment-events/results`.
+- `src/components/admin/experiments/` is the page: a server component, two SVG line charts and
+  an interval plot without a charting library, and a table under each chart. Payload serves a
+  custom view to anyone, so the component redirects a visitor without a session to the login
+  and a member to the "unauthorized" page before it renders. Payload has no
+  setting that puts a custom view in a menu group, so `ResultsNavLink` is registered in
+  `afterNavLinks` and moves itself next to "Experiment events".
+- `src/seed/experimentEvents.ts` generates four weeks of events with a fixed random seed, dated
+  from the seed day. They are demo data, so the viewer sees them. The public table on
+  `/showcase` counts visits to the site only and leaves them out (`getExperimentResults`).
 
 ## The read-only viewer
 

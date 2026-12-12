@@ -101,6 +101,12 @@ repository that configures it.
 
 - `home-hero` is the A/B test on the homepage hero: 60% of visitors get variant A, 40% variant B.
   Each view and each click on the hero's button is stored as an experiment event.
+- The admin panel has an Experiment results page (`/admin/experiment-results`, in the menu under
+  Experiments). For each variant it shows visitors, conversions and the conversion rate with a
+  95% interval, says what the difference between the variants can and cannot support, checks the
+  observed traffic split against the configured one, and charts exposures and conversions per
+  day. The seed generates four weeks of history for it: variant B converts 2.8 points better
+  than A, and the page reports that no difference can be shown yet.
 - `gift-cards` and `shop` switch `/gift-cards` and `/shop` on and off, with their menu links.
 - `shop-free-shipping-banner` shows a promo banner on `/shop`.
 - `new-booking-flow` is a rollout: half of the members get a new booking form.
@@ -181,7 +187,8 @@ admin can.
 
 The viewer is the admin login for visitors of a public demo. Signed in as the viewer, you can
 open every screen of the admin panel: the workflow builder and the run history, the feature
-flags, the email templates and the Dev outbox, payments and invoices, orders and products. A bar
+flags and the experiment results, the email templates and the Dev outbox, payments and invoices,
+orders and products. A bar
 at the top says that the account is read-only.
 
 The viewer cannot:
@@ -198,7 +205,8 @@ The viewer cannot:
   orders, carts, payments, invoices, refunds, emails, the Dev outbox, notifications, push and
   channel subscriptions, experiment events, workflow runs) the viewer sees the documents the seed
   made and none that were created afterwards. That holds for lists, single documents, related
-  documents shown inside another one, and search. The seeded members are fictional. The viewer
+  documents shown inside another one, search, and the totals on the Experiment results page,
+  which count the seeded events only. The seeded members are fictional. The viewer
   does not read the job queue at all.
 
 The one thing the viewer stores is its own list settings in the panel (columns, sort order,
@@ -334,7 +342,8 @@ the volume lacks. The container compares the two before it starts the server. It
 optional column to an existing table itself, which changes no stored row, and logs that it did.
 The server then fills what it needs in such a column when it starts (for example the search
 text of products that the shop's search reads).
-It does this with every value of `ON_SCHEMA_CHANGE`. That variable decides what happens when
+It also creates a new index that is not unique, which only makes queries faster.
+It does both with every value of `ON_SCHEMA_CHANGE`. That variable decides what happens when
 other differences remain, which the container logs one by one:
 
 | Value            | What happens                                                                                              |

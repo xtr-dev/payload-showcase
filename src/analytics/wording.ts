@@ -75,14 +75,14 @@ export const splitSentence = (split: SplitCheck, observed: string, configured: s
       return 'There are too few visitors to check the observed split against the configured one.'
     case 'ok':
       return (
-        `The observed split (${observed}) fits the configured one (${configured}): with ` +
+        `The observed split (${observed}) fits the configured one (${configured}). With ` +
         `working tracking, chance alone gives a split at least this uneven ${chance(split.pValue)}.`
       )
     case 'mismatch':
       return (
         `The observed split (${observed}) does not fit the configured one (${configured}). ` +
         'Chance alone gives a split this uneven in fewer than 1 of 1,000 experiments, so ' +
-        'something else is at work: usually one variant fails to record its visitors, or the ' +
+        'something else is at work. Usually one variant fails to record its visitors, or the ' +
         'weights were changed while the experiment ran. Do not read the conversion rates ' +
         'until that is explained.'
       )
