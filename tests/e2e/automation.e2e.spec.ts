@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-import { signIn, USERS } from '../helpers/e2e'
+import { createMember, createSession, signIn, USERS } from '../helpers/e2e'
 
 /**
  * End-to-end tests for the @xtr-dev/payload-automation integration, against the seeded
@@ -26,14 +26,14 @@ test.describe('Automation (payload-automation)', () => {
   test('an admin confirms a booking and the run shows up in the history', async ({ page }) => {
     await signIn(page, USERS.admin, '/showcase')
 
-    // A booking of the admin's own, so the seeded members' bookings (which the billing spec
-    // pays) stay untouched. Admins may create bookings through the REST API.
-    const me = (await (await page.request.get('/api/users/me')).json()) as { user: { id: number } }
-    const sessions = (await (
-      await page.request.get('/api/sessions?sort=-startsAt&limit=1&depth=0')
-    ).json()) as { docs: Array<{ id: number }> }
+    // A booking for a member and in a session that this test creates: the seeded members'
+    // bookings (which the billing spec pays) stay untouched, and neither the one-seat-per-member
+    // rule nor the session's capacity can refuse the booking when the test runs again. Admins may
+    // create bookings through the REST API.
+    const member = await createMember(page.request, 'Ada Automation')
+    const session = await createSession(page.request, 'mugs-handles')
     const created = await page.request.post('/api/bookings', {
-      data: { session: sessions.docs[0].id, member: me.user.id, status: 'pending' },
+      data: { session, member, status: 'pending' },
     })
     expect(created.status()).toBe(201)
     const bookingId = ((await created.json()) as { doc: { id: number } }).doc.id
