@@ -36,8 +36,9 @@ export default async function LoginPage({
     )
   }
 
-  // The admin's work is in the admin panel, so that is where the picker sends them, unless the
-  // visitor was on their way to a page that asked them to sign in first.
+  // The admin's and the read-only viewer's work is in the admin panel, so that is where the
+  // picker sends them, unless the visitor was on their way to a page that asked them to sign in
+  // first.
   const cameFromAPage = safeNext(params.next, '') !== ''
   return (
     <AuthShell

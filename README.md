@@ -30,37 +30,97 @@ every write. Use `FULL` for a site with real orders and payments.
 
 ## Demo logins
 
-The seed creates three accounts. Their passwords are public, so treat a site that has them as a
+The seed creates four accounts. Their passwords are public, so treat a site that has them as a
 demo. `pnpm seed` refuses to run when `NODE_ENV=production`.
 
-| Role   | Name         | Email             | Password      | In the demo data                                                                                           |
-| ------ | ------------ | ----------------- | ------------- | ---------------------------------------------------------------------------------------------------------- |
-| Member | Mara Visser  | `mara@kiln.test`  | `kiln-member` | An active Studio Member membership, two bookings (one still to pay), unread notifications, the newsletter. |
-| Member | Jonas de Wit | `jonas@kiln.test` | `kiln-member` | One paid booking, after a card payment that was declined. No membership.                                   |
-| Admin  | Ilse Bakker  | `admin@kiln.test` | `kiln-admin`  | Access to the admin panel at `/admin`.                                                                     |
+| Role   | Name         | Email              | Password      | In the demo data                                                                                           |
+| ------ | ------------ | ------------------ | ------------- | ---------------------------------------------------------------------------------------------------------- |
+| Member | Mara Visser  | `mara@kiln.test`   | `kiln-member` | An active Studio Member membership, two bookings (one still to pay), unread notifications, the newsletter. |
+| Member | Jonas de Wit | `jonas@kiln.test`  | `kiln-member` | One paid booking, after a card payment that was declined. No membership.                                   |
+| Viewer | Pim Jansen   | `viewer@kiln.test` | `kiln-viewer` | Read-only access to the admin panel at `/admin`.                                                           |
+| Admin  | Ilse Bakker  | `admin@kiln.test`  | `kiln-admin`  | Full access to the admin panel. On a public site, set `ADMIN_PASSWORD` to replace this password.           |
 
-Nobody has to type these. `/login` shows a dropdown of the three accounts and a "Sign in as"
-button, which logs in through Payload's normal login endpoint with the password above. A member
-lands in the account area, or on the page that sent them to `/login`. The admin lands in the
-admin panel; the account area has an "Admin panel" button for the way back. The admin panel's own
-login screen at `/admin/login` shows the admin's email and password above its form.
+Nobody has to type these. `/login` shows a dropdown of the accounts and a "Sign in as" button,
+which logs in through Payload's normal login endpoint with the password above. A member lands in
+the account area, or on the page that sent them to `/login`. The viewer and the admin land in
+the admin panel. The admin panel's own login screen at `/admin/login` shows the viewer's email
+and password above its form, and the admin's while that login is public.
 
 Under the dropdown, "Sign in with another account" opens the email and password form
 (`/login?form=manual`) and "create your own" opens `/register`. Registering is part of the demo:
 it sends the welcome email, which appears on `/mailbox`.
 
-Two variables change this. Both are read by the running server, so they also work on a built
-image without a rebuild.
+The members and the viewer are shared by everyone who visits the demo. A visitor signed in as
+one of them cannot change its name, email or password or delete it, "forgot password" is refused
+for these accounts, and wrong passwords do not lock them. An account a visitor registers is
+their own and has none of these limits.
 
-| Variable                        | Effect                                                                                                                  |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `DEMO_LOGIN_PICKER=false`       | `/login` is the email and password form only, and `/admin/login` shows no login. Set this on a site that is not a demo. |
-| `DEMO_LOGIN_PICKER_ADMIN=false` | The dropdown lists the members only, and `/admin/login` shows no login. The admin signs in with the form.               |
+### The viewer
+
+The viewer is the admin login for visitors of a public demo. Signed in as the viewer, you can
+open every screen of the admin panel: the workflow builder and the run history, the feature
+flags, the email templates and the outbox, payments and invoices, orders and products. A bar at
+the top says that the account is read-only.
+
+The viewer cannot:
+
+- create, change, delete, publish, unpublish, duplicate or restore a document, change a global or
+  upload a file, through the panel, REST, GraphQL or the Local API with `overrideAccess: false`;
+- use an endpoint that does something: refund a booking or an order, pay or refund through the
+  test provider, preview an email template, mark a notification read, call the kiln alert webhook,
+  run the job queues, request a password reset;
+- book, order, join a membership or change a setting on the site itself;
+- read what other visitors entered. In the collections that hold personal data (users, bookings,
+  orders, carts, payments, invoices, refunds, emails, the outbox, notifications, push and channel
+  subscriptions, experiment events, workflow runs) the viewer sees the documents the seed made
+  and none that were created afterwards. That holds for lists, single documents, related
+  documents shown inside another one, and search. The seeded members are fictional. The viewer
+  does not read the job queue at all.
+
+The one thing the viewer stores is its own list settings in the panel (columns, sort order,
+page size), which every visitor signed in as the viewer shares.
+
+Because only seeded documents are shown, the viewer's lists do not grow while the demo runs: an
+order that a visitor places appears for the admin and not for the viewer.
+
+### Variables
+
+These are read by the running server, so they also work on a built image without a rebuild.
+
+| Variable                        | Effect                                                                                                                                                                                   |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_PASSWORD=<password>`     | On every start the admin gets this password and its open sessions end. The admin is no longer in the dropdown or on `/admin/login`. See [Running a public demo](#running-a-public-demo). |
+| `DEMO_LOGIN_PICKER=false`       | `/login` is the email and password form only, and `/admin/login` shows no login. Set this on a site that is not a demo.                                                                  |
+| `DEMO_LOGIN_PICKER_ADMIN=false` | Without `ADMIN_PASSWORD`: the dropdown and `/admin/login` leave the admin out. The admin signs in with the form, with the public password.                                               |
 
 The dropdown lists an account only while a user with that email and role exists, so a database
 that was never seeded gets the form without setting anything. It cannot tell that a password was
 changed. Choosing such an account shows a message that the password was changed on this site,
 with a link to the form. The page sends the listed accounts' seeded passwords to the browser.
+
+### Running a public demo
+
+Set `ADMIN_PASSWORD` to a long random value, for example `openssl rand -base64 24`. Without it
+the admin's password is the one in the table above, and anyone who signs in with it reads every
+visitor's name, email and address and can change or delete everything. The server logs a warning
+at every start while that is the case.
+
+With the variable set:
+
+- The server gives the admin that password each time it starts, before it answers a request. A
+  reset of the demo data brings the public password back in the database, and the start that
+  follows replaces it again.
+- `/login` offers the two members and the viewer, and `/admin/login` shows the viewer's login.
+  The admin signs in with the email and password form.
+- The value is stored as a salted hash, like any Payload password, and is not written to the log.
+
+A database that an earlier version of the site made has no viewer account, and none of its
+documents count as demo data. The site runs on it, and the dropdown lists the accounts that
+exist. Reset the demo data once to get the viewer: with Docker, start the container once with
+`RESEED_ON_START=true`, which deletes the database and the uploads.
+
+Taking the variable away again leaves the admin with the last password it had. To get the public
+one back, reset the demo data.
 
 The shop needs no login: guests can check out too. Discount codes to try: `WELCOME10` (10% off),
 `FREESHIP` (free shipping) and `STUDIO5` (€5 off from €40, once per signed-in member).
@@ -107,9 +167,18 @@ docker run -p 3000:3000 -v kiln-data:/data -e PAYLOAD_SECRET=<long random string
 ```
 
 Generate the secret once with `openssl rand -hex 32`. The site is then at http://localhost:3000
-with the [demo logins](#demo-logins) above. Those logins are public and `/login` offers them in a
-dropdown, so on a server that others can reach, change the admin's password, or set
-`DEMO_LOGIN_PICKER=false` and change all three.
+with the [demo logins](#demo-logins) above, the admin's included: the container logs a warning
+that the admin login is public. On a server that others can reach, also pass the admin's own
+password:
+
+```sh
+docker run -p 3000:3000 -v kiln-data:/data \
+  -e PAYLOAD_SECRET=<long random string> -e ADMIN_PASSWORD=<another one> kiln-showcase
+```
+
+The image holds the demo data with the public admin password. `ADMIN_PASSWORD` is applied when
+the server starts, after the container has copied or replaced the demo data, so it also holds
+after `RESEED_ON_START=true`. See [Running a public demo](#running-a-public-demo).
 
 Everything the site stores is in `/data`, so mount a volume there:
 

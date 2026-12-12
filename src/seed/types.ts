@@ -6,6 +6,8 @@ import type { Booking, MembershipPlan, Session, User, Workshop } from '@/payload
  */
 export interface SeedContext {
   admin: User
+  /** The read-only demo account for the admin panel. */
+  viewer: User
   members: User[]
   workshops: Workshop[]
   sessions: Session[]

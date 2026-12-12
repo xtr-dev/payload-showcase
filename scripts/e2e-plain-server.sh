@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts a second production server for the Playwright suite, with the demo account picker
-# switched off (DEMO_LOGIN_PICKER=false), on E2E_PLAIN_PORT (default 3101).
+# switched off (DEMO_LOGIN_PICKER=false) and the admin's password taken from ADMIN_PASSWORD, on
+# E2E_PLAIN_PORT (default 3101).
 #
 # The variable is read by the running server, so testing the switch takes a server of its own.
 # This one reuses the build and serves the copy of the seeded database that
@@ -22,5 +23,7 @@ export SQLITE_SYNCHRONOUS=NORMAL
 # Only pages are requested from this server, so it has no mail or workflows to process.
 export DISABLE_JOBS_AUTORUN=true
 export DEMO_LOGIN_PICKER=false
+# The admin gets a password of its own here, for the test that the public one stops working.
+export ADMIN_PASSWORD="e2e-private-admin-password"
 
 exec pnpm start --port "${E2E_PLAIN_PORT:-3101}"

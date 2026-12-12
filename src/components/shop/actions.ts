@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { cookies } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentUser, refuseViewer, VIEWER_REFUSAL } from '@/lib/auth'
 import { siteOrigin } from '@/lib/checkout'
 import { getVisitorId, isEnabled } from '@/lib/flags'
 import { ORDER_GRANT_COOKIE, orderGrantCookie, verifyOrderGrant } from '@/lib/orderLinks'
@@ -51,6 +51,7 @@ export async function addToCartAction(
   _prev: CartFormState,
   formData: FormData,
 ): Promise<CartFormState> {
+  if (await refuseViewer()) return { error: VIEWER_REFUSAL }
   try {
     const sessionId = await cartSession()
     await addToCart(await getPayloadClient(), sessionId, {
@@ -71,6 +72,7 @@ export async function updateCartLineAction(
   _prev: CartFormState,
   formData: FormData,
 ): Promise<CartFormState> {
+  if (await refuseViewer()) return { error: VIEWER_REFUSAL }
   try {
     const sessionId = await cartSession()
     await setCartLineQuantity(await getPayloadClient(), sessionId, {
@@ -118,6 +120,7 @@ export async function placeOrderAction(
   _prev: CheckoutFormState,
   formData: FormData,
 ): Promise<CheckoutFormState> {
+  if (await refuseViewer()) return { error: VIEWER_REFUSAL }
   const values: CheckoutValues = {}
   for (const field of CHECKOUT_FIELDS) {
     const value = formData.get(field)
@@ -158,6 +161,7 @@ export async function placeOrderAction(
  * cookie of the browser that placed it, or as the signed-in member; see `getOrderForVisitor`.
  */
 export async function restoreCartAction(formData: FormData): Promise<void> {
+  if (await refuseViewer()) redirect('/admin')
   const sessionId = await cartSession()
   const payload = await getPayloadClient()
   const orderNumber = formData.get('orderNumber')

@@ -2,7 +2,7 @@
 
 import { redirect } from 'next/navigation'
 
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentUser, refuseViewer, VIEWER_REFUSAL } from '@/lib/auth'
 import { beginBookingCheckout } from '@/lib/checkout'
 import { getPayloadClient } from '@/lib/payload'
 
@@ -18,6 +18,7 @@ export async function reserveSeat(
   _prev: BookingFormState,
   formData: FormData,
 ): Promise<BookingFormState> {
+  if (await refuseViewer()) return { error: VIEWER_REFUSAL }
   const sessionId = Number(formData.get('sessionId'))
   const user = await getCurrentUser()
   if (!user) redirect(`/login?next=${encodeURIComponent(`/book/${sessionId}`)}`)

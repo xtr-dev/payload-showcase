@@ -34,6 +34,7 @@ const atDaysFromNow = (inDays: number, hourUtc: number): string => {
 
 export const seedCore = async (payload: Payload): Promise<SeedContext> => {
   const admin = await payload.create({ collection: 'users', data: { ...SEED_USERS.admin } })
+  const viewer = await payload.create({ collection: 'users', data: { ...SEED_USERS.viewer } })
 
   const plans = []
   for (const plan of MEMBERSHIP_PLANS) {
@@ -211,5 +212,5 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
     },
   })
 
-  return { admin, members, workshops, sessions, bookings, plans }
+  return { admin, viewer, members, workshops, sessions, bookings, plans }
 }

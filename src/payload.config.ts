@@ -5,6 +5,7 @@ import { buildConfig } from 'payload'
 import sharp from 'sharp'
 import { fileURLToPath } from 'url'
 
+import { closeForViewer } from './access/viewer'
 import { Bookings } from './collections/Bookings'
 import { Media } from './collections/Media'
 import { MembershipPlans } from './collections/MembershipPlans'
@@ -14,11 +15,13 @@ import { Workshops } from './collections/Workshops'
 import { Home } from './globals/Home'
 import { SiteSettings } from './globals/SiteSettings'
 import { plugins } from './plugins'
-import { seedIfEmpty } from './seed/onInit'
+import { onInit } from './seed/onInit'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
 
+// `closeForViewer` works on the finished config, so it also covers what the plugins and Payload
+// itself add: see src/access/viewer.ts.
 export default buildConfig({
   serverURL: process.env.NEXT_PUBLIC_SERVER_URL || '',
   admin: {
@@ -38,6 +41,7 @@ export default buildConfig({
     },
     components: {
       beforeLogin: ['@/components/admin/DemoLoginHint#DemoLoginHint'],
+      header: ['@/components/admin/ReadOnlyNotice#ReadOnlyNotice'],
     },
   },
   collections: [Users, Media, Workshops, Sessions, Bookings, MembershipPlans],
@@ -60,5 +64,5 @@ export default buildConfig({
   }),
   sharp,
   plugins,
-  onInit: seedIfEmpty,
-})
+  onInit,
+}).then(closeForViewer)

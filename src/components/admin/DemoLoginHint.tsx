@@ -3,17 +3,31 @@ import type { Payload } from 'payload'
 import { getDemoAccounts } from '@/lib/demoAccounts'
 
 /**
- * Shows the seeded admin's login above the admin panel's login form. Renders nothing when the
- * demo account picker is off, when the admin is left out of it, or when that account does not
- * exist. Registered as `admin.components.beforeLogin` in src/payload.config.ts.
+ * Shows the demo logins for the admin panel above its login form: the read-only viewer, and the
+ * admin while that login is public (no ADMIN_PASSWORD, and not left out with
+ * DEMO_LOGIN_PICKER_ADMIN). Renders nothing when the demo account picker is off or the accounts
+ * do not exist. Registered as `admin.components.beforeLogin` in src/payload.config.ts.
  */
 export const DemoLoginHint = async ({ payload }: { payload: Payload }) => {
-  const admin = (await getDemoAccounts(payload)).find((account) => account.role === 'admin')
-  if (!admin) return null
+  const accounts = await getDemoAccounts(payload)
+  const viewer = accounts.find((account) => account.role === 'viewer')
+  const admin = accounts.find((account) => account.role === 'admin')
+  if (!viewer && !admin) return null
   return (
-    <p data-testid="demo-login-hint" style={{ marginBottom: '1.5rem' }}>
-      This is a demo. Sign in with <code>{admin.email}</code> and password{' '}
-      <code>{admin.password}</code>.
-    </p>
+    <div data-testid="demo-login-hint" style={{ marginBottom: '1.5rem' }}>
+      {viewer && (
+        <p>
+          This is a demo. Sign in with <code>{viewer.email}</code> and password{' '}
+          <code>{viewer.password}</code> to look around. That account is read-only and shows the
+          demo data.
+        </p>
+      )}
+      {admin && (
+        <p style={{ marginTop: viewer ? '0.75rem' : 0 }}>
+          {viewer ? 'To change things, sign in' : 'This is a demo. Sign in'} with{' '}
+          <code>{admin.email}</code> and password <code>{admin.password}</code>.
+        </p>
+      )}
+    </div>
   )
 }

@@ -14,6 +14,7 @@ test.describe('demo account picker', () => {
     await expect(picker.getByRole('option')).toHaveText([
       'Mara Visser, member',
       'Jonas de Wit, member',
+      'Pim Jansen, admin panel, read-only',
       'Ilse Bakker, admin',
     ])
     await expect(picker).toHaveAccessibleDescription(/active Studio Member membership/)
@@ -22,6 +23,9 @@ test.describe('demo account picker', () => {
     await picker.selectOption({ label: 'Jonas de Wit, member' })
     await expect(picker).toHaveAccessibleDescription(/one paid booking and no membership/)
     await expect(page.getByRole('button', { name: 'Sign in as Jonas' })).toBeVisible()
+
+    await picker.selectOption({ label: 'Pim Jansen, admin panel, read-only' })
+    await expect(picker).toHaveAccessibleDescription(/cannot change anything/)
 
     await picker.selectOption({ label: 'Ilse Bakker, admin' })
     await expect(picker).toHaveAccessibleDescription(/Payload admin panel/)
@@ -88,11 +92,21 @@ test.describe('demo account picker', () => {
     await page.waitForURL(/\/admin$/)
   })
 
-  test('shows the demo admin login on the admin panel’s own login screen', async ({ page }) => {
+  test('takes the viewer to the admin panel, which says that it is read-only', async ({ page }) => {
+    // The only test that logs the viewer in on the login page (see createSeededSessions).
+    await signInWithPicker(page, USERS.viewer)
+    await page.waitForURL(/\/admin$/)
+    await expect(page.getByTestId('read-only-notice')).toContainText('Read-only demo account')
+    await expect(page.getByRole('link', { name: 'Workflows' }).first()).toBeVisible()
+  })
+
+  test('shows the viewer’s login on the admin panel’s own login screen, and the admin’s while it is public', async ({
+    page,
+  }) => {
     await page.goto('/admin/login')
-    await expect(page.getByTestId('demo-login-hint')).toHaveText(
-      'This is a demo. Sign in with admin@kiln.test and password kiln-admin.',
-    )
+    const hint = page.getByTestId('demo-login-hint')
+    await expect(hint).toContainText('viewer@kiln.test and password kiln-viewer')
+    await expect(hint).toContainText('admin@kiln.test and password kiln-admin')
   })
 })
 
@@ -135,5 +149,6 @@ test.describe('with the picker switched off', () => {
     await expect(page.getByLabel('Email')).toBeVisible()
     await expect(page.getByTestId('demo-login-hint')).toHaveCount(0)
     expect(await page.content()).not.toContain(USERS.admin.password)
+    expect(await page.content()).not.toContain(USERS.viewer.password)
   })
 })

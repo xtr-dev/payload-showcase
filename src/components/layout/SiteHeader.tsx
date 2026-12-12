@@ -1,3 +1,4 @@
+import { isViewerUser } from '@/access'
 import { ButtonLink } from '@/components/ui'
 import { getCurrentUser } from '@/lib/auth'
 import { getVisitorId, isEnabled } from '@/lib/flags'
@@ -21,6 +22,11 @@ export const SiteHeader = async () => {
   const cartSession = shop ? toCartSession(visitorId) : null
   const cartCount = cartSession ? await getCartCount(payload, cartSession) : 0
   const cartLink = cartCount > 0 ? { href: '/shop/cart', label: `Cart (${cartCount})` } : null
+
+  // The read-only viewer has no studio account; its button leads to the admin panel instead.
+  const accountLink = isViewerUser(user)
+    ? { href: '/admin', label: 'Admin panel' }
+    : { href: '/account', label: 'My studio' }
 
   const links = [
     { href: '/workshops', label: 'Workshops' },
@@ -57,9 +63,9 @@ export const SiteHeader = async () => {
             )}
             {user ? (
               <>
-                <NotificationBell user={user} />
-                <ButtonLink href="/account" variant="outline" size="sm">
-                  My studio
+                {!isViewerUser(user) && <NotificationBell user={user} />}
+                <ButtonLink href={accountLink.href} variant="outline" size="sm">
+                  {accountLink.label}
                 </ButtonLink>
               </>
             ) : (
@@ -86,9 +92,7 @@ export const SiteHeader = async () => {
                 {[
                   ...links,
                   ...(cartLink ? [cartLink] : []),
-                  user
-                    ? { href: '/account', label: 'My studio' }
-                    : { href: '/login', label: 'Sign in' },
+                  user ? accountLink : { href: '/login', label: 'Sign in' },
                 ].map((l) => (
                   <li key={l.href}>
                     <NavLink href={l.href} className="block px-3 py-2.5 text-base">
