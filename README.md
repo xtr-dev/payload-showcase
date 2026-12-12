@@ -67,8 +67,10 @@ The viewer cannot:
 - create, change, delete, publish, unpublish, duplicate or restore a document, change a global or
   upload a file, through the panel, REST, GraphQL or the Local API with `overrideAccess: false`;
 - use an endpoint that does something: refund a booking or an order, pay or refund through the
-  test provider, preview an email template, mark a notification read, call the kiln alert webhook,
-  run the job queues, request a password reset;
+  test provider, mark a notification read, call the kiln alert webhook, run the job queues,
+  request a password reset;
+- have the server render an email template of its own. The preview on a template's page shows
+  the viewer the saved template with its saved sample variables;
 - book, order, join a membership or change a setting on the site itself;
 - read what other visitors entered. In the collections that hold personal data (users, bookings,
   orders, carts, payments, invoices, refunds, emails, the outbox, notifications, push and channel
@@ -215,13 +217,14 @@ the volume lacks. The container compares the two before it starts the server. It
 optional column to an existing table itself, which changes no stored row, and logs that it did.
 The server then fills what it needs in such a column when it starts (for example the search
 text of products that the shop's search reads).
-For every other difference it logs what differs and follows `ON_SCHEMA_CHANGE`:
+It does this with every value of `ON_SCHEMA_CHANGE`. That variable decides what happens when
+other differences remain, which the container logs one by one:
 
 | Value            | What happens                                                                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
 | `fail` (default) | The container exits and the data is untouched. Add what the log lists by hand, or pick one of the others. |
 | `reseed`         | The old database and media move to `/data/before-reseed/` and the site starts from the demo data.         |
-| `ignore`         | The site starts as it is, with no column added. Pages that use what is missing answer 500.                |
+| `ignore`         | The site starts on the database as it is. Pages that use what the log lists as missing answer 500.        |
 
 Use `reseed` for a demo whose data may be thrown away.
 

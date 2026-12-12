@@ -14,13 +14,14 @@
  *   template (every later start);
  * - adds the columns a newer version of the site introduced, when they can be added without
  *   touching a stored row: optional columns of tables the database already has (payload-ecommerce
- *   0.6 added `carts_items.title` this way). Not with ON_SCHEMA_CHANGE=ignore;
+ *   0.6 added `carts_items.title` this way). It does so whatever ON_SCHEMA_CHANGE says;
  * - lists the differences that remain and follows ON_SCHEMA_CHANGE:
  *     fail    (default) exit without starting the server, so the data is untouched and the
  *             problem is visible instead of every page failing;
  *     reseed  move the old database and media to `before-reseed/` in the data directory and
  *             start from the template;
- *     ignore  start anyway, for a database whose schema was changed by hand on purpose.
+ *     ignore  start anyway, for a database whose schema was changed by hand on purpose. Pages
+ *             that use what is still missing answer 500.
  *
  * RESEED_ON_START=true replaces the database and media with the template on every start, without
  * a backup.
@@ -368,13 +369,11 @@ const main = () => {
 
   let differences
   try {
-    if (mode !== 'ignore') {
-      const added = addOptionalColumns(dataFile)
-      if (added.length > 0) {
-        log(
-          `Added to ${dataFile} what this version of the site introduced: column ${added.join(', column ')}.`,
-        )
-      }
+    const added = addOptionalColumns(dataFile)
+    if (added.length > 0) {
+      log(
+        `Added to ${dataFile} what this version of the site introduced: column ${added.join(', column ')}.`,
+      )
     }
     differences = schemaDifferences(dataFile)
   } catch (error) {
@@ -395,7 +394,7 @@ const main = () => {
     installTemplate(dataFile, mediaDir)
   } else if (mode === 'ignore') {
     log(
-      'WARNING: ON_SCHEMA_CHANGE=ignore: starting anyway. Pages that use what is missing will fail.',
+      'WARNING: ON_SCHEMA_CHANGE=ignore: starting anyway. Pages that use what is listed as missing or different will fail.',
     )
   } else {
     fail(

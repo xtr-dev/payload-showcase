@@ -6,7 +6,6 @@ import type {
   Field,
   GlobalConfig,
   Payload,
-  PayloadHandler,
   PayloadRequest,
   Plugin,
   SanitizedConfig,
@@ -14,7 +13,6 @@ import type {
 } from 'payload'
 
 import { getUser, isViewerUser, mayOpenAdminPanel } from './index'
-import { viewerTemplatePreview } from './viewerTemplatePreview'
 
 /**
  * The read-only demo account.
@@ -325,15 +323,13 @@ export const VIEWER_ENDPOINTS = new Set([
   'payload-preferences: get /:key',
   'payload-preferences: post /:key',
   'payload-preferences: delete /:key',
+  // The mailing plugin's preview on a template's page in the panel. For a user who may read
+  // templates and not edit them, which the viewer is, the plugin renders the saved template
+  // named by `id`, read with that user's access, with the template's saved sample variables. It
+  // ignores the content, subject, layout and variables in the request, so the viewer cannot
+  // have the server render a template of its own making. It stores nothing.
+  'root: post /mailing/preview-template',
 ])
-
-/**
- * Endpoints that answer the viewer with a handler of the site's instead of their own, by the
- * same key as VIEWER_ENDPOINTS.
- */
-const VIEWER_HANDLERS: Record<string, PayloadHandler> = {
-  'root: post /mailing/preview-template': viewerTemplatePreview,
-}
 
 const refusal = (): Response =>
   Response.json({ errors: [{ message: VIEWER_READ_ONLY_MESSAGE }] }, { status: 403 })
@@ -374,13 +370,9 @@ const closeEndpoints = (
   if (!endpoints) return endpoints
   return endpoints.map((endpoint) => {
     if (viewerMayCall(owner, kind, endpoint, options)) return endpoint
-    const substitute = VIEWER_HANDLERS[`${owner}: ${signature(endpoint)}`]
     return {
       ...endpoint,
-      handler: (req) => {
-        if (!isViewer(req)) return endpoint.handler(req)
-        return substitute ? substitute(req) : refusal()
-      },
+      handler: (req) => (isViewer(req) ? refusal() : endpoint.handler(req)),
     }
   })
 }

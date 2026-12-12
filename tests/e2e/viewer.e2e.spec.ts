@@ -94,11 +94,34 @@ test.describe('the viewer in the admin panel', () => {
     await expect(page.locator('table')).not.toContainText('e2e-')
   })
 
-  test('previews an email template', async ({ page }) => {
-    await page.goto(`/admin/collections/email-templates/${await firstId(page, 'email-templates')}`)
+  test('sees the rendered preview of a saved email template', async ({ page }) => {
+    const res = await page.request.get(
+      '/api/email-templates?where[slug][equals]=booking-confirmation&limit=1&depth=0',
+    )
+    const { docs } = (await res.json()) as { docs: Array<{ id: number }> }
+    const failed: string[] = []
+    page.on('response', (response) => {
+      if (response.status() >= 400) failed.push(`${response.status()} ${response.url()}`)
+    })
+    await page.goto(`/admin/collections/email-templates/${docs[0].id}`)
     await expect(page.getByRole('heading', { name: 'Preview' })).toBeVisible()
-    await expect(page.getByText('Preview failed')).toHaveCount(0)
-    await expect(page.locator('iframe').first()).toBeVisible()
+    // The mailing plugin's note for a user who reads templates and cannot edit them.
+    await expect(
+      page.getByText(
+        'You can read templates but not edit them, so this is the saved template with its saved sample variables.',
+      ),
+    ).toBeVisible()
+    // Rendered with the template's saved sample variables.
+    await expect(
+      page.getByText('Booked: Wheel Throwing for Beginners on Friday 4 December (KC-DEMO42)'),
+    ).toBeVisible()
+    await expect(page.locator('iframe[title="Email HTML preview"]')).toHaveAttribute(
+      'srcdoc',
+      /See you at the wheel, Mara/,
+    )
+    await expect(page.getByText(/Preview failed|do not have access to preview/)).toHaveCount(0)
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+    expect(failed).toEqual([])
   })
 
   test('shows the feature flag overview with every switch disabled', async ({ page }) => {
