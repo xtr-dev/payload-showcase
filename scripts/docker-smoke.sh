@@ -42,6 +42,13 @@ fail() {
   exit 1
 }
 
+# Prints the container's whole log. The checks below search it as `grep ... <<<"$(container_log)"`
+# and not through a pipe: `grep --quiet` stops reading at the first match, and with `pipefail` a
+# `docker logs` that is still writing then fails the pipeline although the line was found.
+container_log() {
+  docker logs "$NAME" 2>&1
+}
+
 # Waits until Docker reports the image's HEALTHCHECK as passing.
 wait_until_healthy() {
   local status=""
@@ -80,13 +87,13 @@ done
 # A second start must find the database from the first one and keep it.
 docker restart "$NAME" >/dev/null
 wait_until_healthy
-docker logs "$NAME" 2>&1 | grep --quiet 'Keeping the database' ||
+grep --quiet 'Keeping the database' <<<"$(container_log)" ||
   fail "the restart did not keep the database on the volume"
 echo "Healthy after a restart, database kept."
 
 # Payload logs failures at level ERROR, Next.js marks a failed request with "⨯", and
 # docker/prepare-data.mjs prefixes its own with "ERROR:".
-if docker logs "$NAME" 2>&1 | grep --extended-regexp 'ERROR|FATAL|⨯|Error:'; then
+if grep --extended-regexp 'ERROR|FATAL|⨯|Error:' <<<"$(container_log)"; then
   fail "the container log contains the error lines above"
 fi
 
@@ -124,9 +131,9 @@ docker run --detach --name "$NAME" \
   "$IMAGE" >/dev/null
 
 wait_until_healthy
-docker logs "$NAME" 2>&1 | grep --extended-regexp 'moved its dates 3[01] days forward' ||
+grep --extended-regexp 'moved its dates 3[01] days forward' <<<"$(container_log)" ||
   fail "the 30 days old demo data was installed without moving its dates"
-docker logs "$NAME" 2>&1 | grep --quiet 'demo data dated from' ||
+grep --quiet 'demo data dated from' <<<"$(container_log)" ||
   fail "the log does not say which day the demo data is dated from"
 
 # Prints "<start> <slug>" for the first session of a published workshop, read from the database
@@ -153,22 +160,23 @@ starts_at="${session%% *}"
 slug="${session#* }"
 echo "First session after installing 30 days old demo data: $starts_at ($slug)"
 # The workshop's page lists its upcoming sessions, each in a <time datetime="..."> element.
-curl --silent --fail --max-time 60 "$BASE_URL/workshops/$slug" |
-  grep --quiet --ignore-case "datetime=\"$starts_at\"" ||
+page="$(curl --silent --fail --max-time 60 "$BASE_URL/workshops/$slug")" ||
+  fail "GET /workshops/$slug failed"
+grep --quiet --ignore-case "datetime=\"$starts_at\"" <<<"$page" ||
   fail "/workshops/$slug does not list the session of $starts_at"
 echo "GET /workshops/$slug lists it."
 
 docker restart "$NAME" >/dev/null
 wait_until_healthy
-[[ "$(docker logs "$NAME" 2>&1 | grep --count 'moved its dates')" == "1" ]] ||
+[[ "$(grep --count 'moved its dates' <<<"$(container_log)")" == "1" ]] ||
   fail "the restart moved the dates of the installed data again"
-docker logs "$NAME" 2>&1 | grep --quiet 'Demo data dated from' ||
+grep --quiet 'Demo data dated from' <<<"$(container_log)" ||
   fail "the restart does not say which day the demo data is dated from"
 [[ "$(first_session)" == "$session" ]] || fail "the restart changed the first session"
 echo "Dates unchanged after a restart."
 
 # A warning from docker/prepare-data.mjs here would mean it takes the data for outdated.
-if docker logs "$NAME" 2>&1 | grep --extended-regexp 'ERROR|FATAL|\[data\] WARNING|⨯|Error:'; then
+if grep --extended-regexp 'ERROR|FATAL|\[data\] WARNING|⨯|Error:' <<<"$(container_log)"; then
   fail "the container log contains the error or warning lines above"
 fi
 
