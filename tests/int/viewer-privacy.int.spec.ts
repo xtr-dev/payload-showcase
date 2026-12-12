@@ -11,6 +11,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   DEMO_DATA_COLLECTIONS,
   DEMO_DATA_FIELD,
+  documentsWithoutMarker,
+  markDemoData,
   VIEWER_COLLECTIONS,
   VIEWER_GLOBALS,
 } from '@/access/viewer'
@@ -332,9 +334,11 @@ describe('the demo data marker', () => {
     // are in collections it does not clear.
     const before = byVisitors['push-subscriptions']
     expect(before).toHaveLength(1)
-    const { documentsWithoutMarker, markDemoData } = await import('@/access/viewer')
     const unmarked = await documentsWithoutMarker(payload)
-    expect(unmarked['push-subscriptions']).toEqual(before)
+    // Each one is listed as its id and the moment it was created.
+    expect(unmarked['push-subscriptions'].map((entry) => entry.split(' ')[0])).toEqual(
+      before.map(String),
+    )
     await markDemoData(payload, { except: unmarked })
     const push = await payload.findByID({ collection: 'push-subscriptions', id: before[0] })
     expect(push[DEMO_DATA_FIELD]).not.toBe(true)
@@ -578,5 +582,57 @@ describe('the viewer and visitors’ data', () => {
       payload.find({ collection: 'payload-jobs', user: viewer, overrideAccess: false }),
     ).rejects.toThrow(/not allowed/i)
     expect((await rest(viewerJwt, '/payload-jobs')).status).toBe(403)
+  })
+})
+
+// Runs last: it seeds the database again.
+describe('seeding a database again', () => {
+  const marked = async (collection: 'users' | 'bookings' | 'payments') =>
+    (await payload.find({ collection, limit: 1000, depth: 0, pagination: false })).docs.map(
+      (doc) => doc.demoData,
+    )
+
+  it('marks the new demo data although its ids were a visitor’s before', async () => {
+    // A database from before the marker existed: nothing in it is demo data, and the rows the
+    // seed makes after the reset get the ids of the rows it deleted.
+    for (const collection of DEMO_DATA_COLLECTIONS) {
+      await payload.db.updateMany({
+        collection,
+        data: { [DEMO_DATA_FIELD]: false },
+        where: { id: { exists: true } },
+        returning: false,
+      })
+    }
+    expect((await marked('users')).some(Boolean)).toBe(false)
+
+    await seed(payload)
+    const users = await marked('users')
+    expect(users).toHaveLength(2 + SEED_USERS.members.length)
+    expect(users.every((value) => value === true)).toBe(true)
+    for (const collection of ['bookings', 'payments'] as const) {
+      const values = await marked(collection)
+      expect(values.length, collection).toBeGreaterThan(0)
+      expect(
+        values.every((value) => value === true),
+        collection,
+      ).toBe(true)
+    }
+  })
+
+  it('leaves a document that survives the reset as it was', async () => {
+    const [survivor] = (await payload.find({ collection: 'users', limit: 1, sort: 'id' })).docs
+    await payload.db.updateMany({
+      collection: 'users',
+      data: { [DEMO_DATA_FIELD]: false },
+      where: { id: { equals: survivor.id } },
+      returning: false,
+    })
+    const before = await documentsWithoutMarker(payload)
+    expect(before.users).toHaveLength(1)
+    await markDemoData(payload, { except: before })
+    const after = await payload.findByID({ collection: 'users', id: survivor.id })
+    expect(after.demoData).toBe(false)
+    // Put back for whoever runs after this.
+    await markDemoData(payload)
   })
 })

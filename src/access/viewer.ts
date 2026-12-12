@@ -177,13 +177,24 @@ export const demoDataMarker: Plugin = (config) => ({
   ),
 })
 
-/** Ids per collection, as `documentsWithoutMarker` returns them. */
-export type UnmarkedDocuments = Record<string, Array<number | string>>
+/** A document as the database holds it, reduced to what tells it apart from a later one. */
+type StoredDocument = { id: number | string; createdAt?: string | Date | null }
+
+/** The id of a document together with the moment it was created. */
+const identity = (doc: StoredDocument): string =>
+  `${doc.id} ${doc.createdAt ? new Date(doc.createdAt).toISOString() : ''}`
+
+/** Identities per collection, as `documentsWithoutMarker` returns them. */
+export type UnmarkedDocuments = Record<string, string[]>
 
 /**
  * Lists the documents in the marked collections that are not demo data. The seed takes this
  * list before it starts, so that what visitors left in a database that is seeded again (a reset
  * does not clear every collection) is not turned into demo data afterwards.
+ *
+ * A document is listed by its id and creation time, not by its id alone: SQLite gives the ids of
+ * deleted rows to new ones, so after a reset a seeded document often has the id that a visitor's
+ * document had before.
  */
 export const documentsWithoutMarker = async (payload: Payload): Promise<UnmarkedDocuments> => {
   const unmarked: UnmarkedDocuments = {}
@@ -192,19 +203,20 @@ export const documentsWithoutMarker = async (payload: Payload): Promise<Unmarked
     const { docs } = await payload.db.find({
       collection,
       where: { [DEMO_DATA_FIELD]: { not_equals: true } },
-      select: {},
+      select: { createdAt: true },
       pagination: false,
       limit: 0,
     })
-    unmarked[collection] = docs.map((doc) => (doc as { id: number | string }).id)
+    unmarked[collection] = docs.map((doc) => identity(doc as StoredDocument))
   }
   return unmarked
 }
 
 /**
  * Marks the documents that exist now in the marked collections as demo data, except the ones
- * listed in `except`. The seed calls it once, when it is done. It writes through the database
- * adapter, past hooks and field access, which is the only way the marker can be set.
+ * listed in `except` that are still the same documents. The seed calls it once, when it is done.
+ * It writes through the database adapter, past hooks and field access, which is the only way
+ * the marker can be set.
  */
 export const markDemoData = async (
   payload: Payload,
@@ -212,7 +224,18 @@ export const markDemoData = async (
 ): Promise<void> => {
   for (const collection of DEMO_DATA_COLLECTIONS) {
     if (!payload.collections[collection]) continue
-    const skip = except[collection] ?? []
+    const before = new Set(except[collection] ?? [])
+    let skip: Array<number | string> = []
+    if (before.size > 0) {
+      const { docs } = await payload.db.find({
+        collection,
+        where: { [DEMO_DATA_FIELD]: { not_equals: true } },
+        select: { createdAt: true },
+        pagination: false,
+        limit: 0,
+      })
+      skip = (docs as StoredDocument[]).filter((doc) => before.has(identity(doc))).map((d) => d.id)
+    }
     await payload.db.updateMany({
       collection,
       data: { [DEMO_DATA_FIELD]: true },
