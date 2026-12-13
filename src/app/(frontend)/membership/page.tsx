@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 
 import { Sprig } from '@/components/art/Decor'
-import { ButtonLink, Container, MediaImage, SectionHeading, cn } from '@/components/ui'
+import { ButtonLink, Container, MediaImage, SectionHeading, Squiggle, cn } from '@/components/ui'
 import { asMedia, formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
 
@@ -50,7 +50,7 @@ export default async function MembershipPage() {
             eyebrow="Studio membership"
             title={
               <>
-                A wheel, a shelf and <span className="squiggle">time to play</span>
+                A wheel, a shelf and <Squiggle>time to play</Squiggle>
               </>
             }
             intro="Membership is for makers who want regular studio time. Use the wheels, the glaze kitchen and the kilns, and become part of a friendly bunch of potters."

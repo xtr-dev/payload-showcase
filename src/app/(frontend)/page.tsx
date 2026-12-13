@@ -2,7 +2,7 @@ import { RichText } from '@payloadcms/richtext-lexical/react'
 
 import { Spiral, Sprig } from '@/components/art/Decor'
 import { HeroExperimentTracker } from '@/components/flags/HeroExperimentTracker'
-import { ButtonLink, cn, Container, MediaImage, SectionHeading } from '@/components/ui'
+import { ButtonLink, cn, Container, MediaImage, SectionHeading, Squiggle } from '@/components/ui'
 import { WorkshopCard } from '@/components/workshops/WorkshopCard'
 import { getCurrentUser } from '@/lib/auth'
 import { getVariant } from '@/lib/flags'
@@ -164,7 +164,7 @@ export default async function HomePage() {
               eyebrow="Kind words"
               title={
                 <>
-                  What <span className="squiggle">our students</span> say
+                  What <Squiggle>our students</Squiggle> say
                 </>
               }
               align="center"

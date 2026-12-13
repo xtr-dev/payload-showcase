@@ -2,7 +2,14 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import type { Where } from 'payload'
 
-import { Button, Container, SectionHeading, SelectField, TextField } from '@/components/ui'
+import {
+  Button,
+  Container,
+  SectionHeading,
+  SelectField,
+  Squiggle,
+  TextField,
+} from '@/components/ui'
 import { WorkshopCard } from '@/components/workshops/WorkshopCard'
 import { WORKSHOP_FORMATS, WORKSHOP_LEVELS } from '@/collections/Workshops'
 import { getPayloadClient } from '@/lib/payload'
@@ -48,7 +55,7 @@ export default async function WorkshopsPage({ searchParams }: { searchParams: Se
             eyebrow="Workshops & courses"
             title={
               <>
-                Find your <span className="squiggle">place at the wheel</span>
+                Find your <Squiggle>place at the wheel</Squiggle>
               </>
             }
             intro="Evening classes for first-timers, hand-building for families and longer courses for when you are properly hooked."

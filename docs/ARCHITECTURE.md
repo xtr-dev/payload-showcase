@@ -440,7 +440,12 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   secondary), `ochre` (decorative only), `cobalt` (focus); status colours; `rounded-card`,
   `rounded-pill`, `shadow-card`, `shadow-lift`. Contrast ratios are noted in the file.
 - Type: Fraunces (display, `font-display`) with Instrument Sans (body, `font-sans`), via next/font.
-- Motifs: kiln-door arch image frames (`.arch`), the ochre hand-drawn underline (`.squiggle`),
-  paper grain (`.grain`), wavy footer edge.
+- Motifs: kiln-door arch image frames (`.arch`), the ochre hand-drawn underline (the `Squiggle`
+  component, styled by `.squiggle`), paper grain (`.grain`), wavy footer edge.
+- The underline draws itself once per page load, as a CSS animation of the SVG path's
+  `stroke-dashoffset`, so it also plays without JavaScript and ends with the whole line. With
+  `prefers-reduced-motion: reduce` the line is there from the start. A line below the first
+  screen (the homepage's "What our students say") waits for an `IntersectionObserver` in
+  `Squiggle` and draws when it scrolls into view.
 - Use the components in `src/components/ui` rather than restyling. Every interactive element gets
   the global `:focus-visible` ring; use semantic landmarks (`Card as="section"` with a heading).
