@@ -1467,6 +1467,65 @@ describe('Shop (payload-ecommerce)', () => {
       expect(html).not.toContain(order.accessToken)
     })
 
+    it('links the tracking number to the carrier’s page, in the email and the notification', async () => {
+      /** Ships a new paid order of Mara's and returns the email as sent and the notification. */
+      const shipWith = async (data: Partial<Order>) => {
+        const order = await paidOrder('Trimming tool set', mara)
+        await payload.update({
+          collection: 'orders',
+          id: order.id,
+          data: { status: 'shipped', ...data },
+        })
+        await payload.jobs.run({ queue: MAIL_QUEUES.priority, limit: 100 })
+        const { docs } = await payload.find({
+          collection: MAIL_OUTBOX_SLUG,
+          where: { subject: { equals: `Your Kiln & Co. order ${order.orderNumber} has shipped` } },
+        })
+        expect(docs).toHaveLength(1)
+        const [notification] = await orderNotifications(order, 'order-shipped')
+        return {
+          html: docs[0].html ?? '',
+          text: docs[0].text ?? '',
+          message: JSON.stringify(notification.message),
+        }
+      }
+
+      // Staff entered the carrier's page: the number is a link to it, in both messages.
+      const carrier = 'https://parcels.example/track/3SKILN0042?lang=en&zip=2042SD'
+      const linked = await shipWith({ trackingNumber: '3SKILN0042', trackingUrl: carrier })
+      expect(linked.html).toMatch(
+        /Tracking number: <a [^>]*href="https:\/\/parcels\.example\/track\/3SKILN0042\?lang=en&amp;zip=2042SD"[^>]*>3SKILN0042<\/a>/,
+      )
+      expect(linked.text).toContain('3SKILN0042')
+      expect(linked.text).toContain(carrier)
+      expect(linked.html).not.toContain('{%')
+      expect(linked.message).toContain(`"url":${JSON.stringify(carrier)}`)
+      expect(linked.message).toContain('"text":"3SKILN0042"')
+
+      // A number without a page stays text.
+      const plain = await shipWith({ trackingNumber: '3SKILN0043' })
+      expect(plain.html).toContain('Tracking number: 3SKILN0043')
+      expect(plain.html).not.toMatch(/<a [^>]*>3SKILN0043/)
+      expect(plain.message).toContain('(tracking 3SKILN0043)')
+      expect(plain.message).not.toContain('"type":"link"')
+
+      // What is not a web address never becomes a link.
+      const script = await shipWith({
+        trackingNumber: '3SKILN0044',
+        trackingUrl: 'javascript:alert(1)',
+      })
+      expect(script.html).toContain('Tracking number: 3SKILN0044')
+      expect(script.html).not.toContain('javascript:')
+      expect(script.message).not.toContain('javascript:')
+      expect(script.message).not.toContain('"type":"link"')
+
+      // No number at all.
+      const untracked = await shipWith({})
+      expect(untracked.html).toContain('Sent without tracking')
+      expect(untracked.html).not.toContain('Tracking number')
+      expect(untracked.message).not.toContain('tracking')
+    })
+
     it('ships an order even when the shipped email cannot be sent', async () => {
       const guestOrder = await paidOrder('Breakfast bowl')
       const memberOrder = await paidOrder('Breakfast bowl', jonas)

@@ -4,7 +4,9 @@ import type { Workshop } from '@/payload-types'
  * Minimal builders for Lexical rich-text JSON, used by the seed (and handy in tests) so that
  * content can be written as plain strings instead of hand-built editor state.
  */
-type Block = string | { h: string } | { ul: string[] }
+type Inline = string | { a: string; href: string }
+/** An array is one paragraph made of text and links. */
+type Block = string | Inline[] | { h: string } | { ul: string[] }
 
 const text = (value: string) => ({
   type: 'text',
@@ -18,9 +20,26 @@ const text = (value: string) => ({
 
 const base = { format: '' as const, indent: 0, version: 1, direction: 'ltr' as const }
 
+/** A link to a web address, as the Lexical editor stores one. */
+const link = (label: string, href: string) => ({
+  ...base,
+  type: 'link',
+  fields: { linkType: 'custom', url: href, newTab: false },
+  children: [text(label)],
+})
+
 const node = (block: Block) => {
-  if (typeof block === 'string') {
-    return { ...base, type: 'paragraph', textFormat: 0, textStyle: '', children: [text(block)] }
+  if (typeof block === 'string' || Array.isArray(block)) {
+    const parts = Array.isArray(block) ? block : [block]
+    return {
+      ...base,
+      type: 'paragraph',
+      textFormat: 0,
+      textStyle: '',
+      children: parts.map((part) =>
+        typeof part === 'string' ? text(part) : link(part.a, part.href),
+      ),
+    }
   }
   if ('h' in block) {
     return { ...base, type: 'heading', tag: 'h3', children: [text(block.h)] }

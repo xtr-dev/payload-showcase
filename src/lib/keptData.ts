@@ -3,6 +3,9 @@ import { backfillProductDescriptionText } from '@xtr-dev/payload-ecommerce'
 import type { DataFromCollectionSlug, Payload, Where } from 'payload'
 
 import type { Payment } from '@/payload-types'
+import { FORMER_TRACKING_LINE, trackingLineNodes } from '@/seed/mailing'
+
+import { TEMPLATES } from './mailing'
 
 import { FORMER_STUDIO_CONTACT, STUDIO_ADDRESS_LINES } from './studioAddress'
 
@@ -99,6 +102,53 @@ export const repairFailedMembershipCheckouts = async (
   return changed
 }
 
+type LexicalNode = { type?: string; text?: string; children?: LexicalNode[] }
+
+/**
+ * Replaces the tracking line of the stored "order shipped" email template with the one that
+ * links the tracking number, when the template still has the line the seed used to write
+ * (`FORMER_TRACKING_LINE`): a list item whose only content is that text. Returns 1 when it
+ * changed the template and 0 otherwise, which is also the answer for a template that already
+ * has the link, that an editor rewrote, or that does not exist.
+ */
+const linkTrackingNumberInShippedTemplate = async (payload: Payload): Promise<number> => {
+  const { docs } = await payload.find({
+    collection: 'email-templates',
+    where: { slug: { equals: TEMPLATES.orderShipped } },
+    limit: 1,
+    depth: 0,
+  })
+  const template = docs[0]
+  if (!template?.content) return 0
+  const content = structuredClone(template.content) as { root: LexicalNode }
+  let replaced = false
+  const visit = (node: LexicalNode): void => {
+    const only = node.children?.length === 1 ? node.children[0] : undefined
+    if (node.type === 'listitem' && only?.type === 'text' && only.text === FORMER_TRACKING_LINE) {
+      node.children = trackingLineNodes()
+      replaced = true
+      return
+    }
+    node.children?.forEach(visit)
+  }
+  visit(content.root)
+  if (!replaced) return 0
+  await payload.update({
+    collection: 'email-templates',
+    id: template.id,
+    data: {
+      content: content as typeof template.content,
+      // The preview in the admin panel renders the template with these; without an address
+      // for the carrier it would show the number as text.
+      sampleVariables: {
+        ...((template.sampleVariables as Record<string, unknown> | null) ?? {}),
+        trackingUrl: 'https://parcels.example/track/3SKILN0042',
+      },
+    },
+  })
+  return 1
+}
+
 /**
  * Brings the rows of a database that an earlier version of the site filled up to what this
  * version expects. It runs at every start (src/seed/onInit.ts) and only matters for a database
@@ -127,6 +177,10 @@ export const repairFailedMembershipCheckouts = async (
  *   src/plugins/billing.ts), nothing is left behind. A payment that failed before that left
  *   its invoice open and the member pending for good. `repairFailedMembershipCheckouts` does
  *   for those what the hook does today.
+ * - **Tracking link in the "order shipped" email.** The seeded template printed the tracking
+ *   number as text. Where the stored template still has exactly that line, it becomes the line
+ *   that links the number to the carrier's page. A line an editor changed is left alone; the
+ *   email then keeps saying what the editor wrote.
  *
  * Returns how many rows each step changed. A failure is logged and does not stop the server:
  * the site works without any of the steps, with a weaker search and the old payment rows and
@@ -140,8 +194,9 @@ export const upgradeKeptData = async (
   settings: number
   invoices: number
   members: number
+  templates: number
 }> => {
-  const changed = { products: 0, payments: 0, settings: 0, invoices: 0, members: 0 }
+  const changed = { products: 0, payments: 0, settings: 0, invoices: 0, members: 0, templates: 0 }
   try {
     changed.products = (await backfillProductDescriptionText(payload)).updated
   } catch (error) {
@@ -197,6 +252,20 @@ export const upgradeKeptData = async (
     payload.logger.error({
       err: error,
       msg: 'Could not repair the memberships left pending by failed payments',
+    })
+  }
+  try {
+    changed.templates = await linkTrackingNumberInShippedTemplate(payload)
+    if (changed.templates > 0) {
+      payload.logger.info(
+        'Data from an earlier version: the "order shipped" email template now links the ' +
+          'tracking number to the carrier’s page.',
+      )
+    }
+  } catch (error) {
+    payload.logger.error({
+      err: error,
+      msg: 'Could not add the tracking link to the "order shipped" email template',
     })
   }
   if (changed.invoices > 0 || changed.members > 0) {
