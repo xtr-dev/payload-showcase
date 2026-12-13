@@ -81,14 +81,20 @@ export default async function CheckoutReturnPage({
   const open = OPEN.includes(payment.status)
   const paid = ['succeeded', 'partially_refunded', 'refunded'].includes(payment.status)
   const canRetry = !open && !paid && isOwner && booking?.status === 'pending'
+  // A membership payment that was sent back in full started no membership, or ended the one it
+  // started. That covers a refund by staff and a payment that went through after it had been
+  // declined, which the site refunds by itself (`syncPurchase` in src/plugins/billing.ts).
+  const planRefunded = !!plan && payment.status === 'refunded'
 
   const heading = open
     ? 'Confirming your payment…'
-    : paid
-      ? booking
-        ? 'You’re booked in!'
-        : 'Welcome to the studio!'
-      : 'Your payment didn’t go through'
+    : planRefunded
+      ? 'Your payment was refunded'
+      : paid
+        ? booking
+          ? 'You’re booked in!'
+          : 'Welcome to the studio!'
+        : 'Your payment didn’t go through'
 
   return (
     <Container narrow className="py-14 lg:py-20">
@@ -108,14 +114,16 @@ export default async function CheckoutReturnPage({
               </p>
             )}
           </div>
-          <Badge tone={paid ? 'success' : open ? 'warning' : 'danger'}>
-            {paid
-              ? 'Paid'
-              : open
-                ? 'Processing'
-                : payment.status === 'failed'
-                  ? 'Declined'
-                  : 'Cancelled'}
+          <Badge tone={planRefunded ? 'neutral' : paid ? 'success' : open ? 'warning' : 'danger'}>
+            {planRefunded
+              ? 'Refunded'
+              : paid
+                ? 'Paid'
+                : open
+                  ? 'Processing'
+                  : payment.status === 'failed'
+                    ? 'Declined'
+                    : 'Cancelled'}
           </Badge>
         </div>
         <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-line pt-4 text-sm">
@@ -144,7 +152,13 @@ export default async function CheckoutReturnPage({
             Waiting for the payment provider to confirm. This page updates by itself.
           </p>
         )}
-        {paid && (
+        {planRefunded && (
+          <Alert tone="info" className="mt-6">
+            We sent this payment back, so it pays for no membership. You can choose your plan again
+            whenever you like.
+          </Alert>
+        )}
+        {paid && !planRefunded && (
           <Alert tone="success" className="mt-6">
             {booking
               ? 'Your seat is confirmed. We’ll see you at the studio. Aprons are on us.'
@@ -172,6 +186,7 @@ export default async function CheckoutReturnPage({
           {!open && !paid && plan && (
             <ButtonLink href={`/membership/join/${plan.slug}`}>Try again</ButtonLink>
           )}
+          {planRefunded && <ButtonLink href="/membership">See the plans</ButtonLink>}
           <ButtonLink href="/account" variant={canRetry || plan ? 'outline' : 'primary'}>
             Go to My studio
           </ButtonLink>

@@ -68,6 +68,8 @@ const createPayment = async (
     member: User
     booking?: number
     membershipPlan?: number
+    /** Extra entries for the payment's `metadata`, next to the invoice number. */
+    metadata?: Record<string, unknown>
   },
 ): Promise<Payment> => {
   const provider = checkoutProvider()
@@ -84,7 +86,7 @@ const createPayment = async (
       booking: data.booking,
       membershipPlan: data.membershipPlan,
       redirectUrl: returnUrl(provider),
-      metadata: { invoice: data.invoice.number },
+      metadata: { ...data.metadata, invoice: data.invoice.number },
     },
     overrideAccess: true,
   })
@@ -176,7 +178,20 @@ export const beginBookingCheckout = async ({
   return { redirectTo: paymentLink(payment) }
 }
 
-/** Called when a signed-in member chooses a membership plan. */
+/**
+ * The membership a member had when a checkout for a plan began, kept in the payment's
+ * `metadata.membershipBefore`. When that payment is declined or cancelled, the payments hook
+ * (`syncPurchase` in src/plugins/billing.ts) puts the member back to it.
+ */
+export interface MembershipBefore {
+  plan: number | null
+  status: NonNullable<User['membershipStatus']>
+}
+
+/**
+ * Called when a signed-in member chooses a membership plan. Every call is a new attempt with
+ * its own invoice: the invoice of an attempt that failed is void and stays that way.
+ */
 export const beginMembershipCheckout = async ({
   payload,
   plan,
@@ -210,11 +225,16 @@ export const beginMembershipCheckout = async ({
     },
     overrideAccess: true,
   })
+  const membershipBefore: MembershipBefore = {
+    plan: relId(user.membershipPlan) ?? null,
+    status: user.membershipStatus ?? 'none',
+  }
   const payment = await createPayment(payload, {
     invoice,
     description,
     member: user,
     membershipPlan: plan.id,
+    metadata: { membershipBefore },
   })
   return { redirectTo: paymentLink(payment) }
 }

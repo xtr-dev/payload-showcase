@@ -295,6 +295,12 @@ data. The automation seed therefore runs the studio digest once.
   invoice and a payment, then redirect to the provider (the test provider by default). The
   provider returns the visitor to `/checkout/return?t={returnToken}`; a payments `afterChange`
   hook marks the booking paid (or activates the membership) and, on a full refund, refunded.
+- A membership payment that fails: checkout makes the member `pending` on the plan and stores
+  what they had before in the payment's `metadata.membershipBefore`. When the payment is
+  declined or cancelled, the same hook (`syncPurchase` in `src/plugins/billing.ts`) voids its
+  invoice and puts the member back to that, unless the membership changed in the meantime. An
+  active member who fails to pay for another plan keeps the plan they have. Joining again is a
+  new invoice and a new payment.
 - Every frontend route is dynamic (`force-dynamic` in the layout).
 - Jobs: `src/instrumentation.ts` loads Payload with `cron: true` when the server starts, so the
   `jobs.autoRun` crons (mail queues, billing refunds, the automation scheduler) run from boot and
@@ -455,11 +461,14 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   warning to the admin) and "Release unpaid orders" (every minute, a custom step that cancels
   orders left unpaid for 30 minutes so their stock goes back on sale; its `discardRunWhen` keeps
   the minutes in which nothing was released out of the run history).
-- **Paying twice.** Every payment the site creates is for an `open` invoice: a shop order gets a
-  new invoice, and a booking's retry reuses its invoice only while that is open. The billing
+- **Paying twice.** Every payment the site creates is for an `open` invoice: a shop order and a
+  membership attempt get a new invoice, and a booking's retry reuses its invoice only while that
+  is open. The billing
   plugin refuses a new payment for a paid, void or uncollectible invoice with a 400. A payment
   that already existed can still succeed late, after its order was cancelled and its invoice
-  voided; `syncOrder` in `src/plugins/ecommerce.ts` refunds it.
+  voided; `syncOrder` in `src/plugins/ecommerce.ts` refunds it. The same goes for a membership
+  payment that succeeds after it was declined or cancelled: `syncPurchase` refunds it and starts
+  no membership, and the return page then says that the payment was refunded.
 
 ## Design system
 

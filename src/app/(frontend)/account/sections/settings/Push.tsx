@@ -1,6 +1,5 @@
 import { PushToggle } from '@/components/notifications/PushToggle'
-import { saveNotificationChannels } from '@/components/notifications/actions'
-import { Button } from '@/components/ui'
+import { ChannelsForm } from '@/components/notifications/ChannelsForm'
 import { ALL_CHANNEL_IDS, CHANNELS, getFollowedChannels, vapidKeys } from '@/lib/notifications'
 import { getPayloadClient } from '@/lib/payload'
 import type { User } from '@/payload-types'
@@ -16,34 +15,7 @@ export const PushSetting = async ({ user }: { user: User }) => {
 
   return (
     <div className="space-y-5" data-testid="notification-settings">
-      <form action={saveNotificationChannels}>
-        <fieldset>
-          <legend className="font-semibold text-ink">Notification channels</legend>
-          <ul className="mt-2 space-y-2">
-            {CHANNELS.map((c) => (
-              <li key={c.id}>
-                <label className="flex items-start gap-3 text-sm">
-                  <input
-                    type="checkbox"
-                    name="channel"
-                    value={c.id}
-                    defaultChecked={!c.optional || followed.includes(c.id)}
-                    disabled={!c.optional}
-                    className="mt-0.5 size-4 accent-clay"
-                  />
-                  <span>
-                    <span className="font-semibold text-ink">{c.name}</span>
-                    <span className="block text-ink-soft">{c.description}</span>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </fieldset>
-        <Button type="submit" variant="outline" size="sm" className="mt-3">
-          Save channels
-        </Button>
-      </form>
+      <ChannelsForm channels={CHANNELS} followed={followed} />
 
       <div>
         <h3 className="font-semibold text-ink">Push notifications</h3>
