@@ -2,10 +2,12 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { INVOICE_STATUS } from '@/components/billing/invoiceStatus'
 import { Badge, Card, Container } from '@/components/ui'
 import { requireUser } from '@/lib/auth'
 import { formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
+import { SHIPPING_COUNTRIES } from '@/lib/shop'
 
 export const metadata: Metadata = { title: 'Invoice', robots: { index: false } }
 
@@ -27,6 +29,15 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   if (!invoice) notFound()
 
   const customer = invoice.customerInfo
+  const status = INVOICE_STATUS[invoice.status]
+  // A shop order's invoice carries the address given at checkout. Bookings and memberships ask
+  // for no address, so their invoices have none.
+  const address = invoice.billingAddress?.line1 ? invoice.billingAddress : null
+  const country =
+    SHIPPING_COUNTRIES.find((c) => c.code === address?.country)?.name ?? address?.country
+  // A void invoice is no longer owed, and an uncollectible one is written off: neither has a
+  // date to pay by. Both keep a `paidAt` when a payment arrived for them after all.
+  const owed = invoice.status === 'draft' || invoice.status === 'open'
   // A shop order paid with a coupon: the lines keep their normal prices and the invoice carries
   // the discount, so the subtotal and the discount are shown between the lines and the total.
   const discount = invoice.discountAmount ?? 0
@@ -45,32 +56,47 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             <h1 id="invoice-heading" className="font-mono text-xl text-ink">
               {invoice.number}
             </h1>
-            <Badge tone={invoice.status === 'paid' ? 'success' : 'warning'} className="mt-2">
-              {invoice.status === 'paid' ? 'Paid' : invoice.status}
-            </Badge>
+            <p className="mt-2" data-testid="invoice-status">
+              <Badge tone={status.tone}>{status.label}</Badge>
+            </p>
           </div>
         </header>
 
-        <dl className="grid gap-4 py-6 text-sm sm:grid-cols-3">
-          <div>
+        {/* `min-w-0` and `wrap-anywhere`: a name or street without a space breaks in its column. */}
+        <dl className="grid gap-4 py-6 text-sm wrap-anywhere sm:grid-cols-3">
+          <div className="min-w-0" data-testid="invoice-billed-to">
             <dt className="text-ink-soft">Billed to</dt>
             <dd className="font-semibold">{customer?.name}</dd>
+            {address && (
+              <>
+                <dd>
+                  {address.line1}
+                  {address.line2 ? `, ${address.line2}` : ''}
+                </dd>
+                <dd>
+                  {address.postalCode} {address.city}
+                  {country ? `, ${country}` : ''}
+                </dd>
+              </>
+            )}
             <dd className="text-ink-soft">{customer?.email}</dd>
           </div>
           <div>
             <dt className="text-ink-soft">Issued</dt>
             <dd className="font-semibold">{longDate(invoice.createdAt)}</dd>
           </div>
-          <div>
-            <dt className="text-ink-soft">{invoice.paidAt ? 'Paid' : 'Due'}</dt>
-            <dd className="font-semibold">
-              {invoice.paidAt
-                ? longDate(invoice.paidAt)
-                : invoice.dueDate
-                  ? longDate(invoice.dueDate)
-                  : '—'}
-            </dd>
-          </div>
+          {(invoice.paidAt || owed) && (
+            <div data-testid="invoice-date">
+              <dt className="text-ink-soft">{invoice.paidAt ? 'Paid' : 'Due'}</dt>
+              <dd className="font-semibold">
+                {invoice.paidAt
+                  ? longDate(invoice.paidAt)
+                  : invoice.dueDate
+                    ? longDate(invoice.dueDate)
+                    : '—'}
+              </dd>
+            </div>
+          )}
         </dl>
 
         <table className="w-full text-left text-sm">

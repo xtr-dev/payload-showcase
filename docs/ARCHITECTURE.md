@@ -359,11 +359,16 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   The invoice lists the order's lines at their normal prices plus shipping; a coupon's discount is
   the invoice's `discountAmount`, so `amount` (subtotal − discount) equals the order's total. A
   member's invoice gets their name and email from billing's `customerInfoExtractor`; a guest's has
-  no `customer` and carries the name and email given at checkout.
+  no `customer` and carries the name and email given at checkout. Both get the order's address
+  as the invoice's `billingAddress`, which the invoice page in My studio shows under "Billed to".
+  A guest's email is checked with Payload's own validator for email fields (`isStorableEmail`),
+  so the form refuses exactly the addresses the order's `customerEmail` field would.
 - **Payment sync.** `syncOrder` (a payments `afterChange` hook in `src/plugins/ecommerce.ts`) maps
   the payment to the order: succeeded → `processing` / `paid`; failed or cancelled → `cancelled`;
   fully refunded → `refunded`. The plugin restocks and gives the coupon use back on cancel and
   refund. Admins refund from the order's sidebar (`POST /api/orders/:id/refund`).
+- **Tracking.** When staff set an order's `trackingUrl` to a web address, the order page links
+  the tracking number to it (`trackingLink`); any other value leaves the number as text.
 - **Order page.** `/shop/orders/[orderNumber]` is shown to the holder of the order's access token
   (`?t=`, the link in the order emails), to a browser with a grant cookie for that order, to the
   signed-in member who placed the order and to admins. Everyone else gets a 404. Orders are never

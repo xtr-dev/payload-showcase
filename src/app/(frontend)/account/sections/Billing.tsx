@@ -1,11 +1,12 @@
 import Link from 'next/link'
 
 import { retryBookingPayment } from '@/components/billing/actions'
+import { INVOICE_STATUS } from '@/components/billing/invoiceStatus'
 import { Badge, Button, ButtonLink, Card, type BadgeTone } from '@/components/ui'
 import { paymentLink } from '@/lib/checkout'
 import { formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
-import type { Invoice, Payment, User } from '@/payload-types'
+import type { Payment, User } from '@/payload-types'
 
 const PAYMENT_STATUS: Record<Payment['status'], { label: string; tone: BadgeTone }> = {
   pending: { label: 'Awaiting payment', tone: 'warning' },
@@ -15,14 +16,6 @@ const PAYMENT_STATUS: Record<Payment['status'], { label: string; tone: BadgeTone
   canceled: { label: 'Cancelled', tone: 'neutral' },
   refunded: { label: 'Refunded', tone: 'neutral' },
   partially_refunded: { label: 'Partly refunded', tone: 'glaze' },
-}
-
-const INVOICE_STATUS: Record<Invoice['status'], { label: string; tone: BadgeTone }> = {
-  draft: { label: 'Draft', tone: 'neutral' },
-  open: { label: 'Open', tone: 'warning' },
-  paid: { label: 'Paid', tone: 'success' },
-  void: { label: 'Void', tone: 'neutral' },
-  uncollectible: { label: 'Uncollectible', tone: 'danger' },
 }
 
 const relId = (value: unknown): number | undefined =>

@@ -32,6 +32,7 @@ import {
   ShopError,
   type ShopOrder,
   toCartSession,
+  trackingLink,
 } from '@/lib/shop'
 import type { Coupon, Invoice, Order, Payment, Product, User } from '@/payload-types'
 import { seed, type SeedContext } from '@/seed'
@@ -696,6 +697,18 @@ describe('Shop (payload-ecommerce)', () => {
     ).rejects.toThrow()
   })
 
+  it('links a tracking number only to a web address', () => {
+    expect(trackingLink({ trackingUrl: ' https://example.com/track/QA-1 ' })).toBe(
+      'https://example.com/track/QA-1',
+    )
+    expect(trackingLink({ trackingUrl: 'http://example.com/t?c=1' })).toBe(
+      'http://example.com/t?c=1',
+    )
+    for (const trackingUrl of [undefined, null, '', 'example.com/track', 'javascript:alert(1)']) {
+      expect(trackingLink({ trackingUrl }), String(trackingUrl)).toBeNull()
+    }
+  })
+
   describe('checkout', () => {
     it('validates the delivery form on the server', async () => {
       const session = randomUUID()
@@ -735,6 +748,28 @@ describe('Shop (payload-ecommerce)', () => {
         firstName: 'Keep your first name under 80 characters.',
         postalCode: 'That doesn’t look like a postcode.',
       })
+      // An address with a shape Payload's email field refuses is caught by the form, with the
+      // field named, and not by the order's own validation after the cart was claimed.
+      const counts = async () =>
+        Promise.all(
+          (['orders', 'invoices', 'payments'] as const).map(
+            async (collection) => (await payload.count({ collection })).totalDocs,
+          ),
+        )
+      const before = await counts()
+      for (const email of [
+        '"><script>alert(1)</script>@example.com',
+        '"guus"@example.com',
+        'guus..gast@example.com',
+        'guus@-example.com',
+        'guus@example',
+        'a@b',
+      ]) {
+        expect(await attempt({ ...DELIVERY, email }), email).toEqual({
+          email: 'Enter an email address we can send your confirmation to.',
+        })
+      }
+      expect(await counts()).toEqual(before)
       // Nothing was ordered by any of these.
       expect((await getCartView(payload, session)).count).toBe(1)
       await expect(placeOrder(payload, randomUUID(), mara, DELIVERY)).rejects.toThrow(
@@ -790,6 +825,13 @@ describe('Shop (payload-ecommerce)', () => {
       })) as Invoice
       expect(invoice.customer ?? null).toBeNull()
       expect(invoice.customerInfo).toMatchObject({ name: 'Guus Gast', email: 'guus@kiln.test' })
+      // The address given at checkout is the invoice's billing address.
+      expect(invoice.billingAddress).toMatchObject({
+        line1: 'Vloedlijnpad 7',
+        postalCode: '2042 SD',
+        city: 'Zandvoort',
+        country: 'NL',
+      })
       // The lines keep their normal prices; the coupon's discount is the invoice's own
       // discount, and the three add up to what the order costs.
       expect(invoice.items.map((i) => [i.description, i.quantity, i.unitAmount])).toEqual([
