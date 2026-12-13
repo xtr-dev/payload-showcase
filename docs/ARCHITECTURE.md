@@ -317,7 +317,17 @@ data. The automation seed therefore runs the studio digest once.
 - Every frontend route is dynamic (`force-dynamic` in the layout).
 - Jobs: `src/instrumentation.ts` loads Payload with `cron: true` when the server starts, so the
   `jobs.autoRun` crons (mail queues, billing refunds, the automation scheduler) run from boot and
-  not from the first visit. `DISABLE_JOBS_AUTORUN=true` turns them off.
+  not from the first visit. `DISABLE_JOBS_AUTORUN=true` turns them off. Payload keeps one
+  instance per process and starts the crons on it once, however many pages and routes ask for
+  it with `cron: true` afterwards (`tests/int/instrumentation.int.spec.ts`).
+- Validation errors: `next build` gives the start-up code, the REST route and the pages each
+  their own copy of the `payload` package, and they share the one Payload instance. An error is
+  therefore thrown with the class of one copy and turned into a response by another, which does
+  not recognise it and, in Payload 3, leaves `name` and `data` out: an admin form then shows a
+  toast and marks no field ([payload#18420](https://github.com/payloadcms/payload/issues/18420)).
+  `restoreErrorDetails` (`src/plugins/errorDetails.ts`), an `afterError` hook, puts both back.
+  `tests/e2e/server.e2e.spec.ts` checks the response and the form on the production build.
+  Remove the hook when the installed Payload recognises such errors itself.
 
 ## Shop
 
