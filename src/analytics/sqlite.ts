@@ -124,7 +124,7 @@ export const sqliteAggregator = (payload: Payload): ExperimentAggregator => {
     },
 
     getDailySeries: async (query) => {
-      const [events, conversions] = await Promise.all([
+      const [events, visitors, conversions] = await Promise.all([
         all<{ day: string; variant: string; exposures: number }>(
           exposures(
             query,
@@ -132,6 +132,11 @@ export const sqliteAggregator = (payload: Payload): ExperimentAggregator => {
             'substr(created_at, 1, 10), variant',
           ),
         ),
+        all<{ day: string; variant: string; visitors: number }>(sql`
+          ${cohorts(query)}
+          SELECT substr(first_at, 1, 10) AS day, variant, COUNT(*) AS visitors
+          FROM cohort
+          GROUP BY substr(first_at, 1, 10), variant`),
         all<{ day: string; variant: string; conversions: number }>(sql`
           ${cohorts(query)}
           SELECT substr(first_at, 1, 10) AS day, variant, COUNT(*) AS conversions
@@ -143,12 +148,15 @@ export const sqliteAggregator = (payload: Payload): ExperimentAggregator => {
         const key = `${day} ${variant}`
         const existing = byKey.get(key)
         if (existing) return existing
-        const created = { day, variant, exposures: 0, conversions: 0 }
+        const created = { day, variant, exposures: 0, visitors: 0, conversions: 0 }
         byKey.set(key, created)
         return created
       }
       for (const { day, variant, exposures: count } of events) {
         row(day, variant).exposures = Number(count)
+      }
+      for (const { day, variant, visitors: count } of visitors) {
+        row(day, variant).visitors = Number(count)
       }
       for (const { day, variant, conversions: count } of conversions) {
         row(day, variant).conversions = Number(count)
@@ -156,6 +164,14 @@ export const sqliteAggregator = (payload: Payload): ExperimentAggregator => {
       return [...byKey.values()].sort(
         (a, b) => a.day.localeCompare(b.day) || a.variant.localeCompare(b.variant),
       )
+    },
+
+    getExperimentSpan: async (experiment, filter) => {
+      const [row] = await all<{ first: string | null; last: string | null }>(sql`
+        SELECT MIN(CASE WHEN type = 'exposure' THEN created_at END) AS first, MAX(created_at) AS last
+        FROM experiment_events
+        WHERE experiment = ${experiment}${demoOnly(filter)}`)
+      return row?.first && row.last ? { firstExposureAt: row.first, lastEventAt: row.last } : null
     },
   }
 }

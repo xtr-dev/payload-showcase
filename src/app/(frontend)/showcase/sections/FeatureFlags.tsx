@@ -156,12 +156,13 @@ export const FeatureFlagsShowcase = async () => {
             </table>
           </div>
           <p className="mt-3 text-sm text-ink-soft" data-testid="hero-results-admin">
-            The admin panel charts exposures and conversions per day, with four weeks of generated
-            demo history, under{' '}
+            The admin panel says what a test shows so far and charts each variant’s conversion rate
+            day by day, under{' '}
             <Link href="/admin/experiment-results" className={linkClass}>
               Experiment results
             </Link>
-            . The read-only viewer login can open it.
+            . It has generated demo history for this test and for three made-up ones, and the
+            read-only viewer login can open it.
           </p>
         </Card>
 

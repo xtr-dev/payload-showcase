@@ -41,6 +41,12 @@ export const FLAGS_SLUG = 'feature-flags'
 /** Slug of the site collection that stores A/B test exposures and conversions. */
 export const EVENTS_SLUG = 'experiment-events'
 
+/**
+ * Tag of a flag whose experiment runs on no page of the site: the seed made the flag and its
+ * events to give the experiment results view more to show. The view labels such an experiment.
+ */
+export const DEMO_HISTORY_TAG = 'demo-history'
+
 /** Path of the experiment results view below the admin route (`/admin/experiment-results`). */
 export const RESULTS_VIEW_PATH = '/experiment-results'
 

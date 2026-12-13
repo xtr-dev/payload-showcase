@@ -191,27 +191,46 @@ is a prototype for an analytics plugin and is laid out so that it can move:
 [`analytics-plugin-notes.md`](analytics-plugin-notes.md) has the design.
 
 - `src/analytics/stats.ts` holds the statistics as pure functions: the Wilson interval on a
-  conversion rate, Newcombe's interval on the difference between two rates, the thresholds below
-  which nothing is compared, and the chi-square check of the observed split against the
-  configured weights.
+  conversion rate, Newcombe's interval on the difference between two rates, Katz's interval on
+  the relative change, the thresholds below which nothing is compared, and the chi-square check
+  of the observed split against the configured weights.
 - `src/analytics/types.ts` defines `ExperimentAggregator` and how an exposure, a visitor and a
   conversion are counted. `src/analytics/sqlite.ts` is the SQLite implementation: it groups in
-  the database by variant and UTC day and never loads the events. The compound index on
-  (`experiment`, `type`, `createdAt`) serves its queries.
-- `src/analytics/results.ts` builds the report from the counts, the flag's variants and the
-  statistics. `eventFilterFor` takes the reader's rule from the read access of the events
+  the database by variant and UTC day and never loads the events. Per day it gives the
+  exposures, the new visitors and the conversions, and per experiment the first exposure and
+  the last event. The compound index on (`experiment`, `type`, `createdAt`) serves its queries.
+- `src/analytics/results.ts` builds two things from the counts, the flag's variants and the
+  statistics. `getExperimentOverview` gives every experiment's state, totals and verdict, for
+  the list at the top of the page. `getExperimentReport` adds one experiment's numbers per day
+  and their running totals (`cumulative`): the rate up to each day with its Wilson interval.
+  Adding the days up is the only arithmetic outside the database. The `verdict` of a summary is
+  what the page leads with, and a split mismatch comes before any comparison. Without a `range`
+  the whole experiment is counted. The days of a report start at the experiment's first
+  exposure when the period opens earlier.
+- `eventFilterFor` in the same file takes the reader's rule from the read access of the events
   collection: an admin counts every event, the read-only viewer the seeded ones, and anyone else
-  is refused. `src/analytics/endpoint.ts` serves the same report as JSON at
+  is refused. `src/analytics/endpoint.ts` serves the overview and the report as JSON at
   `GET /api/experiment-events/results`.
-- `src/components/admin/experiments/` is the page: a server component, two SVG line charts and
-  an interval plot without a charting library, and a table under each chart. Payload serves a
+- `src/analytics/wording.ts` has the sentences: the headline, the range behind it, and the short
+  form for the list.
+- `src/components/admin/experiments/` is the page, a server component without a charting
+  library. `CumulativeChart` draws the rate so far with its band, `LineChart` the new visitors
+  per day, `IntervalPlot` the rates with their intervals. Each chart is rendered in a wide and a
+  narrow drawing and a container query shows the one that fits (`Responsive` in `chart.tsx`).
+  The numbers of both charts are in one table inside a closed `<details>`. Payload serves a
   custom view to anyone, so the component redirects a visitor without a session to the login
   and a member to the "unauthorized" page before it renders. Payload has no
   setting that puts a custom view in a menu group, so `ResultsNavLink` is registered in
   `afterNavLinks` and moves itself next to "Experiment events".
-- `src/seed/experimentEvents.ts` generates four weeks of events with a fixed random seed, dated
-  from the seed day. They are demo data, so the viewer sees them. The public table on
-  `/showcase` counts visits to the site only and leaves them out (`getExperimentResults`).
+- `src/seed/experimentEvents.ts` generates the events of four experiments with fixed random
+  seeds, dated from the seed day: 3,277 events, the oldest 28 days back. `SEEDED_EXPERIMENTS`
+  says how each is drawn and which verdict it is meant to show. Only `home-hero` runs on a page.
+  The other three flags carry the tag `demo-history`, which the page shows as a label. All of
+  them are demo data, so the viewer sees them. The public table on `/showcase` counts visits to
+  the site only and leaves them out (`getExperimentResults`).
+- `src/app/(payload)/custom.scss` keeps the admin menu's list below the button that opens and
+  closes the menu. Payload lets a scrolled list pass under that button, which under the
+  read-only banner looked as if the banner covered the menu.
 
 ## The read-only viewer
 

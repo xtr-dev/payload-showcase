@@ -130,7 +130,8 @@ test.describe('the viewer in the admin panel', () => {
     await page.goto('/admin/feature-flags-overview')
     await expect(page.getByText('Read-Only Access:')).toBeVisible()
     const switches = page.locator('table input[type="checkbox"]')
-    await expect(switches).toHaveCount(5)
+    // One switch per seeded flag (FLAG_SEEDS in src/seed/featureFlags.ts).
+    await expect(switches).toHaveCount(8)
     for (const flagSwitch of await switches.all()) await expect(flagSwitch).toBeDisabled()
   })
 

@@ -19,7 +19,7 @@
 # - demo data that was seeded 30 days ago is installed with its first workshop session in the
 #   past, or the workshop's page does not list that session,
 # - that 30 days old data is installed with its experiment history outside the last 30 days, so
-#   the experiment results page of the admin panel would open empty,
+#   the experiment results page of the admin panel would show experiments that ended a month ago,
 # - a restart moves the dates of the installed data again.
 #
 # Usage: [EXPECT_VERSION=1.2.3] bash scripts/docker-smoke.sh <image> [host port, default 3000]
@@ -257,18 +257,25 @@ grep --quiet --ignore-case "datetime=\"$starts_at\"" <<<"$page" ||
   fail "/workshops/$slug does not list the session of $starts_at"
 echo "GET /workshops/$slug lists it."
 
-# The seed generates 1,325 visitors for the homepage experiment over the 28 days before the seed
-# day (src/seed/experimentEvents.ts). The results endpoint counts the last 30 days by default,
-# for the viewer over the seeded events only, so it finds all of them when their dates moved.
+# The seed generates 1,763 visitors for the homepage experiment over the 28 days before the seed
+# day (src/seed/experimentEvents.ts). Asked for the last 30 days, the results endpoint counts the
+# seeded events for the viewer, so it finds all of them only when their dates moved. The list of
+# experiments must then also show the youngest one as five days old, today included (six when midnight UTC
+# passed between the build and this run).
 viewer_token="$(curl --silent --max-time 60 --header 'Content-Type: application/json' \
   --data '{"email":"viewer@kiln.test","password":"kiln-viewer"}' "$BASE_URL/api/users/login" |
   sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
 [[ -n "$viewer_token" ]] || fail "the viewer could not sign in to the aged demo data"
 results="$(curl --silent --fail --max-time 60 --header "Authorization: JWT $viewer_token" \
-  "$BASE_URL/api/experiment-events/results?experiment=home-hero")" ||
+  "$BASE_URL/api/experiment-events/results?experiment=home-hero&range=30")" ||
   fail "GET /api/experiment-events/results failed"
-grep --quiet --fixed-strings '"totals":{"exposures":1325,"visitors":1325,"conversions":147}' <<<"$results" ||
+grep --quiet --fixed-strings '"totals":{"exposures":1763,"visitors":1763,"conversions":188}' <<<"$results" ||
   fail "the experiment results of the last 30 days do not hold the seeded history: ${results:0:300}"
+overview="$(curl --silent --fail --max-time 60 --header "Authorization: JWT $viewer_token" \
+  "$BASE_URL/api/experiment-events/results")" ||
+  fail "GET /api/experiment-events/results without an experiment failed"
+grep --quiet --extended-regexp '"experiment":"gift-card-amounts".{0,600}"daysRunning":[56],' <<<"$overview" ||
+  fail "the list of experiments does not show gift-card-amounts as five days old: ${overview:0:300}"
 status="$(curl --silent --output /dev/null --max-time 60 --write-out '%{http_code}' \
   --cookie "payload-token=$viewer_token" "$BASE_URL/admin/experiment-results")"
 [[ "$status" == "200" ]] || fail "GET /admin/experiment-results answered $status for the viewer"
