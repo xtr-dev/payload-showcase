@@ -16,6 +16,11 @@
 /.next/
 /out/
 
+# `next dev` writes this file when it is started by an AI coding agent, to point the agent at the
+# docs of the installed Next.js version (`agentRules` in next.config). It is rewritten on every
+# such start and says nothing about this project, so it stays out of the repository.
+/AGENTS.md
+
 # production
 /build
 
