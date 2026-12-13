@@ -12,11 +12,13 @@
 #   version although the image was built without one,
 # - a restart on the same volume does not keep the database,
 # - the container's log contains an error,
+# - a start on a volume with an empty table that the site does not use stops, or keeps the table,
 # - the first start does not warn that the admin login is public,
 # - a start with ADMIN_PASSWORD leaves the public admin password working, does not accept the new
 #   one, shows the admin's login on /login or /admin/login, or writes the password to the log,
 # - a start with NEXT_PUBLIC_SERVER_URL leaves a link to http://localhost:3000 in the seeded mail
-#   or in the email template that /showcase renders,
+#   or in the email template that /showcase renders, or in the curl example for the kiln alert
+#   webhook on that page,
 # - a container without a site address sets a Secure cookie or sends Strict-Transport-Security,
 #   or one whose NEXT_PUBLIC_SERVER_URL is https sets the visitor or login cookie without Secure
 #   or sends another Strict-Transport-Security than max-age=86400,
@@ -170,6 +172,17 @@ grep --quiet 'The admin login is public' <<<"$(container_log)" ||
 
 docker stop "$NAME" >/dev/null
 
+# What a plugin upgrade leaves on a kept volume when it stops using a table: the table, empty,
+# with its index. The container that starts on this volume next has to drop it and start.
+docker run --rm --entrypoint node --volume "$VOLUME:/data" "$IMAGE" \
+  --disable-warning=ExperimentalWarning --input-type=module --eval '
+    import { DatabaseSync } from "node:sqlite"
+    const db = new DatabaseSync("/data/kiln.db")
+    db.exec("CREATE TABLE kiln_smoke_unused_rels (id integer PRIMARY KEY, path text NOT NULL)")
+    db.exec("CREATE INDEX kiln_smoke_unused_rels_path_idx ON kiln_smoke_unused_rels (path)")
+    db.close()
+  ' || fail "could not add an unused table to the database on the volume"
+
 # --- The admin's password from ADMIN_PASSWORD, and a public address ------------------------------
 # On the volume of the container above, whose admin has the public password from the README and
 # whose mail was installed without a site address.
@@ -184,6 +197,11 @@ docker run --detach --name "$NAME" \
   --health-interval 2s \
   "$IMAGE" >/dev/null
 wait_until_healthy
+grep --quiet 'held no row: table kiln_smoke_unused_rels' <<<"$(container_log)" ||
+  fail "the start did not drop the empty table that the site does not use"
+grep --quiet 'Keeping the database' <<<"$(container_log)" ||
+  fail "the start on a volume with an unused empty table did not keep the database"
+echo "Unused empty table on the volume: dropped, database kept."
 
 # Prints the status of a login with the given email and password.
 login_status() {
@@ -240,6 +258,10 @@ grep --quiet --fixed-strings "$SITE_URL/account" <<<"$page" ||
 if grep --quiet --fixed-strings 'http://localhost:3000/account' <<<"$page"; then
   fail "the email template on /showcase links to http://localhost:3000 with NEXT_PUBLIC_SERVER_URL set"
 fi
+# The curl command for the kiln alert webhook on the same page is there to be copied, so it has
+# to call this site too. (HTML writes the slashes of a URL as they are.)
+grep --quiet --fixed-strings "curl -X POST $SITE_URL/api/automation/webhooks/kiln-alert" <<<"$page" ||
+  fail "the curl example on /showcase does not call $SITE_URL"
 for collection in emails mail-outbox email-templates; do
   docs="$(curl --silent --fail --max-time 60 --header "Authorization: JWT $viewer_token" \
     "$BASE_URL/api/$collection?limit=100&depth=0")" || fail "GET /api/$collection failed"

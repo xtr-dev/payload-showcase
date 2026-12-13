@@ -55,7 +55,8 @@ upgrade that adds or drops a column (billing 0.7 added `discount_amount` to invo
 0.6 `discard_run_when` to workflows, automation 0.7 dropped `position` from workflow steps, billing
 0.8 dropped the `payments_rels` table when `payment.refunds` became a join, automation 0.8 added
 the nullable `run_as` columns to workflows and workflow runs, ecommerce 0.4 added
-`checkout_claimed_at` to carts, ecommerce 0.6 added `title` to `carts_items`) therefore needs no
+`checkout_claimed_at` to carts, ecommerce 0.6 added `title` to `carts_items`, mailing 0.14
+dropped the `emails_rels` table when an email's `jobs` became a virtual field) therefore needs no
 step here; a deployment that keeps its database
 has to change the schema itself before the new build serves requests, because `next start` does
 not push it. For ecommerce 0.4 and 0.6 that is one statement each. Without them every page answers
@@ -81,7 +82,13 @@ indexes of the database on the volume with the template's. A column the template
 volume lacks is added in place when no stored row can be affected: the table exists and the column
 is optional and not a relationship, like the two columns above. An index the volume lacks is
 created when it is not unique and its columns exist, like the one on `experiment_events` that
-the experiment results query by. Both happen with every value of `ON_SCHEMA_CHANGE`. For any other difference it logs
+the experiment results query by. A table the volume has and the template lacks is dropped when it
+holds no row: an upgrade that stops using a table leaves it behind, as mailing 0.14 does with
+`emails_rels`, and the site never reads it. Dropping it, and not leaving it, gives the volume
+the template's schema again, so later starts compare equal. All three happen with every value of
+`ON_SCHEMA_CHANGE`. A table that is no longer used and has rows is kept and reported with its
+row count, because the rows may be the only copy of something: `fail` stops the container, and
+`ignore` starts on it without harm. For any other difference it logs
 each one and, depending on `ON_SCHEMA_CHANGE`, stops the container (the default), reseeds from
 the template or starts anyway. So after an upgrade that changes the schema the container says
 what is missing instead of answering 500 on every page. See "Run with Docker" in the README.
@@ -92,8 +99,11 @@ value in it, `upgradeKeptData` (`src/lib/keptData.ts`) fills it when the server 
 search text of products (ecommerce 0.7), and it removes the return token that billing before
 0.14 stored in a payment's `providerData`. It also replaces the studio address that the seed
 wrote before the address became fictional (`src/lib/studioAddress.ts`), and removes the phone
-number that went with it. None of the steps changes anything in a database that is already up
-to date.
+number that went with it. And it finishes the membership checkouts whose payment failed before
+the site cleaned up after such a payment (`repairFailedMembershipCheckouts`): the open invoice
+of a declined or cancelled membership payment becomes void, and a member who is still "pending
+payment" on a plan while every payment for it failed goes back to no membership. None of the
+steps changes anything in a database that is already up to date.
 
 The seed dates its data from the moment it runs, which in the image is the build. Each time
 `docker/prepare-data.mjs` copies the template, `docker/shift-dates.mjs` moves the dates in the

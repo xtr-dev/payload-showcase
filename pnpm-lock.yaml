@@ -30,8 +30,8 @@ importers:
         specifier: ^0.11.0
         version: 0.11.0(@payloadcms/db-sqlite@3.94.2(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3)))(@payloadcms/ui@3.94.2(@types/react@19.2.14)(monaco-editor@0.58.0)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.63.0)(@types/node@22.19.9)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.7.3))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react@19.2.9)
       '@xtr-dev/payload-billing':
-        specifier: ^0.14.0
-        version: 0.14.0(@mollie/api-client@4.6.0)(@payloadcms/db-sqlite@3.94.2(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3)))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(stripe@22.6.2(@types/node@22.19.9))
+        specifier: ^0.15.1
+        version: 0.15.1(@mollie/api-client@4.6.0)(@payloadcms/db-sqlite@3.94.2(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3)))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(stripe@22.6.2(@types/node@22.19.9))
       '@xtr-dev/payload-ecommerce':
         specifier: ^0.9.0
         version: 0.9.0(@payloadcms/db-sqlite@3.94.2(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3)))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))
@@ -42,8 +42,8 @@ importers:
         specifier: ^0.12.0
         version: 0.12.0(71e505c065372b681931958ba4f9a117)
       '@xtr-dev/payload-notifications':
-        specifier: ^0.4.2
-        version: 0.4.2(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react@19.2.9)
+        specifier: ^0.5.1
+        version: 0.5.1(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react@19.2.9)
       croner:
         specifier: ^9.1.0
         version: 9.1.0
@@ -2204,13 +2204,18 @@ packages:
       '@payloadcms/ui':
         optional: true
 
-  '@xtr-dev/payload-billing@0.14.0':
-    resolution: {integrity: sha512-QoKt+z5+8TpiPIX24alzkW49XjySujHQorhiBEUtJtEN29GghsHMBsBagGK2vEHwpPAN6oOGPBWPNHnO+B8h6w==}
+  '@xtr-dev/payload-billing@0.15.1':
+    resolution: {integrity: sha512-aOaO1a5jzSxD4tJn1trL7jbRnhmojYeR58jgaZssIlNegkdTM27riSiQUp9fyCBsja6yEiYQSkiHzXGOFv7mGg==}
     engines: {node: ^18.20.2 || >=20.9.0, pnpm: ^9 || ^10}
     peerDependencies:
       '@mollie/api-client': ^3.7.0 || ^4.0.0
       payload: ^3.37.0
       stripe: ^18.5.0 || ^19.0.0 || ^20.0.0 || ^21.0.0 || ^22.0.0
+    peerDependenciesMeta:
+      '@mollie/api-client':
+        optional: true
+      stripe:
+        optional: true
 
   '@xtr-dev/payload-ecommerce@0.9.0':
     resolution: {integrity: sha512-Y93yv3jVjsoJUfmJEtQyjpGIncEubE0OwphXluY5iRuy4CU4+hqA1MK7zMR7I5crgAuutDwOYGnw8ZNT220UTg==}
@@ -2240,8 +2245,8 @@ packages:
       react:
         optional: true
 
-  '@xtr-dev/payload-notifications@0.4.2':
-    resolution: {integrity: sha512-E3oN4j7rA1SirCYmI0ksHVFSMMPidj4gPeAAV6Y6aj/qqr2NitjP3ZiG9grdrzFmncPmTlFfx/6smdlLpjTH8w==}
+  '@xtr-dev/payload-notifications@0.5.1':
+    resolution: {integrity: sha512-3tWchCzw4hn7tgJt6dwW99F7AtCx9QNGtb0U69K2R0jEt7VExd/xrptqcZwP4lK6akViGY0pIYztHv5RZsmVsw==}
     engines: {node: ^18.20.2 || >=20.9.0, pnpm: ^9 || ^10}
     peerDependencies:
       payload: ^3.37.0
@@ -6706,11 +6711,12 @@ snapshots:
       - '@payloadcms/db-sqlite'
       - mongodb-memory-server
 
-  '@xtr-dev/payload-billing@0.14.0(@mollie/api-client@4.6.0)(@payloadcms/db-sqlite@3.94.2(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3)))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(stripe@22.6.2(@types/node@22.19.9))':
+  '@xtr-dev/payload-billing@0.15.1(@mollie/api-client@4.6.0)(@payloadcms/db-sqlite@3.94.2(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3)))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(stripe@22.6.2(@types/node@22.19.9))':
     dependencies:
-      '@mollie/api-client': 4.6.0
       '@xtr-dev/payload-tx': 0.2.1(@payloadcms/db-sqlite@3.94.2(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3)))(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))
       payload: 3.94.2(graphql@16.15.0)(typescript@5.7.3)
+    optionalDependencies:
+      '@mollie/api-client': 4.6.0
       stripe: 22.6.2(@types/node@22.19.9)
     transitivePeerDependencies:
       - '@payloadcms/db-mongodb'
@@ -6750,7 +6756,7 @@ snapshots:
       - '@payloadcms/db-sqlite'
       - mongodb-memory-server
 
-  '@xtr-dev/payload-notifications@0.4.2(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react@19.2.9)':
+  '@xtr-dev/payload-notifications@0.5.1(payload@3.94.2(graphql@16.15.0)(typescript@5.7.3))(react@19.2.9)':
     dependencies:
       '@types/web-push': 3.6.4
       payload: 3.94.2(graphql@16.15.0)(typescript@5.7.3)
