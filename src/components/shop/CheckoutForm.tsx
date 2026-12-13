@@ -17,6 +17,7 @@ export const CheckoutForm = ({
   totalLabel,
   countries,
   defaults,
+  paymentNote,
 }: {
   guest: boolean
   couponCode?: string
@@ -24,6 +25,8 @@ export const CheckoutForm = ({
   countries: ReadonlyArray<{ code: string; name: string }>
   /** Prefills the name for a signed-in member. */
   defaults: { firstName?: string; lastName?: string }
+  /** The line under the Pay button (`checkoutPaymentNote` in src/lib/shop.ts). */
+  paymentNote: string
 }) => {
   const [state, action, pending] = useActionState<CheckoutFormState, FormData>(placeOrderAction, {})
   const value = { ...defaults, ...state.values }
@@ -124,8 +127,8 @@ export const CheckoutForm = ({
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? 'Placing your order…' : `Pay ${totalLabel}`}
       </Button>
-      <p className="text-center text-sm text-ink-soft">
-        Your items are held while you pay. Nothing is charged on this demo.
+      <p className="text-center text-sm text-ink-soft" data-testid="checkout-payment-note">
+        {paymentNote}
       </p>
     </form>
   )

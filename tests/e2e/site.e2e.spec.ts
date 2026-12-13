@@ -175,7 +175,14 @@ test.describe('accounts', () => {
     const bookings = page.getByTestId('bookings')
     await expect(bookings.getByRole('listitem')).toHaveCount(2)
     await expect(bookings).toContainText('Wheel Throwing for Beginners')
-    await expect(page.getByRole('region', { name: 'Membership' })).toContainText('Studio Member')
+    const membership = page.getByRole('region', { name: 'Membership' })
+    await expect(membership).toContainText('Studio Member')
+    // Mara's seeded membership has a date one month ahead (`membershipRenewsAt`). Nothing bills
+    // a second month on that date, so the card does not announce a renewal.
+    await expect(membership).toContainText('/month')
+    await expect(membership).not.toContainText(
+      /Renews|\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December)/,
+    )
 
     await page.getByRole('button', { name: 'Sign out' }).click()
     await page.waitForURL('/')
