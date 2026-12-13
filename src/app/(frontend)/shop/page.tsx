@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { ProductCard } from '@/components/shop/ProductCard'
-import { Alert, Button, Container, SectionHeading, TextField } from '@/components/ui'
+import { Alert, Button, Container, SectionHeading, Squiggle, TextField } from '@/components/ui'
 import { isEnabled } from '@/lib/flags'
 import { formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
@@ -58,7 +58,7 @@ export default async function ShopPage({ searchParams }: { searchParams: SearchP
             eyebrow="Studio shop"
             title={
               <>
-                Take a piece of the <span className="squiggle">studio home</span>
+                Take a piece of the <Squiggle>studio home</Squiggle>
               </>
             }
             intro={`Made, glazed and fired here in small batches. Shipping is ${formatPrice(SHIPPING_FLAT)}, free from ${formatPrice(FREE_SHIPPING_FROM)}. Prices include VAT.`}

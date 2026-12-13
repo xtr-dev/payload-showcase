@@ -66,13 +66,81 @@
     overflow: hidden;
   }
 
-  /* Hand-drawn underline used to highlight a word in display headings. */
+  /* Hand-drawn underline used to highlight a phrase in display headings; the markup comes from
+     the Squiggle component. The line is an SVG path 3.2em wide, centred under the phrase and
+     overlapping the descenders. The phrase stays inline, so the line adds no height to the
+     heading, and does not wrap, so that it has one box to centre the line under. */
   .squiggle {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 12'%3E%3Cpath d='M2 8 C 20 2, 30 11, 48 6 S 80 2, 96 7 S 112 9, 118 4' fill='none' stroke='%23d9a441' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: 0 92%;
-    background-size: 100% 0.32em;
+    position: relative;
+    /* With the line's negative z-index: the line is painted under the letters it overlaps. */
+    isolation: isolate;
+    white-space: nowrap;
     padding-bottom: 0.08em;
+  }
+  .squiggle > svg {
+    position: absolute;
+    left: 50%;
+    /* 92% of the way down the room the line has in the phrase's box. */
+    top: calc((100% - 0.32em) * 0.92);
+    width: min(3.2em, 100%);
+    height: 0.32em;
+    translate: -50% 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+  /* The path has pathLength="1", so one dash of length 1 is the whole line and the offset is the
+     part of it that is not drawn yet. The gap of 2 and the start a little past 1 keep the round
+     cap of the next dash off the ends of the line while nothing is drawn.
+     `both` shows the undrawn line during the delay and keeps the drawn one afterwards. A browser
+     that does not run the animation shows the drawn line, because that is the path's own style. */
+  .squiggle path {
+    fill: none;
+    stroke: var(--color-ochre);
+    stroke-width: 3.5;
+    stroke-linecap: round;
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 0;
+    /* A milder ease-out than --ease-out-soft, which would draw nine tenths of the line in the
+       first third of the time and read as a line popping in. */
+    animation: squiggle-draw 0.8s cubic-bezier(0.3, 0.55, 0.45, 1) both;
+    animation-delay: calc(0.3s + var(--squiggle-order, 0) * 0.25s);
+  }
+  /* Set by the Squiggle component on a line below the visible part of the page: not drawn until
+     it scrolls into view, when `drawing` starts the animation again without the delay. */
+  .squiggle[data-squiggle='waiting'] path {
+    animation: none;
+    stroke-dashoffset: 1.05;
+  }
+  .squiggle[data-squiggle='drawing'] path {
+    animation-name: squiggle-draw-in-view;
+    animation-delay: 0.15s;
+  }
+  @keyframes squiggle-draw {
+    from {
+      stroke-dashoffset: 1.05;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  /* The same drawing under a second name: a change of animation-name is what makes the browser
+     play it again for a line whose first run ended before it was seen. */
+  @keyframes squiggle-draw-in-view {
+    from {
+      stroke-dashoffset: 1.05;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  /* The base rule for reduced motion only shortens animations and would still hide the line
+     during its delay. Here the line is there from the start. */
+  @media (prefers-reduced-motion: reduce) {
+    .squiggle path,
+    .squiggle[data-squiggle] path {
+      animation: none;
+      stroke-dashoffset: 0;
+    }
   }
 
   /* Paper grain overlay; purely decorative. */
