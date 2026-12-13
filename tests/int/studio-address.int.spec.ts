@@ -1,3 +1,6 @@
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import type { Payload } from 'payload'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -57,6 +60,19 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await t?.cleanup()
+})
+
+describe('this test file', () => {
+  it('runs on a temporary database, although it imports a component that loads the config', async () => {
+    // `SiteFooter` is imported at the top of this file, and with it the Payload config, before
+    // any line of the file runs. A config that had fallen back to its defaults would connect
+    // to ./kiln.db in the checkout, and the seed above would have emptied a developer's data.
+    const [{ file }] = (await sql('PRAGMA database_list')) as Array<{ file: string }>
+    expect(file).toBe(path.join(fs.realpathSync(process.env.KILN_TEST_DIR!), 'test.db'))
+    expect(fs.realpathSync(file).startsWith(fs.realpathSync(os.tmpdir()))).toBe(true)
+    expect(path.resolve(process.env.MEDIA_DIR!).startsWith(process.env.KILN_TEST_DIR!)).toBe(true)
+    expect(path.resolve(file)).not.toBe(path.resolve('kiln.db'))
+  })
 })
 
 describe('the studio address', () => {

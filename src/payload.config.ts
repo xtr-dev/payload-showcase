@@ -15,7 +15,6 @@ import { Workshops } from './collections/Workshops'
 import { Home } from './globals/Home'
 import { SiteSettings } from './globals/SiteSettings'
 import { plugins } from './plugins'
-import { onInit } from './seed/onInit'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -63,6 +62,7 @@ export default buildConfig({
     wal: { synchronous: process.env.SQLITE_SYNCHRONOUS === 'NORMAL' ? 'NORMAL' : 'FULL' },
   }),
   sharp,
+  // The site's own start-up work is the last plugin (`siteOnInit` in src/plugins/index.ts) and
+  // not an `onInit` here, which would run before the plugins are ready.
   plugins,
-  onInit,
 }).then(closeForViewer)

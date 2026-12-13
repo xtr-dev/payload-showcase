@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { SiteFooter } from '@/components/layout/SiteFooter'
 import { isRelease, releaseUrl, siteVersion } from '@/lib/showcaseVersion'
 
 import { showcaseVersion } from '../../scripts/showcase-version.mjs'
@@ -17,13 +18,9 @@ import { getTestPayload, type TestPayload } from '../helpers/payload'
  */
 
 let t: TestPayload
-let SiteFooter: () => Promise<unknown>
 
 beforeAll(async () => {
   t = await getTestPayload()
-  // Imported here and not at the top of the file: the footer imports the Payload config, which
-  // reads DATABASE_URL when it is first imported, and getTestPayload() has to set it before that.
-  ;({ SiteFooter } = await import('@/components/layout/SiteFooter'))
 })
 
 afterAll(async () => {
