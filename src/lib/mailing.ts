@@ -35,9 +35,16 @@ export const MAIL_QUEUES = { default: 'mail', priority: 'mail-priority' } as con
 /** How long before a session its reminder is sent. */
 export const REMINDER_LEAD_MS = 24 * 60 * 60 * 1000
 
-/** Public origin used for links in emails. */
+/** What `siteUrl` returns while NEXT_PUBLIC_SERVER_URL is not set. */
+export const DEFAULT_SITE_URL = 'http://localhost:3000'
+
+/**
+ * Public origin used for links in emails. Mail stores its links as rendered, so a link made
+ * before NEXT_PUBLIC_SERVER_URL was set keeps the default; src/lib/storedLinks.ts replaces
+ * those when the server starts.
+ */
 export const siteUrl = (): string =>
-  (process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000').replace(/\/+$/, '')
+  (process.env.NEXT_PUBLIC_SERVER_URL || DEFAULT_SITE_URL).replace(/\/+$/, '')
 
 /** Variables every template and the Kiln & Co. layout rely on. */
 const baseVariables = (preheader: string) => ({ siteUrl: siteUrl(), preheader })

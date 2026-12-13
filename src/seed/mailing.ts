@@ -82,8 +82,12 @@ const doc = (...blocks: Block[]): EmailTemplate['content'] => ({
 
 const required = (...names: string[]) => names.map((name) => ({ name, required: true }))
 
-const sampleBooking = {
-  siteUrl: 'http://localhost:3000',
+/**
+ * A function, so that the site's address is read when the seed runs and not when this file is
+ * imported.
+ */
+const sampleBooking = () => ({
+  siteUrl: siteUrl(),
   preheader: 'Your seat in Wheel Throwing for Beginners is confirmed.',
   firstName: 'Mara',
   workshopTitle: 'Wheel Throwing for Beginners',
@@ -95,7 +99,7 @@ const sampleBooking = {
   reference: 'KC-DEMO42',
   amount: 65,
   paid: true,
-}
+})
 
 /** The seven templates. Editors can change all of them under Mailing → Email Templates. */
 const templates = (featured: Workshop | undefined) => [
@@ -119,7 +123,7 @@ const templates = (featured: Workshop | undefined) => [
       'Wear clothes that can take a little clay. Aprons, tools and tea are on us.',
     ),
     variables: required('firstName', 'workshopTitle', 'sessionDate', 'sessionTime', 'reference'),
-    sampleVariables: sampleBooking,
+    sampleVariables: sampleBooking(),
   },
   {
     name: 'Class reminder (24 hours before)',
@@ -145,7 +149,7 @@ const templates = (featured: Workshop | undefined) => [
       [{ a: 'See your booking', href: '{{siteUrl}}/account' }],
     ),
     variables: required('firstName', 'workshopTitle', 'sessionDate', 'sessionTime'),
-    sampleVariables: { ...sampleBooking, preheader: 'See you tomorrow at Wheel Throwing.' },
+    sampleVariables: { ...sampleBooking(), preheader: 'See you tomorrow at Wheel Throwing.' },
   },
   {
     name: 'Welcome email',
@@ -170,7 +174,7 @@ const templates = (featured: Workshop | undefined) => [
     ),
     variables: required('firstName'),
     sampleVariables: {
-      siteUrl: 'http://localhost:3000',
+      siteUrl: siteUrl(),
       preheader: 'Welcome to the studio.',
       firstName: 'Mara',
     },
@@ -202,7 +206,7 @@ const templates = (featured: Workshop | undefined) => [
     ),
     variables: required('firstName', 'issueDate'),
     sampleVariables: {
-      siteUrl: 'http://localhost:3000',
+      siteUrl: siteUrl(),
       preheader: 'News from the studio.',
       firstName: 'Mara',
       issueDate: '2026-12-01T08:00:00.000Z',
@@ -220,7 +224,7 @@ const templates = (featured: Workshop | undefined) => [
     ),
     variables: required('firstName'),
     sampleVariables: {
-      siteUrl: 'http://localhost:3000',
+      siteUrl: siteUrl(),
       preheader: 'You are on the list.',
       firstName: 'Mara',
       nextIssue: '2026-12-01T08:00:00.000Z',
@@ -253,7 +257,7 @@ const templates = (featured: Workshop | undefined) => [
     ),
     variables: required('firstName', 'orderNumber', 'items', 'total', 'orderToken'),
     sampleVariables: {
-      siteUrl: 'http://localhost:3000',
+      siteUrl: siteUrl(),
       preheader: 'Your order is paid and on its way to the packing table.',
       firstName: 'Mara',
       orderNumber: 'ORD-1764000000000-042',
@@ -291,7 +295,7 @@ const templates = (featured: Workshop | undefined) => [
     ),
     variables: required('firstName', 'orderNumber', 'items', 'orderToken'),
     sampleVariables: {
-      siteUrl: 'http://localhost:3000',
+      siteUrl: siteUrl(),
       preheader: 'Your order has left the studio.',
       firstName: 'Mara',
       orderNumber: 'ORD-1764000000000-042',

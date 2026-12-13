@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 
 import { Alert, Badge, ButtonLink, Card, Container, cn } from '@/components/ui'
 import { getCurrentUser } from '@/lib/auth'
+import { buildEmailSrcDoc, EMAIL_PREVIEW_SANDBOX } from '@/lib/emailPreview'
 import { STUDIO_TIME_ZONE } from '@/lib/format'
 import { getMailboxMessage } from '@/lib/mailbox'
 import { isMailCaptured, MAIL_OUTBOX_SLUG } from '@/lib/mailOutbox'
@@ -180,13 +181,20 @@ export default async function MailboxPage({
                 </div>
               )}
             </header>
-            {/* An empty sandbox: no scripts, forms or same-origin access for the email HTML. */}
+            {/*
+              The frame the admin panel's preview uses (src/lib/emailPreview.ts): no scripts,
+              forms or same-origin access for the email HTML, and every link opens a new tab.
+              Without that a click would load the link's page inside this frame.
+            */}
             <iframe
               title={`Email: ${selected.subject}`}
-              sandbox=""
-              srcDoc={body.html}
+              sandbox={EMAIL_PREVIEW_SANDBOX}
+              srcDoc={buildEmailSrcDoc(body.html)}
               className="h-[640px] w-full bg-paper"
             />
+            <p className="border-t border-line/70 px-6 py-3 text-sm text-ink-soft">
+              Links in the email open in a new tab.
+            </p>
             {body.text && (
               <details className="border-t border-line/70 p-6">
                 <summary className="cursor-pointer font-semibold text-ink">Plain-text part</summary>

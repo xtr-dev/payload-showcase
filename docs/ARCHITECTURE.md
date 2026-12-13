@@ -104,6 +104,15 @@ date field needs no change there. A seed that writes a date into text in a new f
 the form to `shift-dates.mjs`. `tests/int/docker-dates-seed.int.spec.ts` runs the shift on a
 database made by the real seed and fails when text still names the old date of a session.
 
+An email stores its links as they were rendered, with the site's address in them, and the image
+seeds without `NEXT_PUBLIC_SERVER_URL`. So `pointStoredLinksAtSite` (`src/lib/storedLinks.ts`)
+runs at every start, after `upgradeKeptData`: when the variable names another address than the
+default `http://localhost:3000`, it replaces the default in the `emails` and `mail-outbox`
+documents and in the templates' sample variables. It writes past the mailing plugin's hooks and
+keeps each document's `updatedAt`. A new collection that stores rendered mail needs a line in
+`STORED_LINKS` there. `scripts/docker-smoke.sh` starts a container with the variable and fails
+when a seeded email still links to localhost.
+
 ## Per-plugin extension points
 
 Each of the six plugins has its own files, so work on two plugins does not meet in one file.

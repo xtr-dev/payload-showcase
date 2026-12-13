@@ -1,6 +1,7 @@
 /**
- * Builds what the admin panel's email preview puts in its frame (see
- * src/components/admin/EmailPreview.tsx).
+ * Builds what a frame that shows an email gets as its document. Three frames use it: the admin
+ * panel's preview of a captured email (src/components/admin/EmailPreview.tsx), the demo mailbox
+ * (`/mailbox`) and the rendered template on `/showcase`.
  *
  * A stored email holds whatever a visitor typed into a name or a message field, so the preview
  * treats it as hostile. The frame's `sandbox` attribute is what keeps it harmless; the tags added
