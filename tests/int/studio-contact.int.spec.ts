@@ -10,6 +10,8 @@ import { SiteFooter } from '@/components/layout/SiteFooter'
 import { kilnEmailLayout } from '@/lib/emailLayout'
 import { upgradeKeptData } from '@/lib/keptData'
 import { seed } from '@/seed'
+import { FORMER_TOWN_TEXTS, HERO_EYEBROW } from '@/seed/core'
+import { PHOTOS } from '@/seed/photos'
 
 import { getTestPayload, type TestPayload } from '../helpers/payload'
 
@@ -23,8 +25,10 @@ import { getTestPayload, type TestPayload } from '../helpers/payload'
  *
  * `hello@kiln.test` is still the default sender of the site's mail (MAIL_FROM in
  * src/plugins/mailing.ts), so it is expected in the sender of a stored email and nowhere else.
- * The town, Zandvoort, stays in the homepage's texts, and the delivery addresses of the demo
- * orders are demo data of their own.
+ * The studio is in no real town either. The homepage's hero line and the alt text of its dune
+ * photo once said Zandvoort; the last tests here fail when a town is back in them, and check
+ * that a kept database loses it. The delivery addresses of the demo orders, which do name a
+ * town, are a customer's and are demo data of their own.
  */
 
 /** Both former streets in any casing, the first one's postcode, and the former phone number. */
@@ -200,5 +204,78 @@ describe('mail stored while the footer of an email gave an address', () => {
 
     // Nothing is left for a second start.
     expect(await upgradeKeptData(payload)).toMatchObject({ mail: 0 })
+  })
+})
+
+describe('the town the studio was once placed in', () => {
+  const dunesPhoto = async () => {
+    const { docs } = await payload.find({
+      collection: 'media',
+      where: { filename: { equals: PHOTOS.aboutDunes.file } },
+      limit: 1,
+    })
+    return docs[0]
+  }
+
+  it('is not in the homepage texts, the photos or their file names of a seeded database', async () => {
+    const home = await payload.findGlobal({ slug: 'home', depth: 0 })
+    expect(home.hero?.eyebrow).toBe('Ceramics studio by the sea')
+    expect(home.hero?.eyebrow).toBe(HERO_EYEBROW)
+    expect(JSON.stringify(home)).not.toMatch(/zandvoort/i)
+
+    const { docs } = await payload.find({ collection: 'media', limit: 100, depth: 0 })
+    expect(docs.length).toBeGreaterThan(5)
+    for (const photo of docs) {
+      expect(`${photo.alt} ${photo.filename}`).not.toMatch(/zandvoort/i)
+    }
+    expect((await dunesPhoto()).alt).toBe(
+      'A sandy path along a post fence and dune grass, leading down to the beach.',
+    )
+  })
+
+  it('goes from the texts of a kept database that are still the seeded ones', async () => {
+    const home = await payload.findGlobal({ slug: 'home', depth: 0 })
+    const photo = await dunesPhoto()
+    await payload.updateGlobal({
+      slug: 'home',
+      data: { hero: { ...home.hero, eyebrow: FORMER_TOWN_TEXTS.heroEyebrow } },
+    })
+    await payload.update({
+      collection: 'media',
+      id: photo.id,
+      data: { alt: FORMER_TOWN_TEXTS.dunesAlt },
+    })
+
+    expect(await upgradeKeptData(payload)).toMatchObject({ texts: 2 })
+
+    const after = await payload.findGlobal({ slug: 'home', depth: 0 })
+    expect(after.hero).toEqual({ ...home.hero, eyebrow: HERO_EYEBROW })
+    // The rest of the homepage is as it was.
+    expect(after.about).toEqual(home.about)
+    expect(after.heroVariantB).toEqual(home.heroVariantB)
+    const photoAfter = await dunesPhoto()
+    expect(photoAfter.alt).toBe(PHOTOS.aboutDunes.alt)
+    expect(photoAfter.url).toBe(photo.url)
+
+    // Nothing is left for a second start.
+    expect(await upgradeKeptData(payload)).toMatchObject({ texts: 0 })
+  })
+
+  it('stays in a hero line and an alt text that an editor wrote', async () => {
+    const home = await payload.findGlobal({ slug: 'home', depth: 0 })
+    const photo = await dunesPhoto()
+    const written = { eyebrow: 'Pottery in Zandvoort since 2019', alt: 'The dunes of Zandvoort.' }
+    await payload.updateGlobal({
+      slug: 'home',
+      data: { hero: { ...home.hero, eyebrow: written.eyebrow } },
+    })
+    await payload.update({ collection: 'media', id: photo.id, data: { alt: written.alt } })
+
+    expect(await upgradeKeptData(payload)).toMatchObject({ texts: 0 })
+
+    expect((await payload.findGlobal({ slug: 'home', depth: 0 })).hero?.eyebrow).toBe(
+      written.eyebrow,
+    )
+    expect((await dunesPhoto()).alt).toBe(written.alt)
   })
 })

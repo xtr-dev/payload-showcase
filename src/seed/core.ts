@@ -32,6 +32,24 @@ const atDaysFromNow = (inDays: number, hourUtc: number): string => {
   return date.toISOString()
 }
 
+/**
+ * The small line above the homepage's heading. It says what the studio is and that it is by
+ * the sea, which the photos and the texts are about, and names no town: the studio is
+ * fictional, and a real place name would tell a visitor where to look for it.
+ */
+export const HERO_EYEBROW = 'Ceramics studio by the sea'
+
+/**
+ * What the seed wrote for a database that an earlier version filled, when the hero line and
+ * the alt text of the dune photo named the town of Zandvoort. src/lib/keptData.ts replaces
+ * exactly these texts at the next start and leaves anything an editor wrote alone.
+ */
+export const FORMER_TOWN_TEXTS = {
+  heroEyebrow: 'Ceramics studio · Zandvoort aan Zee',
+  dunesAlt:
+    'A sandy path along a post fence and dune grass, leading down to the beach at Zandvoort.',
+} as const
+
 export const seedCore = async (payload: Payload): Promise<SeedContext> => {
   // The order in which the four accounts are made decides their ids, and a member's id decides
   // whether they are inside the 50% rollout of `new-booking-flow`: the feature-flags plugin
@@ -163,7 +181,7 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
     slug: 'home',
     data: {
       hero: {
-        eyebrow: 'Ceramics studio · Zandvoort aan Zee',
+        eyebrow: HERO_EYEBROW,
         heading: 'Get your hands in the clay.',
         subheading:
           'Small, unhurried pottery classes in a sunny studio two streets from the sea. Come for an evening, stay for a six-week course, or make the studio yours as a member.',

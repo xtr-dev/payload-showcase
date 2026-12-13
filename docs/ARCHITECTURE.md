@@ -112,7 +112,10 @@ search text of products (ecommerce 0.7), and it removes the return token that bi
 0.14 stored in a payment's `providerData`. It also takes the line with the studio's address
 and contact email out of the footer of stored mail, which the email layout printed until the
 site stopped giving the studio an address (`removeStudioContactFromStoredMail`); the demo
-mailbox would otherwise keep showing it. And it finishes the membership checkouts whose payment failed before
+mailbox would otherwise keep showing it. It takes the name of the town out of the line above
+the homepage's heading and out of the alt text of the dune photo, where those are still the
+texts an earlier seed wrote (`removeTownFromSeededTexts`); the photo keeps its file name. And it
+finishes the membership checkouts whose payment failed before
 the site cleaned up after such a payment (`repairFailedMembershipCheckouts`): the open invoice
 of a declined or cancelled membership payment becomes void, and a member who is still "pending
 payment" on a plan while every payment for it failed goes back to no membership. None of the
