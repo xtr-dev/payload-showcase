@@ -92,8 +92,11 @@ value in it, `upgradeKeptData` (`src/lib/keptData.ts`) fills it when the server 
 search text of products (ecommerce 0.7), and it removes the return token that billing before
 0.14 stored in a payment's `providerData`. It also replaces the studio address that the seed
 wrote before the address became fictional (`src/lib/studioAddress.ts`), and removes the phone
-number that went with it. None of the steps changes anything in a database that is already up
-to date.
+number that went with it. And it finishes the membership checkouts whose payment failed before
+the site cleaned up after such a payment (`repairFailedMembershipCheckouts`): the open invoice
+of a declined or cancelled membership payment becomes void, and a member who is still "pending
+payment" on a plan while every payment for it failed goes back to no membership. None of the
+steps changes anything in a database that is already up to date.
 
 The seed dates its data from the moment it runs, which in the image is the build. Each time
 `docker/prepare-data.mjs` copies the template, `docker/shift-dates.mjs` moves the dates in the
