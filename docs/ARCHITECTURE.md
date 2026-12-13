@@ -411,7 +411,11 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   fully refunded → `refunded`. The plugin restocks and gives the coupon use back on cancel and
   refund. Admins refund from the order's sidebar (`POST /api/orders/:id/refund`).
 - **Tracking.** When staff set an order's `trackingUrl` to a web address, the order page links
-  the tracking number to it (`trackingLink`); any other value leaves the number as text.
+  the tracking number to it (`trackingLink`); any other value leaves the number as text. The
+  "order shipped" email and notification do the same: `sendOrderShipped` hands the template
+  `trackingUrl`, empty unless it is a web address, and `notifyOrderShipped` writes the number as
+  a link. The template of a kept database gets the linking line at the next start, when its
+  tracking line is still the seeded one (`upgradeKeptData`).
 - **Order page.** `/shop/orders/[orderNumber]` is shown to the holder of the order's access token
   (`?t=`, the link in the order emails), to a browser with a grant cookie for that order, to the
   signed-in member who placed the order and to admins. Everyone else gets a 404. Orders are never

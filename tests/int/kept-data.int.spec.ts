@@ -6,6 +6,7 @@ import { repairFailedMembershipCheckouts, upgradeKeptData } from '@/lib/keptData
 import { getShopProducts } from '@/lib/shop'
 import type { Payment, User } from '@/payload-types'
 import { SKIP_BILLING_SYNC } from '@/plugins/billing'
+import { FORMER_TRACKING_LINE } from '@/seed/mailing'
 import { seed } from '@/seed'
 
 import { getTestPayload, type TestPayload } from '../helpers/payload'
@@ -75,6 +76,7 @@ describe('the seeded data after the plugin upgrades', () => {
       settings: 0,
       invoices: 0,
       members: 0,
+      templates: 0,
     })
   })
 })
@@ -129,6 +131,7 @@ describe('a database kept from before the upgrades', () => {
       settings: 0,
       invoices: 0,
       members: 0,
+      templates: 0,
     })
   })
 })
@@ -249,5 +252,74 @@ describe('memberships left pending by a payment that failed before the site clea
     expect(await invoiceStatus(declined)).toBe('void')
     expect(await invoiceStatus(paid)).toBe('paid')
     expect(await membership(member)).toMatchObject({ membershipStatus: 'active' })
+  })
+})
+
+describe('the "order shipped" email template of a database kept from before the tracking link', () => {
+  const shippedTemplate = async () =>
+    (
+      await payload.find({
+        collection: 'email-templates',
+        where: { slug: { equals: 'order-shipped' } },
+        limit: 1,
+        depth: 0,
+      })
+    ).docs[0]
+
+  type Node = { type?: string; text?: string; children?: Node[] }
+  /** Swaps the children of the template's tracking line (its third list item). */
+  const withTrackingLine = (content: unknown, children: Node[]) => {
+    const copy = structuredClone(content) as { root: Node }
+    const list = copy.root.children!.find((node) => node.type === 'list')!
+    list.children![2].children = children
+    return copy
+  }
+  const textNode = (text: string): Node =>
+    ({ type: 'text', text, format: 0, style: '', mode: 'normal', detail: 0, version: 1 }) as Node
+
+  it('gets the link where the template still has the seeded line', async () => {
+    const seeded = await shippedTemplate()
+    expect(JSON.stringify(seeded.content)).toContain('{{trackingUrl}}')
+
+    // As the earlier seed wrote it: the number as text, and no sample address.
+    const { trackingUrl: _dropped, ...formerSample } = seeded.sampleVariables as Record<
+      string,
+      unknown
+    >
+    await payload.update({
+      collection: 'email-templates',
+      id: seeded.id,
+      data: {
+        content: withTrackingLine(seeded.content, [
+          textNode(FORMER_TRACKING_LINE),
+        ]) as typeof seeded.content,
+        sampleVariables: formerSample,
+      },
+    })
+    expect(JSON.stringify((await shippedTemplate()).content)).not.toContain('trackingUrl')
+
+    expect(await upgradeKeptData(payload)).toMatchObject({ templates: 1 })
+
+    const upgraded = await shippedTemplate()
+    expect(upgraded.content).toEqual(seeded.content)
+    expect(upgraded.sampleVariables).toMatchObject({
+      trackingUrl: expect.stringMatching(/^https:/),
+    })
+    expect(await upgradeKeptData(payload)).toMatchObject({ templates: 0 })
+  })
+
+  it('leaves a tracking line that an editor rewrote', async () => {
+    const seeded = await shippedTemplate()
+    const edited = withTrackingLine(seeded.content, [
+      textNode('Track it with {{ trackingNumber }} at the post office.'),
+    ])
+    await payload.update({
+      collection: 'email-templates',
+      id: seeded.id,
+      data: { content: edited as typeof seeded.content },
+    })
+
+    expect(await upgradeKeptData(payload)).toMatchObject({ templates: 0 })
+    expect((await shippedTemplate()).content).toEqual(edited)
   })
 })

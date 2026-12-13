@@ -18,6 +18,7 @@ import { paymentLink } from './checkout'
 import { formatPrice } from './format'
 import { MAIL_QUEUES, siteUrl, TEMPLATES } from './mailing'
 import { notifyMember } from './notifications'
+import { richText, type RichTextValue } from './richtext'
 import { orderPath } from './orderLinks'
 import { siteOrigin } from './siteOrigin'
 
@@ -1199,6 +1200,8 @@ export const sendOrderShipped = async (
         firstName: address?.firstName ?? 'there',
         orderNumber: doc.orderNumber,
         trackingNumber: doc.trackingNumber ?? '',
+        // Empty unless staff entered a web address; the template then prints the number as text.
+        trackingUrl: trackingLink(doc) ?? '',
         items: doc.items.map((item) => `${item.quantity} × ${orderLineLabel(item)}`).join(', '),
         shipTo: [
           `${address?.firstName} ${address?.lastName}`,
@@ -1218,6 +1221,22 @@ export const sendOrderShipped = async (
     queue: MAIL_QUEUES.priority,
     processImmediately,
   })
+}
+
+/**
+ * The text of the "order shipped" notification. The tracking number is in it when the order has
+ * one, as a link to the carrier's page when staff entered a web address for it (`trackingLink`),
+ * as on the order page.
+ */
+const shippedMessage = (
+  order: Pick<Order, 'orderNumber' | 'trackingNumber' | 'trackingUrl'>,
+): string | RichTextValue => {
+  const start = `Order ${order.orderNumber} left the studio today`
+  const end = '. Unwrap it carefully: there is a lot of paper.'
+  if (!order.trackingNumber) return start + end
+  const url = trackingLink(order)
+  if (!url) return `${start} (tracking ${order.trackingNumber})${end}`
+  return richText([`${start} (tracking `, { a: order.trackingNumber, href: url }, `)${end}`])
 }
 
 /**
@@ -1244,7 +1263,7 @@ export const notifyOrderShipped = async (
     order: order.id,
     event: 'order-shipped',
     title: 'Your order has shipped',
-    message: `Order ${order.orderNumber} left the studio today${order.trackingNumber ? ` (tracking ${order.trackingNumber})` : ''}. Unwrap it carefully: there is a lot of paper.`,
+    message: shippedMessage(order),
     req,
   })
 }
