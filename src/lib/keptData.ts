@@ -1,8 +1,103 @@
 import { redactProviderData } from '@xtr-dev/payload-billing'
 import { backfillProductDescriptionText } from '@xtr-dev/payload-ecommerce'
-import type { Payload } from 'payload'
+import type { DataFromCollectionSlug, Payload, Where } from 'payload'
+
+import type { Payment } from '@/payload-types'
 
 import { FORMER_STUDIO_CONTACT, STUDIO_ADDRESS_LINES } from './studioAddress'
+
+const relId = (value: unknown): number | undefined => {
+  if (value && typeof value === 'object' && 'id' in value) return (value as { id: number }).id
+  return typeof value === 'number' ? value : undefined
+}
+
+/** The payment statuses after which nobody pays the payment's invoice any more. */
+const DEAD_PAYMENT: Payment['status'][] = ['failed', 'canceled']
+
+/** Every document a query matches, read 100 at a time. */
+const findAll = async <Slug extends 'payments' | 'users'>(
+  payload: Payload,
+  collection: Slug,
+  where: Where,
+): Promise<DataFromCollectionSlug<Slug>[]> => {
+  const all: DataFromCollectionSlug<Slug>[] = []
+  for (let page = 1; ; page++) {
+    const { docs, hasNextPage } = await payload.find({
+      collection,
+      where,
+      depth: 0,
+      limit: 100,
+      page,
+      sort: 'id',
+    })
+    all.push(...(docs as DataFromCollectionSlug<Slug>[]))
+    if (!hasNextPage) return all
+  }
+}
+
+/**
+ * Finishes the membership checkouts whose payment was declined or cancelled before the site
+ * cleaned up after such a payment. Two things were left behind then, and each is put right
+ * only where no other payment speaks against it:
+ *
+ * - **The invoice stayed open.** An open invoice of a failed or cancelled membership payment
+ *   becomes `void`, unless another payment for the same invoice is still under way or went
+ *   through.
+ * - **The member stayed "pending payment".** A member who is pending on a plan, and whose
+ *   payments for that plan have all failed or been cancelled, goes back to no membership. Only a
+ *   member without an active membership was ever made pending, so no paid membership is lost.
+ *   A payment made since the site stores what the member had before (`metadata.membershipBefore`)
+ *   was cleaned up by the hook when it failed, so it leaves nothing for this function.
+ *   A member who is pending without any payment for the plan was set so by an admin and is
+ *   left alone, and so is one whose latest attempt is still open.
+ *
+ * Nothing matches in a database that is already right, so running it at every start writes
+ * nothing after the first time. Returns how many invoices and members it changed.
+ */
+export const repairFailedMembershipCheckouts = async (
+  payload: Payload,
+): Promise<{ invoices: number; members: number }> => {
+  const changed = { invoices: 0, members: 0 }
+
+  const dead = await findAll(payload, 'payments', {
+    and: [{ membershipPlan: { exists: true } }, { status: { in: DEAD_PAYMENT } }],
+  })
+  const invoiceIds = new Set(dead.map((payment) => relId(payment.invoice)).filter((id) => id))
+  for (const invoiceId of invoiceIds) {
+    const invoice = await payload.findByID({
+      collection: 'invoices',
+      id: invoiceId!,
+      depth: 0,
+      disableErrors: true,
+    })
+    if (invoice?.status !== 'open') continue
+    const { totalDocs: alive } = await payload.count({
+      collection: 'payments',
+      where: { and: [{ invoice: { equals: invoiceId } }, { status: { not_in: DEAD_PAYMENT } }] },
+    })
+    if (alive > 0) continue
+    await payload.update({ collection: 'invoices', id: invoice.id, data: { status: 'void' } })
+    changed.invoices += 1
+  }
+
+  const pending = await findAll(payload, 'users', { membershipStatus: { equals: 'pending' } })
+  for (const member of pending) {
+    const planId = relId(member.membershipPlan)
+    if (!planId) continue
+    const attempts = await findAll(payload, 'payments', {
+      and: [{ member: { equals: member.id } }, { membershipPlan: { equals: planId } }],
+    })
+    if (attempts.length === 0) continue
+    if (!attempts.every((payment) => DEAD_PAYMENT.includes(payment.status))) continue
+    await payload.update({
+      collection: 'users',
+      id: member.id,
+      data: { membershipPlan: null, membershipStatus: 'none' },
+    })
+    changed.members += 1
+  }
+  return changed
+}
 
 /**
  * Brings the rows of a database that an earlier version of the site filled up to what this
@@ -27,6 +122,11 @@ import { FORMER_STUDIO_CONTACT, STUDIO_ADDRESS_LINES } from './studioAddress'
  *   street, a postcode in use and a phone number. Where the settings still hold exactly those
  *   seeded values, the address becomes the one in ./studioAddress.ts and the phone number is
  *   removed. An address or number that an admin typed in is left alone.
+ * - **Failed membership payments.** Since the site voids the invoice of a declined or cancelled
+ *   membership payment and takes the member out of "pending payment" (`syncPurchase` in
+ *   src/plugins/billing.ts), nothing is left behind. A payment that failed before that left
+ *   its invoice open and the member pending for good. `repairFailedMembershipCheckouts` does
+ *   for those what the hook does today.
  *
  * Returns how many rows each step changed. A failure is logged and does not stop the server:
  * the site works without any of the steps, with a weaker search and the old payment rows and
@@ -34,8 +134,14 @@ import { FORMER_STUDIO_CONTACT, STUDIO_ADDRESS_LINES } from './studioAddress'
  */
 export const upgradeKeptData = async (
   payload: Payload,
-): Promise<{ products: number; payments: number; settings: number }> => {
-  const changed = { products: 0, payments: 0, settings: 0 }
+): Promise<{
+  products: number
+  payments: number
+  settings: number
+  invoices: number
+  members: number
+}> => {
+  const changed = { products: 0, payments: 0, settings: 0, invoices: 0, members: 0 }
   try {
     changed.products = (await backfillProductDescriptionText(payload)).updated
   } catch (error) {
@@ -84,6 +190,20 @@ export const upgradeKeptData = async (
     }
   } catch (error) {
     payload.logger.error({ err: error, msg: 'Could not replace the former studio address' })
+  }
+  try {
+    Object.assign(changed, await repairFailedMembershipCheckouts(payload))
+  } catch (error) {
+    payload.logger.error({
+      err: error,
+      msg: 'Could not repair the memberships left pending by failed payments',
+    })
+  }
+  if (changed.invoices > 0 || changed.members > 0) {
+    payload.logger.info(
+      `Data from an earlier version: voided ${changed.invoices} open invoice(s) of failed ` +
+        `membership payments and took ${changed.members} member(s) out of "pending payment".`,
+    )
   }
   if (changed.products > 0 || changed.payments > 0 || changed.settings > 0) {
     payload.logger.info(

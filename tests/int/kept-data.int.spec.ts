@@ -1,8 +1,11 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { upgradeKeptData } from '@/lib/keptData'
+import { beginMembershipCheckout } from '@/lib/checkout'
+import { repairFailedMembershipCheckouts, upgradeKeptData } from '@/lib/keptData'
 import { getShopProducts } from '@/lib/shop'
+import type { Payment, User } from '@/payload-types'
+import { SKIP_BILLING_SYNC } from '@/plugins/billing'
 import { seed } from '@/seed'
 
 import { getTestPayload, type TestPayload } from '../helpers/payload'
@@ -66,7 +69,13 @@ describe('the seeded data after the plugin upgrades', () => {
       expect(JSON.stringify(payment.providerData ?? null)).not.toContain(payment.returnToken)
       expect(JSON.stringify(payment.providerData ?? null)).not.toContain('client_secret')
     }
-    expect(await upgradeKeptData(payload)).toEqual({ products: 0, payments: 0, settings: 0 })
+    expect(await upgradeKeptData(payload)).toEqual({
+      products: 0,
+      payments: 0,
+      settings: 0,
+      invoices: 0,
+      members: 0,
+    })
   })
 })
 
@@ -97,7 +106,7 @@ describe('a database kept from before the upgrades', () => {
     const before = await payload.findByID({ collection: 'payments', id: first.id })
     expect(JSON.stringify(before.providerData)).toContain(first.returnToken)
 
-    expect(await upgradeKeptData(payload)).toEqual({ products: 7, payments: 2, settings: 0 })
+    expect(await upgradeKeptData(payload)).toMatchObject({ products: 7, payments: 2, settings: 0 })
 
     expect(await titles('ramen')).toEqual(['Breakfast bowl'])
     const cleaned = await payload.find({ collection: 'payments', limit: 2, sort: 'id', depth: 0 })
@@ -114,6 +123,131 @@ describe('a database kept from before the upgrades', () => {
     })
 
     // Nothing is left for a second start.
-    expect(await upgradeKeptData(payload)).toEqual({ products: 0, payments: 0, settings: 0 })
+    expect(await upgradeKeptData(payload)).toEqual({
+      products: 0,
+      payments: 0,
+      settings: 0,
+      invoices: 0,
+      members: 0,
+    })
+  })
+})
+
+describe('memberships left pending by a payment that failed before the site cleaned up', () => {
+  let n = 0
+  const newMember = (): Promise<User> =>
+    payload.create({
+      collection: 'users',
+      data: {
+        name: 'Kept Member',
+        email: `kept-${++n}@kiln.test`,
+        password: 'kept-password',
+        role: 'member',
+      },
+    })
+
+  /** Starts a membership checkout and returns its payment. */
+  const startCheckout = async (member: User): Promise<Payment> => {
+    const { docs: plans } = await payload.find({ collection: 'membership-plans', limit: 1 })
+    const fresh = await payload.findByID({ collection: 'users', id: member.id, depth: 0 })
+    await beginMembershipCheckout({ payload, plan: plans[0], user: fresh })
+    const { docs } = await payload.find({
+      collection: 'payments',
+      where: { member: { equals: member.id } },
+      sort: '-id',
+      limit: 1,
+      depth: 0,
+    })
+    return docs[0]
+  }
+
+  /**
+   * Ends a payment the way the earlier version did: the status changes and nothing follows.
+   * The payment has no `membershipBefore` either, which that version did not store.
+   */
+  const failAsBefore = (payment: Payment, status: 'failed' | 'canceled') =>
+    payload.update({
+      collection: 'payments',
+      id: payment.id,
+      data: { status, metadata: { invoice: (payment.metadata as { invoice: string }).invoice } },
+      context: { [SKIP_BILLING_SYNC]: true },
+      depth: 0,
+    })
+
+  const invoiceStatus = async (payment: Payment) =>
+    (await payload.findByID({ collection: 'invoices', id: payment.invoice as number, depth: 0 }))
+      .status
+
+  const membership = async (member: User) => {
+    const { membershipStatus, membershipPlan } = await payload.findByID({
+      collection: 'users',
+      id: member.id,
+      depth: 0,
+    })
+    return { membershipStatus, membershipPlan: membershipPlan ?? null }
+  }
+
+  it('voids the open invoices and takes the member out of pending', async () => {
+    const member = await newMember()
+    const declined = await failAsBefore(await startCheckout(member), 'failed')
+    const cancelled = await failAsBefore(await startCheckout(member), 'canceled')
+    // What the earlier version left: two open invoices and a member who is pending for good.
+    expect(await invoiceStatus(declined)).toBe('open')
+    expect(await invoiceStatus(cancelled)).toBe('open')
+    expect(await membership(member)).toMatchObject({ membershipStatus: 'pending' })
+
+    expect(await upgradeKeptData(payload)).toMatchObject({ invoices: 2, members: 1 })
+
+    expect(await invoiceStatus(declined)).toBe('void')
+    expect(await invoiceStatus(cancelled)).toBe('void')
+    expect(await membership(member)).toEqual({ membershipStatus: 'none', membershipPlan: null })
+    // The payments are the record of what happened and stay as they were.
+    const after = await payload.findByID({ collection: 'payments', id: declined.id, depth: 0 })
+    expect(after.status).toBe('failed')
+
+    // Nothing is left for a second start.
+    expect(await repairFailedMembershipCheckouts(payload)).toEqual({ invoices: 0, members: 0 })
+  })
+
+  it('leaves a member whose latest attempt is still open, and that attempt’s invoice', async () => {
+    const member = await newMember()
+    const declined = await failAsBefore(await startCheckout(member), 'failed')
+    const open = await startCheckout(member)
+
+    expect(await repairFailedMembershipCheckouts(payload)).toEqual({ invoices: 1, members: 0 })
+
+    expect(await invoiceStatus(declined)).toBe('void')
+    expect(await invoiceStatus(open)).toBe('open')
+    expect(await membership(member)).toMatchObject({ membershipStatus: 'pending' })
+  })
+
+  it('leaves a member an admin set to pending, who has no payment', async () => {
+    const member = await newMember()
+    const { docs: plans } = await payload.find({ collection: 'membership-plans', limit: 1 })
+    await payload.update({
+      collection: 'users',
+      id: member.id,
+      data: { membershipPlan: plans[0].id, membershipStatus: 'pending' },
+    })
+
+    expect(await repairFailedMembershipCheckouts(payload)).toEqual({ invoices: 0, members: 0 })
+    expect(await membership(member)).toEqual({
+      membershipStatus: 'pending',
+      membershipPlan: plans[0].id,
+    })
+  })
+
+  it('leaves the membership of a member who paid after a failed attempt', async () => {
+    const member = await newMember()
+    const declined = await failAsBefore(await startCheckout(member), 'failed')
+    const paid = await startCheckout(member)
+    await payload.update({ collection: 'payments', id: paid.id, data: { status: 'succeeded' } })
+    expect(await membership(member)).toMatchObject({ membershipStatus: 'active' })
+
+    expect(await repairFailedMembershipCheckouts(payload)).toEqual({ invoices: 1, members: 0 })
+
+    expect(await invoiceStatus(declined)).toBe('void')
+    expect(await invoiceStatus(paid)).toBe('paid')
+    expect(await membership(member)).toMatchObject({ membershipStatus: 'active' })
   })
 })
