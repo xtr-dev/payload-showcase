@@ -14,6 +14,11 @@ test.describe('home', () => {
     await page.goto('/')
     await expect(page).toHaveTitle(/Kiln & Co\./)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get your hands in the clay.')
+    // The line above the heading says what the studio is and names no town: the studio is
+    // fictional, so no text or photo description on the homepage places it somewhere real.
+    await expect(page.getByText('Ceramics studio by the sea', { exact: true })).toBeVisible()
+    await expect(page.locator('body')).not.toContainText(/zandvoort/i)
+    await expect(page.locator('img[alt*="Zandvoort" i]')).toHaveCount(0)
     const featured = page.getByRole('region', { name: 'Start here' })
     await expect(featured.getByRole('article')).toHaveCount(3)
     await expect(page.getByRole('region', { name: /What our students say/ })).toBeVisible()

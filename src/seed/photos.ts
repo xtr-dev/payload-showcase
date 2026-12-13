@@ -64,9 +64,9 @@ export const PHOTOS = {
     'several-ceramic-bowls-displayed-on-wooden-shelves-HxKtKdYZnNc',
   ),
   aboutDunes: unsplash(
-    'about-zandvoort-dunes.webp',
+    'about-dunes.webp',
     'Homepage, “The studio”',
-    'A sandy path along a post fence and dune grass, leading down to the beach at Zandvoort.',
+    'A sandy path along a post fence and dune grass, leading down to the beach.',
     'Eugenia Pan’kiv',
     'eugenivy_now',
     'a-sandy-beach-with-a-fence-34f6snmYjFI',

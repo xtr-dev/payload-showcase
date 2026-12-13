@@ -3,7 +3,9 @@ import { backfillProductDescriptionText } from '@xtr-dev/payload-ecommerce'
 import type { DataFromCollectionSlug, Payload, Where } from 'payload'
 
 import type { Payment } from '@/payload-types'
+import { FORMER_TOWN_TEXTS, HERO_EYEBROW } from '@/seed/core'
 import { FORMER_TRACKING_LINE, trackingLineNodes } from '@/seed/mailing'
+import { PHOTOS } from '@/seed/photos'
 
 import { TEMPLATES } from './mailing'
 
@@ -148,6 +150,51 @@ const linkTrackingNumberInShippedTemplate = async (payload: Payload): Promise<nu
 }
 
 /**
+ * Takes the town out of the two seeded texts that named it: the line above the homepage's
+ * heading, and the alt text of the dune photo.
+ *
+ * The fictional studio is no longer placed in a real town (see `HERO_EYEBROW` in
+ * src/seed/core.ts). Both texts are stored in documents an editor can change, the `home` global
+ * and the media collection, so a database kept from an earlier version still has them. Each is
+ * replaced only where it is still exactly what the seed wrote; a line or an alt text that an
+ * editor changed is their own and stays, town or not.
+ *
+ * The photo's file keeps the name it was uploaded under, which has the town in it. A file name
+ * is in the address of the image and not in anything a visitor reads, and renaming a stored
+ * upload means renaming its files and its sized copies on the volume as well.
+ *
+ * Returns how many documents were changed, so a second run returns 0.
+ */
+export const removeTownFromSeededTexts = async (payload: Payload): Promise<number> => {
+  let changed = 0
+  const home = await payload.findGlobal({ slug: 'home', depth: 0 })
+  if (home.hero?.eyebrow === FORMER_TOWN_TEXTS.heroEyebrow) {
+    await payload.updateGlobal({
+      slug: 'home',
+      depth: 0,
+      data: { hero: { ...home.hero, eyebrow: HERO_EYEBROW } },
+    })
+    changed += 1
+  }
+  const { docs } = await payload.find({
+    collection: 'media',
+    where: { alt: { equals: FORMER_TOWN_TEXTS.dunesAlt } },
+    depth: 0,
+    limit: 100,
+  })
+  for (const photo of docs) {
+    await payload.update({
+      collection: 'media',
+      id: photo.id,
+      depth: 0,
+      data: { alt: PHOTOS.aboutDunes.alt },
+    })
+    changed += 1
+  }
+  return changed
+}
+
+/**
  * The streets the footer of an email has named: the first one is a real street in Zandvoort that
  * the earliest versions used, the second the invented one that replaced it.
  */
@@ -237,6 +284,9 @@ export const removeStudioContactFromStoredMail = async (payload: Payload): Promi
  *   captured mail. The site settings had the same details in a `contact` group, which no longer
  *   exists; the Docker image drops its columns before the server starts
  *   (docker/prepare-data.mjs).
+ * - **The town in the homepage's texts.** The line above the homepage's heading and the alt
+ *   text of the dune photo named a real town. `removeTownFromSeededTexts` replaces both where
+ *   they are still the seeded texts.
  * - **Failed membership payments.** Since the site voids the invoice of a declined or cancelled
  *   membership payment and takes the member out of "pending payment" (`syncPurchase` in
  *   src/plugins/billing.ts), nothing is left behind. A payment that failed before that left
@@ -257,11 +307,20 @@ export const upgradeKeptData = async (
   products: number
   payments: number
   mail: number
+  texts: number
   invoices: number
   members: number
   templates: number
 }> => {
-  const changed = { products: 0, payments: 0, mail: 0, invoices: 0, members: 0, templates: 0 }
+  const changed = {
+    products: 0,
+    payments: 0,
+    mail: 0,
+    texts: 0,
+    invoices: 0,
+    members: 0,
+    templates: 0,
+  }
   try {
     changed.products = (await backfillProductDescriptionText(payload)).updated
   } catch (error) {
@@ -297,6 +356,19 @@ export const upgradeKeptData = async (
     payload.logger.error({
       err: error,
       msg: 'Could not remove the studio address from the footer of stored mail',
+    })
+  }
+  try {
+    changed.texts = await removeTownFromSeededTexts(payload)
+    if (changed.texts > 0) {
+      payload.logger.info(
+        `Data from an earlier version: took the name of the town out of ${changed.texts} seeded text(s) on the homepage.`,
+      )
+    }
+  } catch (error) {
+    payload.logger.error({
+      err: error,
+      msg: 'Could not take the name of the town out of the seeded homepage texts',
     })
   }
   try {
