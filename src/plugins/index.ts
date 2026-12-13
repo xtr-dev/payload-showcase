@@ -6,6 +6,7 @@ import { onInit } from '@/seed/onInit'
 import { automation } from './automation'
 import { billing } from './billing'
 import { ecommerce } from './ecommerce'
+import { errorDetails } from './errorDetails'
 import { featureFlags } from './featureFlags'
 import { mailing } from './mailing'
 import { notifications } from './notifications'
@@ -34,8 +35,9 @@ const siteOnInit: Plugin = (config) => ({
  * Order matters: Payload applies plugins in sequence, so later plugins see the collections that
  * earlier ones added. Automation comes last so its triggers can target collections from billing,
  * mailing, notifications and the shop. `demoDataMarker` comes after everything: it adds the demo
- * data checkbox to collections of the site and of every plugin. `siteOnInit` is last for the
- * reason given above it.
+ * data checkbox to collections of the site and of every plugin. `errorDetails` belongs to no
+ * plugin: it keeps the field of a validation error in REST responses. `siteOnInit` is last for
+ * the reason given above it.
  */
 export const plugins: Plugin[] = [
   ...billing,
@@ -45,5 +47,6 @@ export const plugins: Plugin[] = [
   ...ecommerce,
   ...automation,
   demoDataMarker,
+  errorDetails,
   siteOnInit,
 ]
