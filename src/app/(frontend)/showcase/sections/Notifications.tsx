@@ -43,9 +43,10 @@ export const NotificationsShowcase = async () => {
           <>
             The inbox is for signed-in members.{' '}
             <Link href="/login?next=%2Faccount" className={linkClass}>
-              Sign in as mara@kiln.test
+              Sign in as Mara Visser
             </Link>{' '}
-            to see hers, with personal notifications and an unread count in the header.
+            (mara@kiln.test) to see hers, with personal notifications and an unread count in the
+            header.
           </>
         ) : audience === 'viewer' ? (
           <>

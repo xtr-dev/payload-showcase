@@ -81,9 +81,9 @@ export const BillingShowcase = async () => {
           <>
             Booking needs an account.{' '}
             <Link href="/login?next=%2Faccount" className={linkClass}>
-              Sign in as mara@kiln.test
+              Sign in as Mara Visser
             </Link>{' '}
-            for a payment history with a partial refund.
+            (mara@kiln.test) for a payment history with a partial refund.
           </>
         ) : audience === 'member' ? (
           <>

@@ -9,7 +9,13 @@ import { getCurrentUser } from '@/lib/auth'
 import { getVisitorId, isEnabled } from '@/lib/flags'
 import { formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
-import { getCartView, quoteCart, SHIPPING_COUNTRIES, toCartSession } from '@/lib/shop'
+import {
+  checkoutPaymentNote,
+  getCartView,
+  quoteCart,
+  SHIPPING_COUNTRIES,
+  toCartSession,
+} from '@/lib/shop'
 
 export const metadata: Metadata = { title: 'Checkout', robots: { index: false } }
 
@@ -124,6 +130,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Sea
             totalLabel={formatPrice(quote.total)}
             countries={SHIPPING_COUNTRIES}
             defaults={{ firstName, lastName: rest.join(' ') }}
+            paymentNote={checkoutPaymentNote()}
           />
         </div>
       </div>

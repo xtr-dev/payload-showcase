@@ -86,16 +86,6 @@ export default async function AccountPage({
               <p className="mt-3 text-ink-soft">
                 <span className="font-semibold text-ink">{plan.name}</span> ·{' '}
                 {formatPrice(plan.price)}/month
-                {user.membershipRenewsAt && status === 'active' && (
-                  <>
-                    <br />
-                    Renews{' '}
-                    {new Date(user.membershipRenewsAt).toLocaleDateString('en-GB', {
-                      day: 'numeric',
-                      month: 'long',
-                    })}
-                  </>
-                )}
               </p>
             ) : (
               <p className="mt-3 text-ink-soft">

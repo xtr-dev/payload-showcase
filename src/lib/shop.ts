@@ -613,6 +613,16 @@ export const getShopProducts = async (
   return (docs as Product[]).sort((a, b) => a.id - b.id)
 }
 
+/**
+ * The line under the Pay button of the shop checkout. It says that nothing is charged only while
+ * payments go through the billing plugin's test provider, which simulates them. With a Mollie
+ * key the payment is Mollie's, and a live key takes real money.
+ */
+export const checkoutPaymentNote = (provider: 'mollie' | 'test' = checkoutProvider()): string =>
+  provider === 'test'
+    ? 'Your items are held while you pay. Nothing is charged on this demo.'
+    : 'Your items are held while you pay.'
+
 /** Where the shop ships to. The checkout form offers these and the server accepts no other. */
 export const SHIPPING_COUNTRIES = [
   { code: 'NL', name: 'Netherlands' },
