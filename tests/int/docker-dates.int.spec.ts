@@ -246,7 +246,15 @@ describe('docker/prepare-data.mjs with a template from an older image', () => {
     })
 
   const firstSession = () => new Date(String(rowsOf(dataFile, 'sessions')[0].starts_at))
-  const today = () => new Date().toISOString().slice(0, 10)
+  /**
+   * The day the data is dated from when the template is installed now. The dates move by whole
+   * days, so the data keeps the time of day of the seed (19:02:20 UTC): earlier in the day than
+   * that, it is dated from yesterday evening and this is not today's date.
+   */
+  const datedFromDay = () =>
+    new Date(seededAt.getTime() + wholeDaysBetween(seededAt, new Date()) * DAY_MS)
+      .toISOString()
+      .slice(0, 10)
 
   beforeEach(() => {
     fs.mkdirSync(path.join(dir, 'seed', 'media'), { recursive: true })
@@ -278,7 +286,7 @@ describe('docker/prepare-data.mjs with a template from an older image', () => {
     const days = wholeDaysBetween(seededAt, new Date())
     expect(days).toBeGreaterThanOrEqual(AGE_DAYS)
     expect(result.stdout).toContain(`moved its dates ${days} days forward`)
-    expect(result.stdout).toContain(`demo data dated from ${today()}`)
+    expect(result.stdout).toContain(`demo data dated from ${datedFromDay()}`)
     expect(result.stdout).not.toContain('WARNING')
 
     const datedFrom = new Date(fs.readFileSync(datedFromFile, 'utf8').trim())
@@ -303,7 +311,7 @@ describe('docker/prepare-data.mjs with a template from an older image', () => {
     const restart = prepareData()
     expect(restart.status).toBe(0)
     expect(restart.stdout).toContain('Keeping the database')
-    expect(restart.stdout).toContain(`Demo data dated from ${today()}.`)
+    expect(restart.stdout).toContain(`Demo data dated from ${datedFromDay()}.`)
     expect(restart.stdout).not.toContain('moved its dates')
     expect(restart.stdout).not.toContain('WARNING')
     expect(firstSession()).toEqual(session)
@@ -348,10 +356,10 @@ describe('docker/prepare-data.mjs with a template from an older image', () => {
 
     const reseed = prepareData({ RESEED_ON_START: 'true' })
     expect(reseed.status).toBe(0)
-    expect(reseed.stdout).toContain(`demo data dated from ${today()}`)
+    expect(reseed.stdout).toContain(`demo data dated from ${datedFromDay()}`)
     expect(reseed.stdout).not.toContain('WARNING')
     expect(firstSession().getTime()).toBeGreaterThan(Date.now())
-    expect(fs.readFileSync(datedFromFile, 'utf8').slice(0, 10)).toBe(today())
+    expect(fs.readFileSync(datedFromFile, 'utf8').slice(0, 10)).toBe(datedFromDay())
   })
 
   it('keeps the record of the old data with its backup on ON_SCHEMA_CHANGE=reseed', () => {
@@ -364,7 +372,7 @@ describe('docker/prepare-data.mjs with a template from an older image', () => {
     const reseed = prepareData({ ON_SCHEMA_CHANGE: 'reseed' })
     expect(reseed.status).toBe(0)
     expect(reseed.stdout).toContain('missing: table payload_jobs')
-    expect(reseed.stdout).toContain(`demo data dated from ${today()}`)
+    expect(reseed.stdout).toContain(`demo data dated from ${datedFromDay()}`)
     expect(
       fs.readFileSync(path.join(dir, 'data', 'before-reseed', 'demo-data-dated-from'), 'utf8'),
     ).toBe(recorded)
