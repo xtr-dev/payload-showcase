@@ -21,6 +21,15 @@
   padding-bottom: calc(var(--base) * 3);
 }
 
+/*
+ * Everything sits in one column of at most 1280px, and inside it the verdict and the main chart
+ * share a row. Without a limit the text stops at a readable width while the charts run to the
+ * edge of a wide screen, and the page falls apart into a left half and a full width.
+ */
+.xr-page {
+  max-width: 1280px;
+}
+
 html[data-theme='dark'] .xr {
   --xr-series-1: #338ced;
   --xr-series-2: #e76624;
@@ -33,17 +42,17 @@ html[data-theme='dark'] .xr {
 }
 
 .xr h1 {
-  margin: calc(var(--base) * 1.5) 0 calc(var(--base) * 0.5);
+  margin: calc(var(--base) * 1.5) 0 calc(var(--base) * 0.25);
 }
 
 .xr h2 {
-  margin: calc(var(--base) * 2) 0 calc(var(--base) * 0.5);
+  margin: calc(var(--base) * 1.75) 0 calc(var(--base) * 0.25);
   font-size: 1.5rem;
 }
 
 .xr h3 {
-  margin: calc(var(--base) * 1.5) 0 calc(var(--base) * 0.5);
-  font-size: 1.15rem;
+  margin: 0 0 calc(var(--base) * 0.5);
+  font-size: 1.05rem;
 }
 
 .xr p,
@@ -56,34 +65,28 @@ html[data-theme='dark'] .xr {
   margin: 0 0 calc(var(--base) * 0.6);
 }
 
-.xr a:not(.xr-pill) {
+.xr a:not(.xr-pill, .xr-card) {
   text-decoration: underline;
-}
-
-.xr-lead {
-  color: var(--theme-elevation-800);
 }
 
 .xr-muted {
   color: var(--theme-elevation-650);
 }
 
-.xr-status {
-  margin-left: 0.5rem;
-  padding: 0.1rem 0.5rem;
-  border: 1px solid var(--theme-elevation-250);
-  border-radius: 999px;
-  color: var(--theme-elevation-800);
-  font-size: 0.8rem;
-  font-weight: 400;
-  vertical-align: middle;
+/* The page title with the scope of the numbers, and the period links beside it. */
+.xr-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0 calc(var(--base) * 2);
 }
 
 .xr-controls {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: calc(var(--base) * 0.75) 0;
+  margin: calc(var(--base) * 0.5) 0 calc(var(--base) * 0.6);
 }
 
 .xr-pill {
@@ -105,30 +108,264 @@ html[data-theme='dark'] .xr {
   color: var(--theme-bg);
 }
 
+/* The list of experiments: one card each, as many beside each other as fit. */
+.xr-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: calc(var(--base) * 0.6);
+  margin: calc(var(--base) * 0.5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xr .xr-cards li {
+  max-width: none;
+}
+
+.xr-card {
+  display: grid;
+  grid-template-rows: auto auto 2rem auto;
+  align-content: start;
+  gap: 0.2rem;
+  height: 100%;
+  padding: calc(var(--base) * 0.6) calc(var(--base) * 0.75);
+  border: 1px solid var(--theme-elevation-150);
+  border-radius: 8px;
+  color: var(--theme-text);
+  text-decoration: none;
+}
+
+.xr-card:hover {
+  border-color: var(--theme-elevation-500);
+}
+
+.xr-card[aria-current='true'] {
+  border-color: var(--theme-text);
+  box-shadow: inset 0 0 0 1px var(--theme-text);
+}
+
+.xr-card__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.xr-card__state {
+  color: var(--theme-elevation-650);
+  font-size: 0.8rem;
+}
+
+.xr-card__glyph {
+  display: flex;
+  align-items: center;
+}
+
+.xr-card__verdict {
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.xr-glyph {
+  display: block;
+  width: 160px;
+  max-width: 100%;
+  height: auto;
+}
+
+/* The state of the selected experiment, under its name. */
+.xr .xr-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  max-width: none;
+  color: var(--theme-elevation-800);
+  font-size: 0.9rem;
+}
+
+.xr-status {
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--theme-elevation-250);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.xr-status--demo {
+  border-style: dashed;
+}
+
+.xr .xr-description {
+  max-width: 60rem;
+  font-size: 0.9rem;
+}
+
+/* The verdict beside the chart it rests on; under 62rem of page they stack. */
+.xr-row {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: calc(var(--base) * 1.25) calc(var(--base) * 2);
+  align-items: start;
+  margin: calc(var(--base) * 1.25) 0;
+}
+
+@media (max-width: 1180px) {
+  .xr-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.xr-verdict {
+  padding: calc(var(--base) * 0.9) var(--base);
+  border: 1px solid var(--theme-elevation-150);
+  border-radius: 8px;
+  background: var(--theme-elevation-50);
+}
+
+.xr-verdict--warning {
+  border-color: var(--theme-warning-500);
+  background: var(--theme-warning-100);
+}
+
+.xr .xr-eyebrow {
+  margin-bottom: 0.25rem;
+  color: var(--theme-elevation-650);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.xr .xr-headline {
+  margin-bottom: 0.4rem;
+  font-size: 1.55rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.xr .xr-detail {
+  margin-bottom: 0.35rem;
+}
+
+.xr-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--base);
+  margin: var(--base) 0 calc(var(--base) * 0.5);
+}
+
+.xr .xr-tile p {
+  margin: 0;
+}
+
+.xr .xr-tile__name {
+  font-size: 0.9rem;
+}
+
+/* The figure the verdict is about. Proportional digits: tabular ones look loose this large. */
+.xr .xr-tile__value {
+  margin: 0.15rem 0;
+  font-size: 2.6rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.xr-tile__unit {
+  color: var(--theme-elevation-650);
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+.xr .xr-tile__sub {
+  color: var(--theme-elevation-800);
+  font-size: 0.85rem;
+}
+
+.xr .xr-caution {
+  margin: calc(var(--base) * 0.5) 0 0;
+  padding-top: calc(var(--base) * 0.5);
+  border-top: 1px solid var(--theme-elevation-150);
+  color: var(--theme-elevation-800);
+  font-size: 0.85rem;
+}
+
+/* A thin bar divided over the variants, with a gap in the surface colour between the parts. */
+.xr-split {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  height: 8px;
+}
+
+.xr-split span {
+  min-width: 2px;
+  border-radius: 4px;
+}
+
+.xr-splits {
+  display: grid;
+  gap: 4px;
+  width: 160px;
+  max-width: 100%;
+}
+
+.xr-split-rows {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 var(--base);
+}
+
+.xr-split-rows div {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  align-items: center;
+}
+
+.xr-split-rows dt {
+  color: var(--theme-elevation-800);
+  font-size: 0.85rem;
+}
+
+.xr-split-rows dd {
+  display: grid;
+  grid-template-columns: minmax(4rem, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Progress towards the visitors a comparison needs. */
+.xr-meter {
+  display: block;
+  width: 160px;
+  max-width: 100%;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--theme-elevation-150);
+  overflow: hidden;
+}
+
+.xr-meter span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--theme-elevation-600);
+}
+
+.xr-tile .xr-meter {
+  margin: 0.35rem 0;
+}
+
 .xr-empty {
+  margin-top: var(--base);
   padding: calc(var(--base) * 1.25);
   border: 1px dashed var(--theme-elevation-250);
   border-radius: 6px;
   color: var(--theme-elevation-800);
 }
 
-.xr-warning {
-  padding: calc(var(--base) * 0.75) var(--base);
-  border: 1px solid var(--theme-warning-500);
-  border-radius: 6px;
-  background: var(--theme-warning-100);
-}
-
 /* Wide content scrolls sideways inside its own box instead of widening the page. */
 .xr-scroll {
   overflow-x: auto;
-}
-
-.xr-scroll--days {
-  max-height: 330px;
-  overflow-y: auto;
-  border: 1px solid var(--theme-elevation-150);
-  border-radius: 6px;
 }
 
 .xr-table {
@@ -165,19 +402,13 @@ html[data-theme='dark'] .xr {
   font-weight: 600;
 }
 
-/* The header and the totals stay in view while the days scroll between them. */
-.xr-scroll--days thead th {
-  position: sticky;
-  top: 0;
-  background: var(--theme-bg);
+/* The first column of each variant's group in the table of daily numbers. */
+.xr-table .xr-table__group {
+  border-left: 1px solid var(--theme-elevation-150);
 }
 
-.xr-scroll--days tfoot th,
-.xr-scroll--days tfoot td {
-  position: sticky;
-  bottom: 0;
-  border-top: 1px solid var(--theme-elevation-250);
-  background: var(--theme-bg);
+.xr-table thead th[colspan] {
+  text-align: center;
 }
 
 .xr-variant {
@@ -192,31 +423,35 @@ html[data-theme='dark'] .xr {
   height: 10px;
 }
 
-.xr-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 1.25rem;
-  margin: 0 0 0.5rem;
-  padding: 0;
-  list-style: none;
-  font-size: 0.9rem;
-}
-
-.xr-charts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: calc(var(--base) * 1.5);
-}
-
 .xr-panel {
   min-width: 0;
+}
+
+/*
+ * A chart in two drawings (Responsive in ./chart.tsx). The narrow one replaces the wide one
+ * when the column it sits in, not the window, is under 480px.
+ */
+.xr-responsive {
+  container-type: inline-size;
+}
+
+.xr-responsive__narrow {
+  display: none;
+}
+
+@container (max-width: 479px) {
+  .xr-responsive__wide {
+    display: none;
+  }
+
+  .xr-responsive__narrow {
+    display: block;
+  }
 }
 
 .xr-chart {
   display: block;
   width: 100%;
-  min-width: 520px;
-  max-width: 640px;
   height: auto;
 }
 
@@ -229,6 +464,10 @@ html[data-theme='dark'] .xr {
   fill: var(--theme-text);
   font-size: 13px;
   font-weight: 600;
+}
+
+.xr-chart .xr-chart__end-value {
+  font-weight: 400;
 }
 
 .xr-chart__grid {
@@ -248,6 +487,12 @@ html[data-theme='dark'] .xr {
   stroke-linejoin: round;
 }
 
+/* The 95% band around a line: a wash of the variant's colour, so two bands show their overlap. */
+.xr-chart__band {
+  fill-opacity: 0.16;
+  stroke: none;
+}
+
 .xr-chart__interval {
   stroke-width: 4;
   stroke-linecap: round;
@@ -258,6 +503,10 @@ html[data-theme='dark'] .xr {
 .xr-chart__end {
   stroke: var(--theme-bg);
   stroke-width: 2;
+}
+
+.xr-verdict .xr-chart__end {
+  stroke: var(--theme-elevation-50);
 }
 
 /* Today's count so far: an open dot, apart from the line of the whole days. */
@@ -275,10 +524,15 @@ html[data-theme='dark'] .xr {
   fill-opacity: 0.12;
 }
 
-.xr-method {
-  margin-top: calc(var(--base) * 2.5);
-  padding-top: calc(var(--base) * 0.5);
+.xr-details {
+  margin-top: var(--base);
   border-top: 1px solid var(--theme-elevation-150);
+}
+
+.xr-details summary {
+  padding: calc(var(--base) * 0.6) 0;
+  cursor: pointer;
+  font-weight: 600;
 }
 
 .xr-method ul {
@@ -295,6 +549,7 @@ html[data-theme='dark'] .xr {
   white-space: nowrap;
 }
 
-.xr-note {
+.xr .xr-note {
+  margin-top: 0.35rem;
   font-size: 0.85rem;
 }

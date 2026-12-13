@@ -102,11 +102,23 @@ repository that configures it.
 - `home-hero` is the A/B test on the homepage hero: 60% of visitors get variant A, 40% variant B.
   Each view and each click on the hero's button is stored as an experiment event.
 - The admin panel has an Experiment results page (`/admin/experiment-results`, in the menu under
-  Experiments). For each variant it shows visitors, conversions and the conversion rate with a
-  95% interval, says what the difference between the variants can and cannot support, checks the
-  observed traffic split against the configured one, and charts exposures and conversions per
-  day. The seed generates four weeks of history for it: variant B converts 2.8 points better
-  than A, and the page reports that no difference can be shown yet.
+  Experiments). It lists the experiments with one line each on what their data supports. For the
+  selected experiment it leads with that answer in a sentence, then shows each variant's
+  conversion rate with its 95% interval, the rate as it developed day by day with its band, the
+  totals, and the new visitors per day next to a check of the traffic split. It names no winner.
+  When the split does not fit the configured weights it says so first and compares nothing.
+- The seed generates history for four experiments, one for each thing the page can say:
+
+  | Experiment               | Seeded history                            | The page says                                               |
+  | ------------------------ | ----------------------------------------- | ----------------------------------------------------------- |
+  | `home-hero`              | 28 days, 1,763 visitors, 8.6% and 13.8%   | B converts 5.3 points better than A (2.3 to 8.4)            |
+  | `booking-button-label`   | 21 days, 675 visitors, 17.4% and 17.9%    | No difference can be shown yet                              |
+  | `gift-card-amounts`      | 4 days, 75 visitors                       | Not enough data yet: 36 of 100 visitors                     |
+  | `membership-price-table` | 14 days, 385 visitors, stopped 3 days ago | Split mismatch (61% / 39% against 50% / 50%): no comparison |
+
+  Only `home-hero` runs on a page. The other three are flags that no page reads, with generated
+  events; their descriptions and the results page say so.
+
 - `gift-cards` and `shop` switch `/gift-cards` and `/shop` on and off, with their menu links.
 - `shop-free-shipping-banner` shows a promo banner on `/shop`.
 - `new-booking-flow` is a rollout: half of the members get a new booking form.

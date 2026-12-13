@@ -131,6 +131,40 @@ export const compareVariants = (control: Sample, treatment: Sample): Comparison 
   return { kind, ...interval }
 }
 
+/**
+ * The relative change in conversion rate, `treatment` over `control` minus one: 0.25 means the
+ * treatment converts a quarter more often. The interval is Katz's log interval for a ratio of
+ * two proportions (Katz et al. 1978): the logarithm of the ratio is close to normal with
+ * variance `1/x1 - 1/n1 + 1/x2 - 1/n2`, where x is conversions and n is visitors.
+ *
+ * It is a second view of the comparison and not a second test. The view prints it only where
+ * `compareVariants` found a difference, and its interval can touch zero when the interval on
+ * the difference just clears it, because the two methods approximate differently.
+ *
+ * Returns null when either side has no conversions, where the ratio or its logarithm does not
+ * exist.
+ */
+export const relativeLift = (
+  control: Sample,
+  treatment: Sample,
+  z = Z_95,
+): (Interval & { lift: number }) | null => {
+  if (control.conversions <= 0 || treatment.conversions <= 0) return null
+  const ratio =
+    treatment.conversions / treatment.visitors / (control.conversions / control.visitors)
+  const standardError = Math.sqrt(
+    1 / treatment.conversions -
+      1 / treatment.visitors +
+      1 / control.conversions -
+      1 / control.visitors,
+  )
+  return {
+    lift: ratio - 1,
+    low: ratio * Math.exp(-z * standardError) - 1,
+    high: ratio * Math.exp(z * standardError) - 1,
+  }
+}
+
 /** Natural logarithm of the gamma function (Lanczos approximation, accurate to about 1e-14). */
 const logGamma = (x: number): number => {
   const coefficients = [

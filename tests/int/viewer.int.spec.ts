@@ -374,7 +374,11 @@ describe('endpoints', () => {
       }
       const seeded = await payload.count({
         collection: 'experiment-events',
-        where: { demoData: { equals: true }, type: { equals: 'exposure' } },
+        where: {
+          demoData: { equals: true },
+          type: { equals: 'exposure' },
+          experiment: { equals: 'home-hero' },
+        },
       })
       expect(seeded.totalDocs).toBeGreaterThan(1000)
       expect(report.totals.exposures).toBe(seeded.totalDocs)
@@ -382,7 +386,9 @@ describe('endpoints', () => {
       expect(res.body).not.toContain('a-visitor-after-the-seed')
       expect(res.body).not.toContain('visitorId')
       // The collection's own list gives the viewer the same count: one rule for both.
-      const list = await rest('/experiment-events/count?where[type][equals]=exposure')
+      const list = await rest(
+        '/experiment-events/count?where[type][equals]=exposure&where[experiment][equals]=home-hero',
+      )
       expect(JSON.parse(list.body).totalDocs).toBe(seeded.totalDocs)
     })
 

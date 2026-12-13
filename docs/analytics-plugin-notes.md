@@ -33,6 +33,47 @@ unless it says so.
   test showed it open to an anonymous visitor. The view now redirects by itself.
 - **Payload cannot put a custom view in a menu group.** The link is injected next to its
   neighbour from `afterNavLinks`, by DOM id.
+- **The first version was correct and showed nothing.** It had a table of totals, a paragraph on
+  what they support and two charts of counts per day, for one experiment whose answer was "no
+  difference". A reader could not tell in a glance what the page was for. The page now puts the
+  answer first, as one sentence, and everything else is there to check it.
+- **Counts per day do not show an experiment. The rate so far does.** Two lines of 20 to 60
+  visitors a day cross each other and say nothing about conversion. The conversion rate up to
+  each day, with its 95% interval as a band, shows the bands start wide, narrow, and move apart
+  or stay on top of each other. The visitors per day stay as a small chart, and that one earns
+  its place in the split mismatch, where one line drops on the day the tracking broke.
+- **The cumulative series needs one more number from the database**: the new visitors per day,
+  which is not the exposures per day. With the cohort rule the days add up to the totals, so
+  the running totals can be added outside the database and still end at its summary.
+- **The first days must not set the scale.** One conversion among three visitors has an interval
+  that reaches 79%. The chart fits its axis to the bands from the day every variant has the 100
+  visitors a comparison needs, cuts off what is wider, and says that it did.
+- **The default period is the whole experiment.** With a default of 30 days an experiment that
+  runs longer loses its first visitors from the verdict, one day at a time, and the verdict can
+  flip without new data. A period is a tool for looking at a slice, and a slice of 7 days is
+  itself a way of peeking: the seeded homepage test shows +10 points in its last week.
+- **A window must not open before the experiment.** The 30-day window drew an empty day in front
+  of a 28-day history, so the same data started on 13 November in one period and on 14 November
+  in another. The days of a report now start at the first exposure.
+- **A split mismatch has to take the place of the verdict.** The seeded example records twice
+  the control's conversion rate, and a comparison would report a clear gain. The cause is
+  variant B losing exposures of visitors who do not convert. So the page leads with the
+  warning, shows each variant's share of the traffic where the rates would be, and makes no
+  comparison at all.
+- **"Too few visitors" needs its own picture.** Two rates of 5% and 19% from 39 and 36 visitors
+  look like a result when they are printed large. Below the threshold the page prints the
+  visitors collected so far with a meter, and the rates small with their intervals.
+- **Several experiments need a list that already answers.** Each entry has the state (running or
+  stopped, days, visitors), a one-line verdict and a small picture of what it rests on: the two
+  intervals, the meter, or the two splits. It needs a summary per experiment without the daily
+  series (`getExperimentOverview`), which costs two grouped queries each. Running experiments
+  come first, then the one with the most visitors; that one opens by default.
+- **An experiment needs a start and an end of its own.** "Running for 29 days" and "stopped
+  after 14 days" come from the first exposure and the last event, whatever period is shown, and
+  a stopped experiment's charts end at its last event. The flag only says on or off: when an
+  experiment started, and when it was stopped, should be stored and not inferred.
+- **A chart drawn on the server cannot be scaled to a phone.** Scaled down, its labels are 6px
+  high. Each chart is rendered twice with its own geometry and a container query picks one.
 - **A new index stopped the Docker image** on a kept database until `docker/prepare-data.mjs`
   learned to create plain indexes. Payload names a compound index after its fields only
   (`experiment_type_createdAt_idx`), without the table, and SQLite index names are global. Two
@@ -112,8 +153,8 @@ personal data.
 
 ## Rollups, retention, volume
 
-The prototype reads raw events on every page view. That was measured only on the seeded 1,472
-rows. A rollup table (experiment, day, variant, exposures, new visitors, conversions) written by
+The prototype reads raw events on every page view, and with several experiments it does so for
+each of them to build the list. That was measured only on the seeded 3,277 rows. A rollup table (experiment, day, variant, exposures, new visitors, conversions) written by
 a job makes the page independent of the event count; the cohort rule is what makes its rows
 additive. With rollups and the assignment table, raw events can be deleted after a set number of
 days, and assignments when an experiment ends. Writes are the limit on SQLite, which has one
@@ -134,5 +175,5 @@ writer: an event per page view is a different load from an event per visitor.
 
 A winner badge or automatic stopping. Sequential testing, until someone needs to stop early and
 accepts its cost. Funnels, sessions and page analytics. Per-visitor timelines. Segments, before
-the single comparison is trusted. A charting dependency, while two line charts and an interval
-plot are all there is.
+the single comparison is trusted. A charting dependency, while three small charts are all there
+is. A verdict over a sliding window as the default view.

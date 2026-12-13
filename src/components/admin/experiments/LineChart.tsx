@@ -1,30 +1,29 @@
+import {
+  CHART_WIDTH,
+  DAY_LABEL_WIDTH,
+  dayLabel,
+  labelledDays,
+  spreadLabels,
+  type ChartSize,
+} from './chart'
 import { seriesStyle } from './series'
 
 /**
- * A line chart of counts per day, one line per variant, drawn as plain SVG on the server: the
- * results page needs two of these and no charting library.
+ * A line chart of counts per day, one line per variant, drawn as plain SVG on the server. The
+ * results page uses it for the new visitors per day: a check that traffic arrives and that the
+ * variants get the share they should.
  *
  * The y axis starts at zero and has one scale. Each line ends in a dot and the variant's name,
  * and has its own dash pattern, so a line can be identified without its colour. Hovering over a
- * day shows that day's numbers (a native SVG tooltip); the table under the chart has all of them.
+ * day shows that day's numbers (a native SVG tooltip); the table of daily numbers has all of
+ * them.
  *
- * The last day is the current one and still filling up. Drawing the line down to its count would
- * show a drop at the end of every chart, so the line stops at the last whole day and today's
- * count is an open dot.
+ * When the last day is the current one it is still filling up. Drawing the line down to its
+ * count would show a drop at the end of every chart, so the line stops at the last whole day and
+ * today's count is an open dot.
  */
 
-const WIDTH = 640
-const HEIGHT = 250
-const PLOT = { left: 44, right: 596, top: 14, bottom: 202 }
-
-const shortDay = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'UTC',
-  day: 'numeric',
-  month: 'short',
-})
-
-/** `2026-12-15` as `15 Dec`. */
-export const dayLabel = (day: string): string => shortDay.format(new Date(`${day}T00:00:00Z`))
+const HEIGHT = 210
 
 /**
  * The top of the y axis and the distance between its gridlines for counts up to `max`: a step of
@@ -42,126 +41,111 @@ export const countAxis = (max: number): { top: number; step: number } => {
 }
 
 export interface LineChartProps {
-  /** Names what is counted, for the accessible name: "Exposures per day". */
+  /** Names what is counted, for the accessible name: "New visitors per day". */
   title: string
-  /** `YYYY-MM-DD` per point, oldest first. The last one is today, which is not over yet. */
+  /** `YYYY-MM-DD` per point, oldest first. */
   days: string[]
+  /** Whether the last of `days` is the current day, which is not over yet. */
+  lastDayIsToday: boolean
   /** One line per variant, in the experiment's variant order. */
   series: Array<{ name: string; values: number[] }>
+  size: ChartSize
 }
 
-export const LineChart = ({ title, days, series }: LineChartProps) => {
+export const LineChart = ({ title, days, lastDayIsToday, series, size }: LineChartProps) => {
+  const width = CHART_WIDTH[size]
+  const plot = { left: 40, right: width - 30, top: 14, bottom: HEIGHT - 34 }
   const max = Math.max(0, ...series.flatMap((line) => line.values))
   const { top, step } = countAxis(max)
   const x = (i: number) =>
     days.length === 1
-      ? (PLOT.left + PLOT.right) / 2
-      : PLOT.left + (i * (PLOT.right - PLOT.left)) / (days.length - 1)
-  const y = (value: number) => PLOT.bottom - (value / top) * (PLOT.bottom - PLOT.top)
+      ? (plot.left + plot.right) / 2
+      : plot.left + (i * (plot.right - plot.left)) / (days.length - 1)
+  const y = (value: number) => plot.bottom - (value / top) * (plot.bottom - plot.top)
 
   const ticks: number[] = []
   for (let value = 0; value <= top; value += step) ticks.push(value)
 
-  const today = days.length - 1
-  /** The last whole day, where each line ends; today itself when the period is one day long. */
-  const lastWhole = Math.max(0, today - 1)
-
-  // About six date labels along the x axis. Today is always labelled, and a date that would
-  // touch that label is left out.
-  const every = Math.max(1, Math.ceil(days.length / 6))
-  const labelled = days.map((_, i) => i).filter((i) => i % every === 0 && today - i >= every / 2)
-
-  // The names at the line ends, moved apart where two lines end close together.
-  const ends = series
-    .map((line) => ({ name: line.name, at: y(line.values[lastWhole] ?? 0) }))
-    .sort((a, b) => a.at - b.at)
-  for (let i = 1; i < ends.length; i++) {
-    if (ends[i].at - ends[i - 1].at < 15) ends[i].at = ends[i - 1].at + 15
-  }
-  const overflow = (ends.at(-1)?.at ?? 0) - PLOT.bottom
-  if (overflow > 0) for (const end of ends) end.at -= overflow
-  const band = days.length > 1 ? (PLOT.right - PLOT.left) / (days.length - 1) : 40
+  const last = days.length - 1
+  /** Where each line ends: the last whole day, or the only day there is. */
+  const lineEnd = lastDayIsToday ? Math.max(0, last - 1) : last
+  const ends = spreadLabels(
+    series.map((line) => ({ name: line.name, at: y(line.values[lineEnd] ?? 0) })),
+    plot.bottom,
+  )
+  const band = days.length > 1 ? (plot.right - plot.left) / (days.length - 1) : 40
 
   return (
     <svg
       className="xr-chart"
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      viewBox={`0 0 ${width} ${HEIGHT}`}
       role="img"
-      aria-label={`${title}, ${series.map((line) => `variant ${line.name}`).join(' and ')}, from ${dayLabel(days[0])} to today. The table after this chart has the numbers.`}
+      aria-label={`${title}, ${series.map((line) => `variant ${line.name}`).join(' and ')}, from ${dayLabel(days[0])} to ${lastDayIsToday ? 'today' : dayLabel(days[last])}. The table of daily numbers has the values.`}
     >
       {ticks.map((value) => (
         <g key={value}>
           <line
             className={value === 0 ? 'xr-chart__baseline' : 'xr-chart__grid'}
-            x1={PLOT.left}
-            x2={PLOT.right}
+            x1={plot.left}
+            x2={plot.right}
             y1={y(value)}
             y2={y(value)}
           />
-          <text className="xr-chart__tick" x={PLOT.left - 8} y={y(value) + 4} textAnchor="end">
+          <text className="xr-chart__tick" x={plot.left - 8} y={y(value) + 4} textAnchor="end">
             {value}
           </text>
         </g>
       ))}
-      {labelled.map((i) => (
-        <text
-          key={days[i]}
-          className="xr-chart__tick"
-          x={x(i)}
-          y={PLOT.bottom + 18}
-          textAnchor="middle"
-        >
-          {dayLabel(days[i])}
-        </text>
-      ))}
-      <text className="xr-chart__tick" x={x(today)} y={PLOT.bottom + 18} textAnchor="middle">
-        Today
-      </text>
-      <text
-        className="xr-chart__axis-title"
-        x={(PLOT.left + PLOT.right) / 2}
-        y={HEIGHT - 8}
-        textAnchor="middle"
-      >
-        Day (UTC)
-      </text>
+      {labelledDays(days.length, size === 'wide' ? 7 : 4, Math.ceil(DAY_LABEL_WIDTH / band)).map(
+        (i) => (
+          <text
+            key={days[i]}
+            className="xr-chart__tick"
+            x={x(i)}
+            y={plot.bottom + 18}
+            textAnchor="middle"
+          >
+            {i === last && lastDayIsToday ? 'Today' : dayLabel(days[i])}
+          </text>
+        ),
+      )}
 
       {series.map((line, position) => {
         const style = seriesStyle(position)
         return (
           <g key={line.name}>
-            {lastWhole > 0 && (
+            {lineEnd > 0 && (
               <polyline
                 className="xr-chart__line"
                 points={line.values
-                  .slice(0, lastWhole + 1)
+                  .slice(0, lineEnd + 1)
                   .map((value, i) => `${x(i)},${y(value)}`)
                   .join(' ')}
                 stroke={style.colour}
                 strokeDasharray={style.dash || undefined}
               />
             )}
-            {today > 0 && (
+            <circle
+              className="xr-chart__end"
+              cx={x(lineEnd)}
+              cy={y(line.values[lineEnd] ?? 0)}
+              r={4}
+              fill={style.colour}
+            />
+            {lastDayIsToday && last > 0 && (
               <circle
-                className="xr-chart__end"
-                cx={x(lastWhole)}
-                cy={y(line.values[lastWhole] ?? 0)}
+                className="xr-chart__today"
+                cx={x(last)}
+                cy={y(line.values[last] ?? 0)}
                 r={4}
-                fill={style.colour}
+                stroke={style.colour}
               />
             )}
-            <circle
-              className="xr-chart__today"
-              cx={x(today)}
-              cy={y(line.values[today] ?? 0)}
-              r={4}
-              stroke={style.colour}
-            />
           </g>
         )
       })}
       {ends.map((end) => (
-        <text key={end.name} className="xr-chart__end-label" x={PLOT.right + 10} y={end.at + 4}>
+        <text key={end.name} className="xr-chart__end-label" x={plot.right + 10} y={end.at + 4}>
           {end.name}
         </text>
       ))}
@@ -171,9 +155,9 @@ export const LineChart = ({ title, days, series }: LineChartProps) => {
           key={day}
           className="xr-chart__day"
           x={x(i) - band / 2}
-          y={PLOT.top}
+          y={plot.top}
           width={band}
-          height={PLOT.bottom - PLOT.top}
+          height={plot.bottom - plot.top}
         >
           <title>
             {`${dayLabel(day)}: ${series.map((line) => `${line.name} ${line.values[i]}`).join(', ')}`}

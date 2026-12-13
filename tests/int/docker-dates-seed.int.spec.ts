@@ -132,7 +132,7 @@ describe('shiftDemoDates on the seeded database', () => {
     // shift must keep every event's time of day and move all of them by the same whole days.
     const old = column(before, 'experiment_events', 'created_at')
     const moved = column(after, 'experiment_events', 'created_at')
-    expect(old).toHaveLength(1472)
+    expect(old).toHaveLength(3277)
     const perDay = (cells: Cell[]) => {
       const counts = new Map<string, number>()
       for (const cell of cells) {

@@ -1,0 +1,18 @@
+/*
+ * The admin menu's list scrolls in the space under the button that opens and closes the menu.
+ *
+ * Payload lets the list scroll over the whole height of the menu and only pads its top, so a
+ * list that is scrolled passes under the button: the button then sits on top of a link, and a
+ * group heading is cut in half at the top edge. Under the read-only demo banner
+ * (src/components/admin/ReadOnlyNotice.tsx) that edge lies right below the banner and the
+ * banner seems to cover the menu. Payload scrolls the list by itself to show the current page,
+ * so every page low in the menu opens that way.
+ *
+ * The padding becomes a margin here: the list starts below the button's row and is clipped
+ * there. `--app-header-height` is the height of that row at every screen width.
+ */
+.nav .nav__scroll {
+  height: calc(100% - var(--app-header-height));
+  margin-top: var(--app-header-height);
+  padding-top: 0;
+}

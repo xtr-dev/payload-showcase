@@ -6,9 +6,10 @@ import {
   compareVariants,
   differenceInterval,
   MIN_VISITORS_PER_VARIANT,
+  relativeLift,
   wilsonInterval,
 } from '@/analytics/stats'
-import { comparisonSentence, percent, splitSentence } from '@/analytics/wording'
+import { comparisonText, liftText, mismatchText, percent, splitSentence } from '@/analytics/wording'
 
 /**
  * The statistics of the experiment results view (src/analytics/stats.ts) against values that
@@ -118,6 +119,39 @@ describe('compareVariants', () => {
   })
 })
 
+describe('relativeLift', () => {
+  it('matches Katz’s log interval worked out by hand', () => {
+    // Control 20 of 200 (10%), treatment 30 of 200 (15%): the ratio is 1.5, so the lift is 0.5.
+    // The standard error of its logarithm is sqrt(1/30 - 1/200 + 1/20 - 1/200) = 0.270801, and
+    // the interval on the ratio is 1.5 * exp(-/+ 1.959964 * 0.270801) = 0.882236 to 2.550338.
+    const lift = relativeLift(
+      { conversions: 20, visitors: 200 },
+      { conversions: 30, visitors: 200 },
+    )!
+    expect(lift.lift).toBeCloseTo(0.5, 10)
+    expect(lift.low).toBeCloseTo(-0.117764, 5)
+    expect(lift.high).toBeCloseTo(1.550338, 5)
+  })
+
+  it('is the inverse ratio when the variants swap places', () => {
+    const a = { conversions: 91, visitors: 1062 }
+    const b = { conversions: 97, visitors: 701 }
+    const forward = relativeLift(a, b)!
+    const backward = relativeLift(b, a)!
+    expect((1 + forward.lift) * (1 + backward.lift)).toBeCloseTo(1, 10)
+    expect((1 + forward.low) * (1 + backward.high)).toBeCloseTo(1, 10)
+  })
+
+  it('has no value without conversions on either side', () => {
+    expect(
+      relativeLift({ conversions: 0, visitors: 50 }, { conversions: 5, visitors: 50 }),
+    ).toBeNull()
+    expect(
+      relativeLift({ conversions: 5, visitors: 50 }, { conversions: 0, visitors: 50 }),
+    ).toBeNull()
+  })
+})
+
 describe('chiSquarePValue', () => {
   it('matches the critical values of the chi-square table', () => {
     expect(chiSquarePValue(3.841458820694124, 1)).toBeCloseTo(0.05, 10)
@@ -172,30 +206,49 @@ describe('the sentences', () => {
   })
 
   it('never names a winner and always gives the range', () => {
-    expect(comparisonSentence('a', 'b', { kind: 'insufficient', visitorsNeeded: 58 })).toBe(
-      'Not enough data yet to compare b with a. Each variant needs at least 100 visitors, of whom at least 5 converted and 5 did not. The smaller variant is 58 visitors short.',
+    expect(comparisonText('a', 'b', { kind: 'insufficient', visitorsNeeded: 58 }, true)).toEqual({
+      headline: 'Not enough data yet: 42 of 100 visitors in the smaller variant.',
+      detail:
+        'The variants are compared once each has 100 visitors, of whom at least 5 converted and 5 did not. Until then the rates say little, however far apart they look.',
+      short: 'Not enough data yet: 42 of 100 visitors',
+    })
+    // Enough visitors, but nearly all of them in one outcome.
+    const outcomes = comparisonText('a', 'b', { kind: 'insufficient', visitorsNeeded: 0 }, false)
+    expect(outcomes.headline).toBe('Not enough data: too few visitors in one of the two outcomes.')
+    expect(outcomes.headline).not.toContain('of 100')
+
+    const higher = { kind: 'higher', difference: 0.05, low: 0.021, high: 0.079 } as const
+    expect(comparisonText('a', 'b', higher, true)).toEqual({
+      headline: 'Variant b converts 5.0 percentage points better than a.',
+      detail: 'The data puts the gain between 2.1 and 7.9 points.',
+      short: 'b converts 5.0 points better than a (2.1 to 7.9)',
+    })
+    const lower = { kind: 'lower', difference: -0.04, low: -0.066, high: -0.014 } as const
+    expect(comparisonText('a', 'b', lower, true)).toEqual({
+      headline: 'Variant b converts 4.0 percentage points worse than a.',
+      detail: 'The data puts the loss between 1.4 and 6.6 points.',
+      short: 'b converts 4.0 points worse than a (1.4 to 6.6)',
+    })
+    const open = { kind: 'inconclusive', difference: 0.028, low: -0.006, high: 0.065 } as const
+    expect(comparisonText('a', 'b', open, true)).toEqual({
+      headline: 'No difference can be shown yet between b and a.',
+      detail:
+        'B measured 2.8 points higher, and the data fits anything from 0.6 points lower to 6.5 points higher.',
+      short: 'No difference shown yet: b +2.8 points (−0.6 to +6.5)',
+    })
+    // A stopped experiment gets no more visitors, so nothing is "yet".
+    expect(comparisonText('a', 'b', open, false).headline).toBe(
+      'No difference can be shown between b and a.',
     )
-    expect(comparisonSentence('a', 'b', { kind: 'insufficient', visitorsNeeded: 0 })).not.toContain(
-      'short',
-    )
-    expect(
-      comparisonSentence('a', 'b', { kind: 'higher', difference: 0.05, low: 0.021, high: 0.079 }),
-    ).toBe(
-      'b converts between 2.1 and 7.9 percentage points higher than a (observed: +5.0 points).',
-    )
-    expect(
-      comparisonSentence('a', 'b', { kind: 'lower', difference: -0.04, low: -0.066, high: -0.014 }),
-    ).toBe('b converts between 1.4 and 6.6 percentage points lower than a (observed: −4.0 points).')
-    expect(
-      comparisonSentence('a', 'b', {
-        kind: 'inconclusive',
-        difference: 0.028,
-        low: -0.006,
-        high: 0.065,
-      }),
-    ).toBe(
-      'No difference can be shown between b and a. The observed difference is +2.8 points, and the data fits anything from 0.6 points lower to 6.5 points higher.',
-    )
+    for (const comparison of [higher, lower, open]) {
+      const text = comparisonText('a', 'b', comparison, true)
+      expect(`${text.headline} ${text.detail} ${text.short}`).not.toMatch(/win|significan/i)
+    }
+  })
+
+  it('words a relative change', () => {
+    expect(liftText(0.6149)).toBe('61% more')
+    expect(liftText(-0.2)).toBe('20% fewer')
   })
 
   it('explains the split check instead of printing a p-value', () => {
@@ -214,8 +267,14 @@ describe('the sentences', () => {
       '54.0% / 46.0%',
       '60.0% / 40.0%',
     )
-    expect(mismatch).toContain('does not fit')
+    expect(mismatch).toContain('The flag sends 60.0% / 40.0% of the visitors')
+    expect(mismatch).toContain('54.0% / 46.0% were recorded')
     expect(mismatch).toContain('fewer than 1 of 1,000')
+    // The view leads with this instead of a comparison.
+    expect(mismatchText('54.0% / 46.0%', '60.0% / 40.0%')).toMatchObject({
+      headline: 'The split is off, so these rates cannot be compared.',
+      detail: mismatch,
+    })
     expect(mismatch).not.toMatch(/p\s*[=<]/)
     expect(splitSentence({ kind: 'unchecked' }, '', '')).toContain('too few visitors')
   })

@@ -50,8 +50,12 @@ describe('FeatureFlags (payload-feature-flags)', () => {
   it('is wired into the Payload config with the seeded flags', async () => {
     const { docs } = await payload.find({ collection: FLAGS_SLUG, sort: 'name' })
     expect(docs.map((d) => d.name)).toEqual([
+      // Three of these are experiments no page reads, made for the experiment results view.
+      'booking-button-label',
+      'gift-card-amounts',
       'gift-cards',
       'home-hero',
+      'membership-price-table',
       'new-booking-flow',
       'shop',
       'shop-free-shipping-banner',
