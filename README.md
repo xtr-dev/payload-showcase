@@ -381,14 +381,16 @@ optional column to an existing table itself, which changes no stored row, and lo
 The server then fills what it needs in such a column when it starts (for example the search
 text of products that the shop's search reads).
 It also creates a new index that is not unique, which only makes queries faster.
-It does both with every value of `ON_SCHEMA_CHANGE`. That variable decides what happens when
+And it drops a table that the newer image no longer uses when the table holds no row, and logs
+which. A table that is no longer used and still has rows is kept, and counts as a difference.
+It does all three with every value of `ON_SCHEMA_CHANGE`. That variable decides what happens when
 other differences remain, which the container logs one by one:
 
-| Value            | What happens                                                                                              |
-| ---------------- | --------------------------------------------------------------------------------------------------------- |
-| `fail` (default) | The container exits and the data is untouched. Add what the log lists by hand, or pick one of the others. |
-| `reseed`         | The old database and media move to `/data/before-reseed/` and the site starts from the demo data.         |
-| `ignore`         | The site starts on the database as it is. Pages that use what the log lists as missing answer 500.        |
+| Value            | What happens                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fail` (default) | The container exits and the data is untouched. Add what the log lists by hand, or pick one of the others.                                           |
+| `reseed`         | The old database and media move to `/data/before-reseed/` and the site starts from the demo data.                                                   |
+| `ignore`         | The site starts on the database as it is. Pages that use what the log lists as missing answer 500. A table listed as no longer used breaks no page. |
 
 Use `reseed` for a demo whose data may be thrown away. It is the only reset that keeps the old
 data: `RESEED_ON_START=true` makes no copy in `/data/before-reseed/`.

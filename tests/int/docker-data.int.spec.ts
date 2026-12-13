@@ -207,6 +207,106 @@ describe('docker/prepare-data.mjs', () => {
     expect(columnsOf('carts_items')).toEqual(['id', 'product_id', 'quantity', 'title', 'note'])
   })
 
+  /**
+   * The database of the version before, with a relationship table of cart lines that the
+   * template no longer has, as payload-mailing 0.14 left `emails_rels` behind.
+   */
+  const SCHEMA_WITH_UNUSED_TABLE = `
+    ${TEMPLATE_SCHEMA}
+    CREATE TABLE carts_items_rels (
+      id integer PRIMARY KEY,
+      parent_id text NOT NULL REFERENCES carts_items(id) ON DELETE CASCADE,
+      path text NOT NULL
+    );
+    CREATE INDEX carts_items_rels_parent_idx ON carts_items_rels (parent_id);
+    CREATE INDEX carts_items_rels_path_idx ON carts_items_rels (path);
+    INSERT INTO products VALUES (1, 'Speckled mug');
+    INSERT INTO carts_items VALUES ('line-1', 1, 2, 'Speckled mug');
+  `
+
+  const tablesOfVolume = (): string[] => {
+    const db = new DatabaseSync(dataFile, { readOnly: true })
+    try {
+      return db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .all()
+        .map((table) => String(table.name))
+    } finally {
+      db.close()
+    }
+  }
+
+  it('drops a table that is no longer used and holds no row, and starts', () => {
+    createDatabase(dataFile, SCHEMA_WITH_UNUSED_TABLE)
+
+    const result = prepareData()
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('no longer uses and held no row: table carts_items_rels.')
+    expect(result.stdout).toContain('Keeping the database')
+    expect(tablesOfVolume()).toEqual(['carts_items', 'products'])
+    // The indexes went with the table, and the rows of the tables in use are as they were.
+    expect(indexesOf('carts_items_rels')).toEqual([])
+    const db = new DatabaseSync(dataFile, { readOnly: true })
+    expect(db.prepare('SELECT title FROM carts_items').all()).toEqual([{ title: 'Speckled mug' }])
+    db.close()
+
+    // The next start has nothing left to do.
+    const second = prepareData()
+    expect(second.status).toBe(0)
+    expect(second.stdout).not.toContain('Dropped')
+    expect(second.stdout).toContain('Keeping the database')
+  })
+
+  it('keeps a table that is no longer used and has rows, and stops the container', () => {
+    createDatabase(
+      dataFile,
+      `${SCHEMA_WITH_UNUSED_TABLE}
+       INSERT INTO carts_items_rels VALUES (1, 'line-1', 'gift');`,
+    )
+
+    const result = prepareData()
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain('no longer used: table carts_items_rels, which has 1 row.')
+    // One line for the table, none for each of its indexes.
+    expect(result.stdout).not.toContain('carts_items_rels_parent_idx')
+    expect(result.stderr).toContain(
+      'holds rows in tables that this version of the site does not use',
+    )
+    expect(result.stdout).not.toContain('Dropped')
+    expect(tablesOfVolume()).toContain('carts_items_rels')
+    const db = new DatabaseSync(dataFile, { readOnly: true })
+    expect(db.prepare('SELECT path FROM carts_items_rels').all()).toEqual([{ path: 'gift' }])
+    db.close()
+
+    // The operator's choice still decides: `ignore` starts on the database as it is.
+    const ignored = prepareData({ ON_SCHEMA_CHANGE: 'ignore' })
+    expect(ignored.status).toBe(0)
+    expect(tablesOfVolume()).toContain('carts_items_rels')
+  })
+
+  it('drops the empty table and still stops for what is missing', () => {
+    createDatabase(
+      dataFile,
+      `${OLD_SCHEMA}
+       CREATE TABLE carts_items_rels (id integer PRIMARY KEY, path text NOT NULL);
+       CREATE TABLE orders_notes (id integer PRIMARY KEY, note text NOT NULL);
+       INSERT INTO orders_notes VALUES (1, 'Leave with the neighbours');`,
+    )
+    // The template gains a table, which the script cannot add.
+    createDatabase(
+      path.join(dir, 'seed', 'kiln.db'),
+      'CREATE TABLE coupons (id integer PRIMARY KEY, code text NOT NULL);',
+    )
+
+    const result = prepareData()
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain('held no row: table carts_items_rels.')
+    expect(result.stdout).toContain('missing: table coupons')
+    expect(result.stdout).toContain('no longer used: table orders_notes, which has 1 row.')
+    expect(result.stderr).toContain('would answer 500')
+    expect(tablesOfVolume()).toEqual(['carts_items', 'orders_notes', 'products'])
+  })
+
   it('starts with ON_SCHEMA_CHANGE=ignore when differences remain, and lists them', () => {
     createDatabase(
       path.join(dir, 'seed', 'kiln-next.db'),

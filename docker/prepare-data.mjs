@@ -18,6 +18,10 @@
  * - adds the indexes a newer version introduced, when they cannot fail on the stored rows:
  *   indexes that are not unique, on columns the database has by then (the experiment results
  *   view added one on `experiment_events` this way). Also whatever ON_SCHEMA_CHANGE says;
+ * - drops the tables that this version of the site no longer uses, when they hold no row
+ *   (payload-mailing 0.14 left `emails_rels` behind this way). Also whatever ON_SCHEMA_CHANGE
+ *   says. A table that is no longer used and has rows is kept and counts as a difference: the
+ *   rows may be data that somebody wants to move or export first;
  * - lists the differences that remain and follows ON_SCHEMA_CHANGE:
  *     fail    (default) exit without starting the server, so the data is untouched and the
  *             problem is visible instead of every page failing;
@@ -133,10 +137,23 @@ const schemaDifferences = (dataFile) => {
       )
     }
   }
-  for (const name of actual.keys()) {
+  const rowsOfUnused = new Map(unusedTables(dataFile).map(({ table, rows }) => [table, rows]))
+  const unusedTableOfIndex = (definition) =>
+    [...rowsOfUnused.keys()].find((table) => definition.includes(`on ${table} (`))
+  for (const [name, definition] of actual) {
     if (expected.has(name)) continue
     const table = name.startsWith('column ') ? name.split(' ')[1].split('.')[0] : null
     if (table !== null && !expected.has(`table ${table}`)) continue
+    // The indexes of a table that is no longer used go with the table: one line for all.
+    if (name.startsWith('index ') && unusedTableOfIndex(definition) !== undefined) continue
+    if (name.startsWith('table ')) {
+      const rows = rowsOfUnused.get(name.slice('table '.length))
+      lines.push(
+        `no longer used: ${name}, which has ${rows} ${rows === 1 ? 'row' : 'rows'}. ` +
+          'Export what you need of it, then drop the table.',
+      )
+      continue
+    }
     lines.push(`no longer used: ${name}`)
   }
   return lines
@@ -256,6 +273,68 @@ const addPlainIndexes = (dataFile) => {
     db.close()
   }
   return statements.map((statement) => statement.name)
+}
+
+/** The tables of the database on the volume that the template does not have, with their row counts. */
+const unusedTables = (dataFile) => {
+  const expected = readSchema(SEED_DB)
+  const actual = readSchema(dataFile)
+  const db = new DatabaseSync(dataFile, { readOnly: true })
+  try {
+    return [...actual.keys()]
+      .filter((name) => name.startsWith('table ') && !expected.has(name))
+      .map((name) => name.slice('table '.length))
+      .map((table) => ({
+        table,
+        rows: Number(
+          db.prepare(`SELECT count(*) AS rows FROM ${quoteIdentifier(table)}`).get().rows,
+        ),
+      }))
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * Drops the tables that the database on the volume has and the template lacks, when they hold
+ * no row. A plugin upgrade that stops using a table leaves it behind, because nothing in
+ * production changes the schema. The site never reads such a table, and dropping an empty one
+ * loses nothing. Payload's own schema push drops it too, without asking, and asks first only
+ * when the table has rows.
+ *
+ * The table is dropped, not left, for two reasons. The database then has the schema of the
+ * template, so later starts compare equal and a real difference is not hidden among lines about
+ * leftovers. And a later version that uses the name again, with other columns, finds no old
+ * table in its way.
+ *
+ * A table with rows is never dropped here: `schemaDifferences` reports it with its row count,
+ * and ON_SCHEMA_CHANGE decides. All tables are dropped in one transaction, with their indexes;
+ * when a statement fails nothing is changed and the tables are reported as differences.
+ * Returns the names of the dropped tables.
+ */
+const dropEmptyUnusedTables = (dataFile) => {
+  const empty = unusedTables(dataFile)
+    .filter(({ rows }) => rows === 0)
+    .map(({ table }) => table)
+  if (empty.length === 0) return []
+
+  const db = new DatabaseSync(dataFile)
+  try {
+    db.exec('BEGIN')
+    try {
+      for (const table of empty) db.exec(`DROP TABLE ${quoteIdentifier(table)}`)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      log(
+        `Could not drop the empty tables that are no longer used (${error.message}); nothing was changed.`,
+      )
+      return []
+    }
+  } finally {
+    db.close()
+  }
+  return empty
 }
 
 const databaseFiles = (file) => [file, ...SIDE_FILES.map((suffix) => file + suffix)]
@@ -436,6 +515,13 @@ const main = () => {
     if (added.length > 0) {
       log(`Added to ${dataFile} what this version of the site introduced: ${added.join(', ')}.`)
     }
+    const dropped = dropEmptyUnusedTables(dataFile)
+    if (dropped.length > 0) {
+      log(
+        `Dropped from ${dataFile} what this version of the site no longer uses and held no row: ` +
+          `${dropped.map((table) => `table ${table}`).join(', ')}.`,
+      )
+    }
     differences = schemaDifferences(dataFile)
   } catch (error) {
     fail(`${dataFile} cannot be read as a SQLite database: ${error.message}`)
@@ -456,6 +542,17 @@ const main = () => {
   } else if (mode === 'ignore') {
     log(
       'WARNING: ON_SCHEMA_CHANGE=ignore: starting anyway. Pages that use what is listed as missing or different will fail.',
+    )
+  } else if (differences.every((line) => line.startsWith('no longer used: table '))) {
+    // Nothing the site reads is missing, so it would run. It stops all the same, because the
+    // rows are the only copy of something an earlier version stored, and a start that says
+    // nothing would leave them forgotten in the file.
+    fail(
+      'Not starting: the database holds rows in tables that this version of the site does not ' +
+        'use. The data is untouched. Either export the rows you need and drop the tables by ' +
+        'hand, or set ON_SCHEMA_CHANGE=ignore to start as it is (the site does not read these ' +
+        'tables, so every page works), or ON_SCHEMA_CHANGE=reseed to start again from the demo ' +
+        'data (the old database is kept in before-reseed/).',
     )
   } else {
     fail(
