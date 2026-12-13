@@ -89,6 +89,15 @@ test.describe('Shop (payload-ecommerce)', () => {
     await expect(products).toHaveCount(1)
     await expect(products).toContainText('Breakfast bowl')
     await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveValue('ramen')
+    // The search also looks in the summary printed on a card: "porridge" is only in the
+    // breakfast bowl's summary and "1240" only in the clay's.
+    await page.goto('/shop?q=porridge')
+    await expect(page.getByTestId('result-count')).toHaveText('1 product for “porridge”')
+    await expect(products).toContainText('Breakfast bowl')
+    await expect(products).toContainText('A deep bowl for porridge')
+    await page.goto('/shop?q=1240')
+    await expect(page.getByTestId('result-count')).toHaveText('1 product for “1240”')
+    await expect(products).toContainText('Fires to 1240 °C')
     // A word from the draft's description finds nothing, and the search can be cleared.
     await page.goto('/shop?q=Draft%20products')
     await expect(page.getByTestId('result-count')).toHaveText('0 products for “Draft products”')

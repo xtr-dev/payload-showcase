@@ -323,7 +323,9 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   Stock badges come from the plugin's `checkInventory`; a variant (glaze) with its own `inventory`
   is counted on its own.
 - **Search.** The search field on `/shop` passes its word to `getProducts({ search })`, which
-  looks in the title, the SKU and the description. The description is searched through
+  looks in the title, the SKU and the description, and in `summary`, the line on a product's
+  card, because the plugin option `productSearchFields` names that field (ecommerce 0.9). The
+  description is searched through
   `products.descriptionText`, a plain-text copy the plugin writes whenever a product is saved,
   so the seed fills it. Products in a database kept from before ecommerce 0.7 have no copy yet;
   `upgradeKeptData` (`src/lib/keptData.ts`) runs the plugin's `backfillProductDescriptionText`

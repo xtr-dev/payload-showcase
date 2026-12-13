@@ -470,6 +470,10 @@ export const ecommerce: Plugin[] = [
     roundMoney: Math.round,
     // A cart line's `maxQuantity` is the stock left for it, up to the shop's own limit per line.
     maxQuantityCap: MAX_LINE_QUANTITY,
+    // The shop's search also reads `summary`, the line of text on a product's card that
+    // `extendProducts` adds. Without it a word a visitor reads on a card finds nothing, because
+    // the plugin searches the title, the SKU and the description only.
+    productSearchFields: ['summary'],
     collections: {
       products: extendProducts,
       categories: inShopGroup,
