@@ -306,6 +306,14 @@ data. The automation seed therefore runs the studio digest once.
   invoice and puts the member back to that, unless the membership changed in the meantime. An
   active member who fails to pay for another plan keeps the plan they have. Joining again is a
   new invoice and a new payment.
+- Cookies and https: the site sets four cookies, all `HttpOnly` with `SameSite=Lax`. They are
+  Payload's login (`payload-token`), the visitor id (`kiln_vid`, from `src/proxy.ts`), the hero
+  preview (`src/components/flags/actions.ts`) and the grant for one order page
+  (`orderGrantCookie` in `src/lib/orderLinks.ts`). Each takes `Secure` from `servedOverHttps()`
+  in `src/lib/siteOrigin.ts`, which goes by the scheme of the configured site address and not
+  by the request, because TLS ends at a reverse proxy. On an https address `src/proxy.ts` also
+  adds `Strict-Transport-Security` to the pages of the site and of the admin panel. It does so
+  when a request comes in, because the Docker image is built before its address is known.
 - Every frontend route is dynamic (`force-dynamic` in the layout).
 - Jobs: `src/instrumentation.ts` loads Payload with `cron: true` when the server starts, so the
   `jobs.autoRun` crons (mail queues, billing refunds, the automation scheduler) run from boot and

@@ -4,6 +4,7 @@ import { checkoutProvider } from '@/plugins/billing'
 import type { Booking, Invoice, MembershipPlan, Payment, User } from '@/payload-types'
 
 import { formatDate } from './format'
+import { siteOrigin } from './siteOrigin'
 
 /**
  * Checkout entry points used by the booking and membership pages, built on
@@ -26,12 +27,6 @@ const relId = (value: unknown): number | undefined => {
   if (value && typeof value === 'object' && 'id' in value) return (value as { id: number }).id
   return typeof value === 'number' ? value : undefined
 }
-
-/** Absolute site origin for providers that redirect from their own domain (Mollie). */
-export const siteOrigin = (): string =>
-  (process.env.PAYLOAD_SERVER_URL || process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000')
-    .trim()
-    .replace(/\/$/, '')
 
 /**
  * The return page URL. `{returnToken}` is filled in by the plugin. The test provider redirects

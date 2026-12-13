@@ -14,11 +14,12 @@ import { email as validateEmailField } from 'payload/shared'
 import type { Category, Email, Notification, Order, Product, User } from '@/payload-types'
 import { checkoutProvider } from '@/plugins/billing'
 
-import { paymentLink, siteOrigin } from './checkout'
+import { paymentLink } from './checkout'
 import { formatPrice } from './format'
 import { MAIL_QUEUES, siteUrl, TEMPLATES } from './mailing'
 import { notifyMember } from './notifications'
 import { orderPath } from './orderLinks'
+import { siteOrigin } from './siteOrigin'
 
 export { orderPath }
 

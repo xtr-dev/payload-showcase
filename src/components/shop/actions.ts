@@ -5,7 +5,6 @@ import { cookies } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 
 import { getCurrentUser, refuseViewer, VIEWER_REFUSAL } from '@/lib/auth'
-import { siteOrigin } from '@/lib/checkout'
 import { getVisitorId, isEnabled } from '@/lib/flags'
 import { ORDER_GRANT_COOKIE, orderGrantCookie, verifyOrderGrant } from '@/lib/orderLinks'
 import { getPayloadClient } from '@/lib/payload'
@@ -22,6 +21,7 @@ import {
   type CheckoutField,
   type CheckoutValues,
 } from '@/lib/shop'
+import { servedOverHttps } from '@/lib/siteOrigin'
 
 export interface CartFormState {
   error?: string
@@ -163,7 +163,7 @@ export async function placeOrderAction(
     if (placed.order.orderNumber) {
       ;(await cookies()).set(
         orderGrantCookie(payload.secret, placed.order.orderNumber, {
-          secure: siteOrigin().startsWith('https://'),
+          secure: servedOverHttps(),
         }),
       )
     }
