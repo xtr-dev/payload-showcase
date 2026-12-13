@@ -75,8 +75,11 @@ The Docker image runs these itself; see below.
 
 A local `kiln.db` from
 before such an upgrade is brought up to date on the next start; when a dropped table still has rows
-(`payments_rels` does if a payment was refunded), the push asks to confirm the data loss first.
-Answer yes (the refunds themselves are kept), or delete the database files and seed again.
+(`payments_rels` does if a payment was refunded), or a dropped column still has values (the
+`contact_email` and `contact_address` columns of `site_settings` do), the push asks in the
+terminal of `pnpm dev` to confirm the data loss first, and no page loads until it is answered.
+Answer yes (the refunds themselves are kept, and the contact details are meant to go), or delete
+the database files and seed again.
 
 The Docker image cannot push a schema either: it runs the production server. Its build runs
 `pnpm seed` in development mode and ships the resulting database and media as a template.
