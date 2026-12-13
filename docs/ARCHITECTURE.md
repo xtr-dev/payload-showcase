@@ -4,7 +4,7 @@
 
 ```
 src/
-  payload.config.ts          collections, globals, plugins, onInit (auto-seed)
+  payload.config.ts          collections, globals, plugins
   instrumentation.ts         boots Payload with its job crons when the Next.js server starts
   access/                    shared access helpers (isAdmin, adminOrSelf, publishedOrAdmin, ...)
   analytics/                 experiment results: statistics, counting in SQLite, report, endpoint
@@ -133,7 +133,10 @@ and mention it in your PR.
 - **Config.** `src/plugins/<plugin>.ts` exports a `Plugin[]`. `src/plugins/index.ts` spreads them
   in this order: billing, mailing, notifications, featureFlags, ecommerce, automation (automation is
   last so its triggers can target the others' collections; ecommerce comes after the plugins whose
-  collections it adds an `order` relationship to). Don't edit `payload.config.ts`. Anything that
+  collections it adds an `order` relationship to). Don't edit `payload.config.ts`. The site's own start-up work (`src/seed/onInit.ts`: the
+  automatic seed, the admin password, data from earlier versions) is registered by `siteOnInit`,
+  the last entry of that list, so that it runs after every plugin's `onInit`; an `onInit` in
+  the config itself would run before them. Anything that
   isn't a collection (an email adapter, `jobs`, endpoints) can be set from a plugin, which is just
   `(config) => config`. When adding to `config.jobs`, merge rather than overwrite, since mailing and
   automation may both need jobs.
@@ -172,7 +175,9 @@ and mention it in your PR.
   not a version, is `dev`, which the footer shows as "Unreleased build" without a link. The
   value is fixed at build time, so setting `KILN_VERSION` on a running container changes nothing.
 - **Tests.** Integration tests use `getTestPayload()`
-  and `seed()`; e2e tests run against the seeded production build (use `tests/helpers/e2e.ts`).
+  and `seed()`. `vitest.setup.ts` points `DATABASE_URL` and `MEDIA_DIR` at a temporary
+  directory before a test file is loaded, so a file may import anything at its top, also a
+  component that loads the Payload config, and still never opens `./kiln.db`; e2e tests run against the seeded production build (use `tests/helpers/e2e.ts`).
   E2E tests run in parallel and share the seeded accounts: sign in with the helpers (`signIn`,
   `signInToAdmin`, `adminApi`), which reuse one session per account, and never post a seeded
   login yourself, because logins of one account that overlap sign each other out.
