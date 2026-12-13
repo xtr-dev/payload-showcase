@@ -1128,7 +1128,7 @@ export interface Email {
    */
   status: 'pending' | 'processing' | 'sent' | 'failed';
   /**
-   * Number of send attempts made
+   * Number of failed send attempts
    */
   attempts?: number | null;
   /**
@@ -1144,7 +1144,7 @@ export interface Email {
    */
   priority?: number | null;
   /**
-   * Processing jobs associated with this email
+   * Queued jobs that send this email. Empty once the email was sent and its job removed
    */
   jobs?: (number | PayloadJob)[] | null;
   booking?: (number | null) | Booking;
