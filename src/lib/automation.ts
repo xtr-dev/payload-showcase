@@ -4,7 +4,13 @@ import { createLocalReq, Forbidden, type Payload } from 'payload'
 
 import { isAdminUser } from '@/access'
 import type { StudioLog, User, Workflow, WorkflowRun } from '@/payload-types'
-import { STUDIO_DIGEST_EMAIL_STEP, WORKFLOW_SLUGS } from '@/seed/automation'
+import {
+  KILN_ALERT_WEBHOOK_PATH,
+  STUDIO_DIGEST_EMAIL_STEP,
+  WORKFLOW_SLUGS,
+} from '@/seed/automation'
+
+import { siteOrigin } from './siteOrigin'
 
 /**
  * Server-side helpers for the automation showcase: a public-safe view of workflow runs, the
@@ -242,3 +248,16 @@ export const runStudioDigest = async (
   const email = findStepResult(run.stepResults, STUDIO_DIGEST_EMAIL_STEP)
   return { ...toSummary(run, { includeErrors: true }), emailed: email?.status === 'succeeded' }
 }
+
+/**
+ * The command that /showcase prints for posting a reading to the kiln alert webhook. It names
+ * the address this site is configured with (`siteOrigin`), so a visitor of a deployed site who
+ * copies it calls that site. Without a configured address that is `http://localhost:3000`,
+ * where `pnpm dev` listens. The secret stays a shell variable: the page never shows its value.
+ */
+export const kilnAlertCurlExample = (
+  origin: string = siteOrigin(),
+): string => `curl -X POST ${origin}/api/automation/webhooks/${KILN_ALERT_WEBHOOK_PATH} \\
+  -H "X-Webhook-Secret: $AUTOMATION_WEBHOOK_SECRET" \\
+  -H "Content-Type: application/json" \\
+  -d '{"kiln": "Big Bertha", "temperatureC": 1290}'`

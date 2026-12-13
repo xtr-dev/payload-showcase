@@ -3,13 +3,17 @@ import Link from 'next/link'
 import { Badge, Card } from '@/components/ui'
 import { isAdminUser } from '@/access'
 import { getCurrentUser } from '@/lib/auth'
-import { getRecentRuns, getScheduleStatus, getStudioLog } from '@/lib/automation'
+import {
+  getRecentRuns,
+  getScheduleStatus,
+  getStudioLog,
+  kilnAlertCurlExample,
+} from '@/lib/automation'
 import { formatDate, formatTime } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
 import {
   automationWorkflows,
   KILN_ALERT_THRESHOLD_C,
-  KILN_ALERT_WEBHOOK_PATH,
   UNPAID_ORDER_MINUTES,
   WORKFLOW_SLUGS,
 } from '@/seed/automation'
@@ -21,11 +25,6 @@ import { WorkflowCard } from './automation/WorkflowCard'
 
 /** The workflow definitions as seeded; the secret is not needed to draw them. */
 const WORKFLOWS = automationWorkflows({ webhookSecret: '' })
-
-const CURL_EXAMPLE = `curl -X POST http://localhost:3000/api/automation/webhooks/${KILN_ALERT_WEBHOOK_PATH} \\
-  -H "X-Webhook-Secret: $AUTOMATION_WEBHOOK_SECRET" \\
-  -H "Content-Type: application/json" \\
-  -d '{"kiln": "Big Bertha", "temperatureC": 1290}'`
 
 /** Showcase for @xtr-dev/payload-automation: the seeded workflows, their latest runs and the studio log. */
 export const AutomationShowcase = async () => {
@@ -74,7 +73,7 @@ export const AutomationShowcase = async () => {
           />
           <CodeSample
             caption={`The kiln alert webhook answers 401 without its secret, and its trigger condition skips readings below ${KILN_ALERT_THRESHOLD_C} °C:`}
-            code={CURL_EXAMPLE}
+            code={kilnAlertCurlExample()}
           />
         </>
       }
