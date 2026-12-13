@@ -157,7 +157,8 @@ panel an admin sees every run in full and builds workflows of their own.
 **[`@xtr-dev/payload-ecommerce`](https://github.com/xtr-dev/payload-ecommerce)**
 
 - The studio shop at `/shop`: products with glazes and stock, categories, a search that looks in
-  title, SKU and description, a cart, discount codes, checkout and orders.
+  title, SKU, description and the summary on a product's card, a cart, discount codes, checkout
+  and orders.
 - The shop needs no login. A guest gets back to their order through the link in the order
   emails; a member also finds it in My studio.
 - Discount codes to try: `WELCOME10` (10% off), `FREESHIP` (free shipping) and `STUDIO5` (€5 off

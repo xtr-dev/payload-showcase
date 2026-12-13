@@ -576,10 +576,11 @@ export const normaliseShopSearch = (value: unknown): string =>
   typeof value === 'string' ? value.trim().slice(0, 60) : ''
 
 /**
- * The products for sale that /shop lists, oldest first. `search` looks in the title, the SKU and
- * the description, through the plugin's `getProducts`: since ecommerce 0.7 that searches the
- * description's text in `products.descriptionText`, which the plugin writes on every save. Only
- * active products are returned, whoever asks.
+ * The products for sale that /shop lists, oldest first. `search` looks in the title, the SKU,
+ * the description and the summary on the product's card, through the plugin's `getProducts`.
+ * The plugin searches the description's text in `products.descriptionText`, which it writes on
+ * every save, and the summary because src/plugins/ecommerce.ts names it in
+ * `productSearchFields`. Only active products are returned, whoever asks.
  */
 export const getShopProducts = async (
   payload: Payload,
