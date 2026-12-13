@@ -3176,11 +3176,6 @@ export interface SiteSetting {
    * Shown in a thin bar above the navigation. Leave empty to hide.
    */
   announcement?: string | null;
-  contact?: {
-    email?: string | null;
-    phone?: string | null;
-    address?: string | null;
-  };
   /**
    * Pictures at the top of pages that have no document of their own.
    */
@@ -3278,13 +3273,6 @@ export interface SiteSettingsSelect<T extends boolean = true> {
   siteName?: T;
   tagline?: T;
   announcement?: T;
-  contact?:
-    | T
-    | {
-        email?: T;
-        phone?: T;
-        address?: T;
-      };
   pageImages?:
     | T
     | {

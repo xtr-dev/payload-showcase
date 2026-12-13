@@ -47,7 +47,10 @@ tests/
 - **membership-plans**: public read.
 - **products**, **categories**, **carts**, **coupons**, **orders**: added by payload-ecommerce (see
   "Shop" below). Amounts are integer cents including 21% VAT, like everywhere else on the site.
-- Globals: **home**, **site-settings**.
+- Globals: **home**, **site-settings**. The site settings hold the site name, the tagline, the
+  announcement bar, the opening hours, the social links and two page images. They have no
+  contact details: the studio is fictional, so the site prints no postal address, phone number
+  or contact email for it, in the footer or in an email.
 
 There are no migrations. The schema is pushed in development/test (`pnpm seed`, `pnpm dev`, Vitest).
 E2E and CI seed the database in development mode first, then run `next start` against it. A plugin
@@ -56,7 +59,8 @@ upgrade that adds or drops a column (billing 0.7 added `discount_amount` to invo
 0.8 dropped the `payments_rels` table when `payment.refunds` became a join, automation 0.8 added
 the nullable `run_as` columns to workflows and workflow runs, ecommerce 0.4 added
 `checkout_claimed_at` to carts, ecommerce 0.6 added `title` to `carts_items`, mailing 0.14
-dropped the `emails_rels` table when an email's `jobs` became a virtual field) therefore needs no
+dropped the `emails_rels` table when an email's `jobs` became a virtual field), or a change to
+the site's own fields (the site settings lost their `contact` group, three columns), therefore needs no
 step here; a deployment that keeps its database
 has to change the schema itself before the new build serves requests, because `next start` does
 not push it. For ecommerce 0.4 and 0.6 that is one statement each. Without them every page answers
@@ -85,8 +89,13 @@ created when it is not unique and its columns exist, like the one on `experiment
 the experiment results query by. A table the volume has and the template lacks is dropped when it
 holds no row: an upgrade that stops using a table leaves it behind, as mailing 0.14 does with
 `emails_rels`, and the site never reads it. Dropping it, and not leaving it, gives the volume
-the template's schema again, so later starts compare equal. All three happen with every value of
-`ON_SCHEMA_CHANGE`. A table that is no longer used and has rows is kept and reported with its
+the template's schema again, so later starts compare equal. A column the volume has and the
+template's table lacks is dropped when no row has a value in it, after the indexes that name it.
+The three `contact_*` columns of `site_settings` are dropped even with values, which the log
+then names: they held the studio's address and contact email, and removing those from the site
+is why the fields went (`RETIRED_COLUMNS` in the script). All four happen with every value of
+`ON_SCHEMA_CHANGE`. Any other unused column that has values is kept and reported with the number
+of rows, like a table with rows. A table that is no longer used and has rows is kept and reported with its
 row count, because the rows may be the only copy of something: `fail` stops the container, and
 `ignore` starts on it without harm. For any other difference it logs
 each one and, depending on `ON_SCHEMA_CHANGE`, stops the container (the default), reseeds from
@@ -97,9 +106,10 @@ what is missing instead of answering 500 on every page. See "Run with Docker" in
 A column added this way is empty in the rows that were already there. Where the site needs a
 value in it, `upgradeKeptData` (`src/lib/keptData.ts`) fills it when the server starts: the
 search text of products (ecommerce 0.7), and it removes the return token that billing before
-0.14 stored in a payment's `providerData`. It also replaces the studio address that the seed
-wrote before the address became fictional (`src/lib/studioAddress.ts`), and removes the phone
-number that went with it. And it finishes the membership checkouts whose payment failed before
+0.14 stored in a payment's `providerData`. It also takes the line with the studio's address
+and contact email out of the footer of stored mail, which the email layout printed until the
+site stopped giving the studio an address (`removeStudioContactFromStoredMail`); the demo
+mailbox would otherwise keep showing it. And it finishes the membership checkouts whose payment failed before
 the site cleaned up after such a payment (`repairFailedMembershipCheckouts`): the open invoice
 of a declined or cancelled membership payment becomes void, and a member who is still "pending
 payment" on a plan while every payment for it failed goes back to no membership. None of the
