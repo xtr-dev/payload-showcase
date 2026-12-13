@@ -6,9 +6,9 @@ site calls My studio. The site is a working demo of the six [xtr-dev](https://gi
 plugins for [Payload CMS](https://payloadcms.com): each plugin powers a real feature instead of a
 toy example.
 
-The studio's address in the footer and in the emails does not exist either: no Dutch street has
-that name and the postcode is one that is not issued (`src/lib/studioAddress.ts`). The studio
-gives no phone number, and its email addresses end in `.test`.
+The site gives the studio no postal address, phone number or contact email address, so nobody
+writes or travels to a studio that does not exist. The email addresses of the demo accounts and
+the sender of the site's mail end in `.test`, a domain that cannot receive mail.
 
 Stack: Payload 3 · Next.js 16 (App Router) · SQLite · Lexical · Tailwind CSS v4 · Vitest · Playwright.
 
@@ -383,14 +383,18 @@ text of products that the shop's search reads).
 It also creates a new index that is not unique, which only makes queries faster.
 And it drops a table that the newer image no longer uses when the table holds no row, and logs
 which. A table that is no longer used and still has rows is kept, and counts as a difference.
-It does all three with every value of `ON_SCHEMA_CHANGE`. That variable decides what happens when
+A column that the newer image no longer uses is treated the same way: dropped when no row has a
+value in it, kept and counted as a difference otherwise. The exception is the `contact` group
+that the site settings had until the studio's address and contact email were removed from the
+site. Its three columns are dropped with what they hold, and the log names the values.
+It does all of this with every value of `ON_SCHEMA_CHANGE`. That variable decides what happens when
 other differences remain, which the container logs one by one:
 
-| Value            | What happens                                                                                                                                        |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fail` (default) | The container exits and the data is untouched. Add what the log lists by hand, or pick one of the others.                                           |
-| `reseed`         | The old database and media move to `/data/before-reseed/` and the site starts from the demo data.                                                   |
-| `ignore`         | The site starts on the database as it is. Pages that use what the log lists as missing answer 500. A table listed as no longer used breaks no page. |
+| Value            | What happens                                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fail` (default) | The container exits and the data is untouched. Add what the log lists by hand, or pick one of the others.                                                     |
+| `reseed`         | The old database and media move to `/data/before-reseed/` and the site starts from the demo data.                                                             |
+| `ignore`         | The site starts on the database as it is. Pages that use what the log lists as missing answer 500. A table or column listed as no longer used breaks no page. |
 
 Use `reseed` for a demo whose data may be thrown away. It is the only reset that keeps the old
 data: `RESEED_ON_START=true` makes no copy in `/data/before-reseed/`.

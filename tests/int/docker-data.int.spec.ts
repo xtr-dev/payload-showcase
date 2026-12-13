@@ -270,7 +270,7 @@ describe('docker/prepare-data.mjs', () => {
     // One line for the table, none for each of its indexes.
     expect(result.stdout).not.toContain('carts_items_rels_parent_idx')
     expect(result.stderr).toContain(
-      'holds rows in tables that this version of the site does not use',
+      'holds data in tables or columns that this version of the site does not use',
     )
     expect(result.stdout).not.toContain('Dropped')
     expect(tablesOfVolume()).toContain('carts_items_rels')
@@ -333,5 +333,97 @@ describe('docker/prepare-data.mjs', () => {
     const db = new DatabaseSync(dataFile, { readOnly: true })
     expect(db.prepare('SELECT count(*) AS n FROM carts_items').get()?.n).toBe(1)
     db.close()
+  })
+
+  /**
+   * The site settings of the version that still had a `contact` group, with the values its seed
+   * wrote, and next to them a column that no version of the site removed on purpose.
+   */
+  const SETTINGS_TEMPLATE = `
+    CREATE TABLE site_settings (id integer PRIMARY KEY, site_name text NOT NULL, tagline text);
+  `
+  const SETTINGS_WITH_CONTACT = `
+    CREATE TABLE site_settings (
+      id integer PRIMARY KEY,
+      site_name text NOT NULL,
+      tagline text,
+      contact_email text,
+      contact_phone text,
+      contact_address text
+    );
+    CREATE INDEX site_settings_contact_email_idx ON site_settings (contact_email);
+    INSERT INTO site_settings VALUES (
+      1, 'Kiln & Co.', 'By the sea', 'hello@kiln.test', NULL, 'Botenloodsweg 12'
+    );
+  `
+  const useSettingsTemplate = () => {
+    const template = path.join(dir, 'seed', 'kiln.db')
+    fs.rmSync(template)
+    createDatabase(template, SETTINGS_TEMPLATE)
+  }
+  const settingsRows = () => {
+    const db = new DatabaseSync(dataFile, { readOnly: true })
+    try {
+      return db.prepare('SELECT * FROM site_settings').all()
+    } finally {
+      db.close()
+    }
+  }
+
+  it('drops the contact columns of the site settings with what they hold, and starts', () => {
+    useSettingsTemplate()
+    createDatabase(dataFile, SETTINGS_WITH_CONTACT)
+
+    const result = prepareData()
+    expect(result.status).toBe(0)
+    expect(result.stderr).toBe('')
+    // The column without a value goes as any empty leftover does.
+    expect(result.stdout).toContain('held no value: column site_settings.contact_phone.')
+    // The two with a value go as well, and the log keeps what they held.
+    expect(result.stdout).toContain(
+      'column site_settings.contact_email, which this version of the site removed with what it held: a value in 1 row ("hello@kiln.test").',
+    )
+    expect(result.stdout).toContain('column site_settings.contact_address,')
+    expect(result.stdout).toContain('("Botenloodsweg 12")')
+    expect(result.stdout).toContain('Keeping the database')
+    expect(columnsOf('site_settings')).toEqual(['id', 'site_name', 'tagline'])
+    // The index on a dropped column went first, or SQLite would have refused the column.
+    expect(indexesOf('site_settings')).toEqual([])
+    expect(settingsRows()).toEqual([{ id: 1, site_name: 'Kiln & Co.', tagline: 'By the sea' }])
+
+    // The next start has nothing left to do.
+    const second = prepareData()
+    expect(second.status).toBe(0)
+    expect(second.stdout).not.toContain('Dropped')
+    expect(second.stdout).toContain('Keeping the database')
+  })
+
+  it('keeps any other column that is no longer used and has values, and stops the container', () => {
+    useSettingsTemplate()
+    createDatabase(
+      dataFile,
+      `${SETTINGS_WITH_CONTACT}
+       ALTER TABLE site_settings ADD COLUMN house_rules text;
+       ALTER TABLE site_settings ADD COLUMN motto text;
+       UPDATE site_settings SET house_rules = 'Aprons on';`,
+    )
+
+    const result = prepareData()
+    expect(result.status).toBe(1)
+    // The empty column and the retired ones are dropped; the one with a value is reported.
+    expect(result.stdout).toContain('column site_settings.motto')
+    expect(result.stdout).toContain(
+      'no longer used: column site_settings.house_rules, which has a value in 1 row.',
+    )
+    expect(result.stderr).toContain(
+      'holds data in tables or columns that this version of the site does not use',
+    )
+    expect(columnsOf('site_settings')).toEqual(['id', 'site_name', 'tagline', 'house_rules'])
+    expect(settingsRows()).toMatchObject([{ house_rules: 'Aprons on' }])
+
+    // The operator's choice still decides: `ignore` starts on the database as it is.
+    const ignored = prepareData({ ON_SCHEMA_CHANGE: 'ignore' })
+    expect(ignored.status).toBe(0)
+    expect(columnsOf('site_settings')).toContain('house_rules')
   })
 })

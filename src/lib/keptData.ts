@@ -7,8 +7,6 @@ import { FORMER_TRACKING_LINE, trackingLineNodes } from '@/seed/mailing'
 
 import { TEMPLATES } from './mailing'
 
-import { FORMER_STUDIO_CONTACT, STUDIO_ADDRESS_LINES } from './studioAddress'
-
 const relId = (value: unknown): number | undefined => {
   if (value && typeof value === 'object' && 'id' in value) return (value as { id: number }).id
   return typeof value === 'number' ? value : undefined
@@ -150,6 +148,70 @@ const linkTrackingNumberInShippedTemplate = async (payload: Payload): Promise<nu
 }
 
 /**
+ * The streets the footer of an email has named: the first one is a real street in Zandvoort that
+ * the earliest versions used, the second the invented one that replaced it.
+ */
+const FORMER_FOOTER_ADDRESSES = [
+  'Strandweg 12, Zandvoort aan Zee',
+  'Botenloodsweg 12, Zandvoort aan Zee',
+] as const
+
+/**
+ * The footer line with the studio's address and contact email, exactly as src/lib/emailLayout.ts
+ * rendered it into the HTML and into the plain text of an email, once per former address. Each
+ * ends where the next line of the footer starts, so removing one leaves no empty line behind.
+ */
+const FORMER_FOOTER_LINES = FORMER_FOOTER_ADDRESSES.flatMap((address) => [
+  `        Kiln &amp; Co. · ${address} · <a href="mailto:hello@kiln.test" style="color:#5b4637;">hello@kiln.test</a><br>\n`,
+  `Kiln & Co. · ${address} · hello@kiln.test\n`,
+])
+
+/**
+ * Takes the line with the studio's address and contact email out of the footer of stored mail.
+ *
+ * The site no longer shows an address or a contact email for the fictional studio, and the email
+ * layout no longer prints them. Mail that was rendered before that keeps its text: the rows of
+ * `emails` (queued and sent mail) and `mail-outbox` (captured mail, which the demo mailbox
+ * shows) hold the whole rendered message, footer included. Only the exact line the layout wrote
+ * is removed; the rest of a message, and a message without that line, is left as it is.
+ *
+ * It writes straight to the database, as `pointStoredLinksAtSite` does: the mailing plugin's
+ * hooks, which would render or queue a mail again, do not run, and a mail keeps its date.
+ * Returns how many stored messages were changed, so a second run returns 0.
+ */
+export const removeStudioContactFromStoredMail = async (payload: Payload): Promise<number> => {
+  const strip = (value: string): string =>
+    FORMER_FOOTER_LINES.reduce((text, line) => text.replaceAll(line, ''), value)
+  let changed = 0
+  for (const collection of ['emails', 'mail-outbox'] as const) {
+    for (let page = 1; ; page++) {
+      const { docs, hasNextPage } = await payload.find({
+        collection,
+        depth: 0,
+        limit: 100,
+        page,
+        sort: 'id',
+      })
+      for (const doc of docs) {
+        const data: Record<string, unknown> = {}
+        for (const field of ['html', 'text'] as const) {
+          const value = doc[field]
+          if (typeof value === 'string' && strip(value) !== value) data[field] = strip(value)
+        }
+        if (Object.keys(data).length === 0) continue
+        // The database adapter stamps a row it updates. The mail did not change for its reader
+        // in any way that matters to its date, which the admin panel sorts and filters on.
+        data.updatedAt = doc.updatedAt
+        await payload.db.updateOne({ collection, id: doc.id, data })
+        changed += 1
+      }
+      if (!hasNextPage) break
+    }
+  }
+  return changed
+}
+
+/**
  * Brings the rows of a database that an earlier version of the site filled up to what this
  * version expects. It runs at every start (src/seed/onInit.ts) and only matters for a database
  * that was kept across an upgrade: a freshly seeded one already has all of it, and then no step
@@ -168,10 +230,13 @@ const linkTrackingNumberInShippedTemplate = async (payload: Payload): Promise<nu
  *   a Stripe client secret, but payments stored before the upgrade still do. Each of those is
  *   saved once without them. The save runs the payments hooks; the status does not change, so
  *   no booking, membership or invoice is touched.
- * - **Studio address.** The site settings of an earlier version gave the fictional studio a real
- *   street, a postcode in use and a phone number. Where the settings still hold exactly those
- *   seeded values, the address becomes the one in ./studioAddress.ts and the phone number is
- *   removed. An address or number that an admin typed in is left alone.
+ * - **Studio address and contact email in stored mail.** Until the studio stopped giving an
+ *   address, the footer of every email named a street and a contact email address. Mail is
+ *   stored as it was rendered, so the demo mailbox of a kept database would go on showing both.
+ *   `removeStudioContactFromStoredMail` takes exactly that footer line out of the stored and
+ *   captured mail. The site settings had the same details in a `contact` group, which no longer
+ *   exists; the Docker image drops its columns before the server starts
+ *   (docker/prepare-data.mjs).
  * - **Failed membership payments.** Since the site voids the invoice of a declined or cancelled
  *   membership payment and takes the member out of "pending payment" (`syncPurchase` in
  *   src/plugins/billing.ts), nothing is left behind. A payment that failed before that left
@@ -184,19 +249,19 @@ const linkTrackingNumberInShippedTemplate = async (payload: Payload): Promise<nu
  *
  * Returns how many rows each step changed. A failure is logged and does not stop the server:
  * the site works without any of the steps, with a weaker search and the old payment rows and
- * settings as they were.
+ * stored mail as they were.
  */
 export const upgradeKeptData = async (
   payload: Payload,
 ): Promise<{
   products: number
   payments: number
-  settings: number
+  mail: number
   invoices: number
   members: number
   templates: number
 }> => {
-  const changed = { products: 0, payments: 0, settings: 0, invoices: 0, members: 0, templates: 0 }
+  const changed = { products: 0, payments: 0, mail: 0, invoices: 0, members: 0, templates: 0 }
   try {
     changed.products = (await backfillProductDescriptionText(payload)).updated
   } catch (error) {
@@ -227,24 +292,12 @@ export const upgradeKeptData = async (
     payload.logger.error({ err: error, msg: 'Could not clean the provider data of old payments' })
   }
   try {
-    const { contact } = await payload.findGlobal({ slug: 'site-settings', depth: 0 })
-    const formerAddress = contact?.address === FORMER_STUDIO_CONTACT.address
-    const formerPhone = contact?.phone === FORMER_STUDIO_CONTACT.phone
-    if (formerAddress || formerPhone) {
-      await payload.updateGlobal({
-        slug: 'site-settings',
-        data: {
-          contact: {
-            ...contact,
-            ...(formerAddress ? { address: STUDIO_ADDRESS_LINES } : {}),
-            ...(formerPhone ? { phone: null } : {}),
-          },
-        },
-      })
-      changed.settings = 1
-    }
+    changed.mail = await removeStudioContactFromStoredMail(payload)
   } catch (error) {
-    payload.logger.error({ err: error, msg: 'Could not replace the former studio address' })
+    payload.logger.error({
+      err: error,
+      msg: 'Could not remove the studio address from the footer of stored mail',
+    })
   }
   try {
     Object.assign(changed, await repairFailedMembershipCheckouts(payload))
@@ -274,11 +327,11 @@ export const upgradeKeptData = async (
         `membership payments and took ${changed.members} member(s) out of "pending payment".`,
     )
   }
-  if (changed.products > 0 || changed.payments > 0 || changed.settings > 0) {
+  if (changed.products > 0 || changed.payments > 0 || changed.mail > 0) {
     payload.logger.info(
       `Data from an earlier version: filled the search text of ${changed.products} product(s), ` +
         `removed the return token from the provider data of ${changed.payments} payment(s), ` +
-        `replaced the former studio address in ${changed.settings} settings document(s).`,
+        `removed the studio address and contact email from the footer of ${changed.mail} stored email(s).`,
     )
   }
   return changed

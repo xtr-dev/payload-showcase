@@ -21,32 +21,13 @@ export const SiteFooter = async () => {
       >
         <path d="M0 0h1200v12c-120 18-260 26-400 14S520 4 400 12 140 34 0 18Z" />
       </svg>
-      <Container className="grid gap-12 py-14 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
+      <Container className="grid gap-12 py-14 md:grid-cols-[1.4fr_1.2fr_1fr]">
         <div>
           <div className="flex items-center gap-2.5 text-paper">
             <LogoMark className="h-9 w-9 text-ochre" />
             <span className="font-display text-2xl font-semibold">{settings.siteName}</span>
           </div>
           {settings.tagline && <p className="mt-4 max-w-xs text-paper/75">{settings.tagline}</p>}
-        </div>
-
-        <div>
-          <h2 className="font-sans text-sm font-semibold tracking-[0.14em] text-ochre uppercase">
-            Visit
-          </h2>
-          {settings.contact?.address && (
-            <address className="mt-4 whitespace-pre-line not-italic">
-              {settings.contact.address}
-            </address>
-          )}
-          {settings.contact?.email && (
-            <a
-              className="mt-2 block underline-offset-4 hover:text-white hover:underline"
-              href={`mailto:${settings.contact.email}`}
-            >
-              {settings.contact.email}
-            </a>
-          )}
         </div>
 
         <div>
@@ -85,9 +66,8 @@ export const SiteFooter = async () => {
       </Container>
       <Container className="flex flex-col gap-2 border-t border-paper/15 py-6 text-sm text-paper/60 sm:flex-row sm:justify-between sm:gap-x-8">
         <p>
-          Kiln &amp; Co. is a fictional studio and its address does not exist. This site is a demo
-          of the xtr-dev Payload CMS plugins.{' '}
-          {/* Only a published version has a page on GitHub to link to. */}
+          Kiln &amp; Co. is a fictional studio. This site is a demo of the xtr-dev Payload CMS
+          plugins. {/* Only a published version has a page on GitHub to link to. */}
           <span data-testid="site-version" data-version={version}>
             {isRelease(version) ? (
               <a

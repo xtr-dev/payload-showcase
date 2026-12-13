@@ -22,6 +22,10 @@
  *   (payload-mailing 0.14 left `emails_rels` behind this way). Also whatever ON_SCHEMA_CHANGE
  *   says. A table that is no longer used and has rows is kept and counts as a difference: the
  *   rows may be data that somebody wants to move or export first;
+ * - drops the columns that this version of the site no longer uses, when no row has a value in
+ *   them, and the columns in RETIRED_COLUMNS whatever they hold (the site settings lost their
+ *   `contact` group this way). Also whatever ON_SCHEMA_CHANGE says. Any other unused column
+ *   that holds values is kept and counts as a difference, like a table with rows;
  * - lists the differences that remain and follows ON_SCHEMA_CHANGE:
  *     fail    (default) exit without starting the server, so the data is untouched and the
  *             problem is visible instead of every page failing;
@@ -64,6 +68,24 @@ const DATED_FROM_FILE = 'demo-data-dated-from'
 const STALE_AFTER_DAYS = 4
 /** The value `.env.example` ships with; a container started with it has no real secret. */
 const PLACEHOLDER_SECRET = 'change-me-to-a-long-random-string'
+
+/**
+ * Columns that a version of the site removed together with what they held, as "table.column".
+ * They are dropped from a kept database even when a row has a value in them; the values are
+ * written to the log first, so they are not lost without a trace.
+ *
+ * The three here were the `contact` group of the site settings: the email address, phone number
+ * and postal address that the footer printed for the fictional studio. The site stopped showing
+ * contact details for a studio that does not exist and the fields went with them. A kept
+ * database still has the seeded values in these columns. Stopping the container for them, as
+ * for any other unused column with values, would stop every kept volume at this upgrade for
+ * data whose removal is the point of the upgrade.
+ */
+const RETIRED_COLUMNS = [
+  'site_settings.contact_email',
+  'site_settings.contact_phone',
+  'site_settings.contact_address',
+]
 
 const log = (message) => console.log(`[data] ${message}`)
 
@@ -138,6 +160,7 @@ const schemaDifferences = (dataFile) => {
     }
   }
   const rowsOfUnused = new Map(unusedTables(dataFile).map(({ table, rows }) => [table, rows]))
+  const valuesOfUnused = new Map(unusedColumns(dataFile).map(({ name, rows }) => [name, rows]))
   const unusedTableOfIndex = (definition) =>
     [...rowsOfUnused.keys()].find((table) => definition.includes(`on ${table} (`))
   for (const [name, definition] of actual) {
@@ -151,6 +174,14 @@ const schemaDifferences = (dataFile) => {
       lines.push(
         `no longer used: ${name}, which has ${rows} ${rows === 1 ? 'row' : 'rows'}. ` +
           'Export what you need of it, then drop the table.',
+      )
+      continue
+    }
+    if (name.startsWith('column ')) {
+      const rows = valuesOfUnused.get(name.slice('column '.length))
+      lines.push(
+        `no longer used: ${name}, which has a value in ${rows} ${rows === 1 ? 'row' : 'rows'}. ` +
+          'Export what you need of it, then drop the column.',
       )
       continue
     }
@@ -335,6 +366,94 @@ const dropEmptyUnusedTables = (dataFile) => {
     db.close()
   }
   return empty
+}
+
+/**
+ * The columns of the database on the volume that the template's table of the same name does not
+ * have, as "table.column", each with the number of rows that have a value in it and up to five
+ * of those values. Columns of a table that the template lacks altogether are not listed: they
+ * go, or stay, with their table.
+ */
+const unusedColumns = (dataFile) => {
+  const expected = readSchema(SEED_DB)
+  const actual = readSchema(dataFile)
+  const db = new DatabaseSync(dataFile, { readOnly: true })
+  try {
+    return [...actual.keys()]
+      .filter((name) => name.startsWith('column ') && !expected.has(name))
+      .map((name) => name.slice('column '.length))
+      .filter((name) => expected.has(`table ${name.split('.')[0]}`))
+      .map((name) => {
+        const [table, column] = name.split('.').map(quoteIdentifier)
+        const filled = `FROM ${table} WHERE ${column} IS NOT NULL`
+        return {
+          name,
+          rows: Number(db.prepare(`SELECT count(*) AS rows ${filled}`).get().rows),
+          values: db
+            .prepare(`SELECT DISTINCT ${column} AS value ${filled} LIMIT 5`)
+            .all()
+            .map((row) => row.value),
+        }
+      })
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * Drops the columns that the database on the volume has and the template's table lacks, when no
+ * row has a value in them, and the columns named in RETIRED_COLUMNS whatever they hold. A field
+ * that is removed from the site leaves its column behind, because nothing in production changes
+ * the schema. The site never reads such a column: its queries name the columns they want. The
+ * column is dropped, not left, for the reasons given at `dropEmptyUnusedTables`.
+ *
+ * Any other unused column with values is never dropped here: `schemaDifferences` reports it
+ * with the number of rows that have a value, and ON_SCHEMA_CHANGE decides.
+ *
+ * SQLite refuses to drop a column that an index names, so the indexes on the volume that name
+ * the column and that the template does not have are dropped first. It also refuses a column
+ * that is part of the primary key, unique, or named by a foreign key, a view or a trigger; then
+ * the statement fails. All columns are dropped in one transaction; when a statement fails
+ * nothing is changed and the columns are reported as differences.
+ *
+ * Returns the dropped columns as "table.column", each with the values it held (up to five), so
+ * the caller can write those of a retired column to the log.
+ */
+const dropUnusedColumns = (dataFile) => {
+  const droppable = unusedColumns(dataFile).filter(
+    ({ name, rows }) => rows === 0 || RETIRED_COLUMNS.includes(name),
+  )
+  if (droppable.length === 0) return []
+
+  const expected = readSchema(SEED_DB)
+  const db = new DatabaseSync(dataFile)
+  try {
+    const indexesOf = db.prepare("SELECT name FROM pragma_index_list(?) WHERE origin = 'c'")
+    const indexColumnsOf = db.prepare('SELECT name FROM pragma_index_info(?)')
+    db.exec('BEGIN')
+    try {
+      for (const { name } of droppable) {
+        const [table, column] = name.split('.')
+        for (const index of indexesOf.all(table)) {
+          const namesColumn = indexColumnsOf.all(index.name).some((part) => part.name === column)
+          if (namesColumn && !expected.has(`index ${index.name}`)) {
+            db.exec(`DROP INDEX ${quoteIdentifier(index.name)}`)
+          }
+        }
+        db.exec(`ALTER TABLE ${quoteIdentifier(table)} DROP COLUMN ${quoteIdentifier(column)}`)
+      }
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      log(
+        `Could not drop the columns that are no longer used (${error.message}); nothing was changed.`,
+      )
+      return []
+    }
+  } finally {
+    db.close()
+  }
+  return droppable
 }
 
 const databaseFiles = (file) => [file, ...SIDE_FILES.map((suffix) => file + suffix)]
@@ -522,6 +641,21 @@ const main = () => {
           `${dropped.map((table) => `table ${table}`).join(', ')}.`,
       )
     }
+    const droppedColumns = dropUnusedColumns(dataFile)
+    const emptied = droppedColumns.filter(({ rows }) => rows === 0)
+    if (emptied.length > 0) {
+      log(
+        `Dropped from ${dataFile} what this version of the site no longer uses and held no value: ` +
+          `${emptied.map(({ name }) => `column ${name}`).join(', ')}.`,
+      )
+    }
+    for (const { name, rows, values } of droppedColumns.filter(({ rows }) => rows > 0)) {
+      log(
+        `Dropped from ${dataFile} column ${name}, which this version of the site removed with ` +
+          `what it held: a value in ${rows} ${rows === 1 ? 'row' : 'rows'} ` +
+          `(${values.map((value) => JSON.stringify(value)).join(', ')}).`,
+      )
+    }
     differences = schemaDifferences(dataFile)
   } catch (error) {
     fail(`${dataFile} cannot be read as a SQLite database: ${error.message}`)
@@ -543,16 +677,16 @@ const main = () => {
     log(
       'WARNING: ON_SCHEMA_CHANGE=ignore: starting anyway. Pages that use what is listed as missing or different will fail.',
     )
-  } else if (differences.every((line) => line.startsWith('no longer used: table '))) {
+  } else if (differences.every((line) => /^no longer used: (table|column) /.test(line))) {
     // Nothing the site reads is missing, so it would run. It stops all the same, because the
     // rows are the only copy of something an earlier version stored, and a start that says
     // nothing would leave them forgotten in the file.
     fail(
-      'Not starting: the database holds rows in tables that this version of the site does not ' +
-        'use. The data is untouched. Either export the rows you need and drop the tables by ' +
-        'hand, or set ON_SCHEMA_CHANGE=ignore to start as it is (the site does not read these ' +
-        'tables, so every page works), or ON_SCHEMA_CHANGE=reseed to start again from the demo ' +
-        'data (the old database is kept in before-reseed/).',
+      'Not starting: the database holds data in tables or columns that this version of the ' +
+        'site does not use. The data is untouched. Either export what you need and drop them by ' +
+        'hand, or set ON_SCHEMA_CHANGE=ignore to start as it is (the site does not read them, ' +
+        'so every page works), or ON_SCHEMA_CHANGE=reseed to start again from the demo data ' +
+        '(the old database is kept in before-reseed/).',
     )
   } else {
     fail(

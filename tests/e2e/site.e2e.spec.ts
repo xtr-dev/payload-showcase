@@ -247,6 +247,21 @@ test('keeps its cookies httpOnly, and usable over http while the site has no htt
   }
 })
 
+test('the footer gives opening hours and no address or email for the fictional studio', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const footer = page.getByRole('contentinfo')
+  await expect(footer.getByRole('heading', { name: 'Opening hours' })).toBeVisible()
+  await expect(footer).toContainText('Kiln & Co. is a fictional studio. This site is a demo')
+  // A visitor could take contact details for real, so the footer has none: no "Visit" column,
+  // no postal address and no link that opens a mail program.
+  await expect(footer.getByRole('heading', { name: 'Visit' })).toHaveCount(0)
+  await expect(footer.locator('address')).toHaveCount(0)
+  await expect(footer.locator('a[href^="mailto:"]')).toHaveCount(0)
+  await expect(footer).not.toContainText('@kiln.test')
+})
+
 test('the footer says which version of the site is running', async ({ page }) => {
   await page.goto('/')
   // The version the server under test was built with. `pnpm test:e2e` builds without

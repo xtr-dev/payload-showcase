@@ -17,15 +17,6 @@ export const SiteSettings: GlobalConfig = {
     },
     {
       type: 'group',
-      name: 'contact',
-      fields: [
-        { name: 'email', type: 'email' },
-        { name: 'phone', type: 'text' },
-        { name: 'address', type: 'textarea' },
-      ],
-    },
-    {
-      type: 'group',
       name: 'pageImages',
       label: 'Page images',
       admin: { description: 'Pictures at the top of pages that have no document of their own.' },
