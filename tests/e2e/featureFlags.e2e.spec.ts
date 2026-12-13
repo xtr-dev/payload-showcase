@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
 
-import { adminApi, registerMember, signInToAdmin } from '../helpers/e2e'
+import { adminApi, registerMember, signIn, signInToAdmin, USERS } from '../helpers/e2e'
 
 /**
  * End-to-end tests for the @xtr-dev/payload-feature-flags integration.
@@ -114,6 +114,49 @@ test.describe('FeatureFlags (payload-feature-flags)', () => {
     await panel.getByRole('button', { name: 'Reset my assignment' }).click()
     await expect(panel.getByTestId('visitor-id')).not.toHaveText(before!)
     expect((await page.context().cookies()).some((c) => c.name === HERO_PREVIEW_COOKIE)).toBe(false)
+  })
+
+  test('keeps the shop cart when the assignment is reset', async ({ page }) => {
+    await page.goto('/shop/trimming-tool-set')
+    await page.getByRole('button', { name: /^Add to cart/ }).click()
+    await expect(page.getByTestId('cart-link')).toContainText('Cart (1)')
+
+    await page.goto('/showcase#feature-flags')
+    const panel = page.getByTestId('flag-debug')
+    const before = await panel.getByTestId('visitor-id').textContent()
+    await panel.getByRole('button', { name: 'Reset my assignment' }).click()
+    await expect(panel.getByTestId('visitor-id')).not.toHaveText(before!)
+
+    await page.goto('/shop/cart')
+    await expect(page.getByRole('main')).toContainText('Trimming tool set')
+    await expect(page.getByTestId('cart-link')).toContainText('Cart (1)')
+  })
+
+  test('gives one demo member the new booking form and the other the old one', async ({ page }) => {
+    await page.goto('/showcase#feature-flags')
+    await expect(page.getByTestId('rollout-demo-members')).toHaveText(
+      'Of the two demo members, Mara Visser gets the new booking form and Jonas de Wit the old one. Sign in as either and book a workshop to see their form.',
+    )
+
+    const bookingForm = async () => {
+      await page.goto('/workshops/hand-building-pinch-coil-slab')
+      await page
+        .getByTestId('session')
+        .first()
+        .getByRole('link', { name: /^Book / })
+        .click()
+      return page.locator('[data-booking-flow]')
+    }
+    await signIn(page, USERS.mara)
+    await expect(await bookingForm()).toHaveAttribute('data-booking-flow', 'v2')
+    await page.goto('/showcase#feature-flags')
+    await expect(page.getByTestId('server-new-booking-flow')).toHaveText('in rollout')
+
+    await page.context().clearCookies()
+    await signIn(page, USERS.jonas)
+    await expect(await bookingForm()).not.toHaveAttribute('data-booking-flow', 'v2')
+    await page.goto('/showcase#feature-flags')
+    await expect(page.getByTestId('server-new-booking-flow')).toHaveText('not yet')
   })
 
   test('shows the plugin dashboard at /admin/feature-flags-overview to an admin', async ({

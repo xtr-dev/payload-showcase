@@ -331,7 +331,9 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
 - **Cart.** The plugin's helpers bypass access control, because a guest cart belongs to nobody the
   API can identify. So the cart is always the one stored under the visitor's httpOnly `kiln_vid`
   cookie (set by `src/proxy.ts`): no action or page accepts a cart id, and every write passes the
-  session as the plugin's `owner`, so the plugin checks it again. Product ids from the browser
+  session as the plugin's `owner`, so the plugin checks it again. "Reset my assignment" on
+  `/showcase` replaces that cookie, so `resetAssignment` (`src/components/flags/actions.ts`)
+  moves the cart to the new id first. Product ids from the browser
   are read with the public access rule, quantities are whole numbers from 1 to 10 per line, and
   prices and totals are always worked out on the server. The cart pages are built from the
   plugin's default cart result (`getCartView`): each line's `maxQuantity` is the upper limit of

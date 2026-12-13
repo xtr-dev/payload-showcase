@@ -1,12 +1,14 @@
 import { getFeatureFlag } from '@xtr-dev/payload-feature-flags/rsc'
 import Link from 'next/link'
+import type { Payload } from 'payload'
 
 import { FlagDebugPanel } from '@/components/flags/FlagDebugPanel'
 import { Card } from '@/components/ui'
 import { getCurrentUser } from '@/lib/auth'
-import { getExperimentResults } from '@/lib/experiments'
+import { evaluateFlag, getExperimentResults } from '@/lib/experiments'
 import { getPreviewVariant, getVariant, getVisitorId, isEnabled } from '@/lib/flags'
 import { getPayloadClient } from '@/lib/payload'
+import { SEED_USERS } from '@/seed/data'
 
 import { getAudience } from '../audience'
 import { ShowcaseSection, WiringNotes } from '../ShowcaseSection'
@@ -18,6 +20,34 @@ const FLAGS = [
   'shop',
   'shop-free-shipping-banner',
 ] as const
+
+/**
+ * Says which of the two demo members gets the new booking form, so a visitor knows which login
+ * shows which form. Worked out from the flag and the members' ids as they are in this database,
+ * because an admin can change the rollout and a database kept from an older version has other
+ * ids than a fresh seed. Null when a demo member is gone.
+ */
+const demoMembersInRollout = async (payload: Payload): Promise<string | null> => {
+  const { docs } = await payload.find({
+    collection: 'users',
+    where: { email: { in: SEED_USERS.members.map((member) => member.email) } },
+    depth: 0,
+    limit: SEED_USERS.members.length,
+  })
+  if (docs.length !== SEED_USERS.members.length) return null
+  const members = await Promise.all(
+    docs.map(async (member) => ({
+      name: member.name,
+      inRollout: await evaluateFlag(payload, 'new-booking-flow', member.id),
+    })),
+  )
+  const names = (inRollout: boolean) =>
+    members.filter((member) => member.inRollout === inRollout).map((member) => member.name)
+  const [newForm, oldForm] = [names(true), names(false)]
+  if (oldForm.length === 0) return 'Both demo members get the new booking form right now.'
+  if (newForm.length === 0) return 'Both demo members get the old booking form right now.'
+  return `Of the two demo members, ${newForm[0]} gets the new booking form and ${oldForm[0]} the old one.`
+}
 
 const linkClass = 'font-semibold text-clay underline-offset-4 hover:underline'
 
@@ -31,14 +61,16 @@ export const FeatureFlagsShowcase = async () => {
     getVisitorId(),
     getAudience(),
   ])
-  const [heroVariant, heroPreview, giftCards, newBookingFlow, results, flags] = await Promise.all([
-    getVariant('home-hero', { userId: user?.id }),
-    getPreviewVariant('home-hero'),
-    isEnabled('gift-cards'),
-    isEnabled('new-booking-flow', { userId: user?.id }),
-    getExperimentResults(payload, 'home-hero'),
-    Promise.all(FLAGS.map((name) => getFeatureFlag(name, payload))),
-  ])
+  const [heroVariant, heroPreview, giftCards, newBookingFlow, results, flags, demoMembers] =
+    await Promise.all([
+      getVariant('home-hero', { userId: user?.id }),
+      getPreviewVariant('home-hero'),
+      isEnabled('gift-cards'),
+      isEnabled('new-booking-flow', { userId: user?.id }),
+      getExperimentResults(payload, 'home-hero'),
+      Promise.all(FLAGS.map((name) => getFeatureFlag(name, payload))),
+      demoMembersInRollout(payload),
+    ])
   const heroSubject = visitorId ?? user?.id
   const rolloutSubject = user?.id ?? visitorId
   const dashboard = (
@@ -192,6 +224,11 @@ export const FeatureFlagsShowcase = async () => {
               )
             })}
           </ul>
+          {demoMembers && (
+            <p className="mt-3 text-sm text-ink-soft" data-testid="rollout-demo-members">
+              {demoMembers} Sign in as either and book a workshop to see their form.
+            </p>
+          )}
         </Card>
       </div>
     </ShowcaseSection>

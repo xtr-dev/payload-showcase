@@ -34,8 +34,13 @@ const atDaysFromNow = (inDays: number, hourUtc: number): string => {
 }
 
 export const seedCore = async (payload: Payload): Promise<SeedContext> => {
+  // The order in which the four accounts are made decides their ids, and a member's id decides
+  // whether they are inside the 50% rollout of `new-booking-flow`: the feature-flags plugin
+  // hashes the flag's name with the id. In this order the first member (id 2) is inside it and
+  // the second (id 3) is not, so the two demo logins show one booking form each.
+  // tests/int/featureFlags.int.spec.ts fails when a change here, or in the plugin's hash, makes
+  // that untrue.
   const admin = await payload.create({ collection: 'users', data: { ...SEED_USERS.admin } })
-  const viewer = await payload.create({ collection: 'users', data: { ...SEED_USERS.viewer } })
 
   const plans = []
   for (const plan of MEMBERSHIP_PLANS) {
@@ -68,6 +73,8 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
       }),
     )
   }
+
+  const viewer = await payload.create({ collection: 'users', data: { ...SEED_USERS.viewer } })
 
   const workshops: Workshop[] = []
   const sessions: Session[] = []
