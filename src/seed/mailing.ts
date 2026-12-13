@@ -24,7 +24,9 @@ import type { SeedContext } from './types'
  */
 type Inline =
   string | { b: string } | { a: string; href: string } | { a: string; workshop: Workshop }
-type Block = Inline | Inline[] | { h: string } | { ul: Inline[] } | { quote: string }
+/** A list item is one inline part, or several next to each other (text around a link). */
+type Block =
+  Inline | Inline[] | { h: string } | { ul: Array<Inline | Inline[]> } | { quote: string }
 
 const base = { format: '' as const, indent: 0, version: 1, direction: 'ltr' as const }
 
@@ -66,7 +68,7 @@ const block = (b: Block) => {
           ...base,
           type: 'listitem',
           value: i + 1,
-          children: [inline(item)],
+          children: (Array.isArray(item) ? item : [item]).map(inline),
         })),
       }
     }
@@ -100,6 +102,30 @@ const sampleBooking = () => ({
   amount: 65,
   paid: true,
 })
+
+/**
+ * The tracking line of the "order shipped" email as the seed wrote it before the line had a
+ * link. `upgradeKeptData` (src/lib/keptData.ts) looks for exactly this text in a template that
+ * a kept database still holds.
+ */
+export const FORMER_TRACKING_LINE =
+  '{% if trackingNumber != "" %}Tracking number: {{ trackingNumber }}{% else %}Sent without tracking; it usually arrives within three working days.{% endif %}'
+
+/**
+ * The tracking line of the "order shipped" email. The number links to the carrier's page when
+ * staff entered one for the order (`trackingUrl`, which `sendOrderShipped` leaves empty for
+ * anything that is not a web address). The mailing plugin turns the content into HTML before it
+ * runs Liquid, so the `if` can open in one text node and close in another, with the link
+ * between them.
+ */
+const TRACKING_LINE: Inline[] = [
+  '{% if trackingNumber == "" %}Sent without tracking; it usually arrives within three working days.{% elsif trackingUrl == "" %}Tracking number: {{ trackingNumber }}{% else %}Tracking number: ',
+  { a: '{{ trackingNumber }}', href: '{{trackingUrl}}' },
+  '{% endif %}',
+]
+
+/** The Lexical nodes of `TRACKING_LINE`, the children of its list item. */
+export const trackingLineNodes = () => TRACKING_LINE.map(inline)
 
 /** The seven templates. Editors can change all of them under Mailing → Email Templates. */
 const templates = (featured: Workshop | undefined) => [
@@ -279,11 +305,7 @@ const templates = (featured: Workshop | undefined) => [
       { h: 'It’s on its way, {{ firstName }}' },
       ['Your order ', { b: '{{ orderNumber }}' }, ' left the studio today.'],
       {
-        ul: [
-          'Items: {{ items }}',
-          'Ships to: {{ shipTo }}',
-          '{% if trackingNumber != "" %}Tracking number: {{ trackingNumber }}{% else %}Sent without tracking; it usually arrives within three working days.{% endif %}',
-        ],
+        ul: ['Items: {{ items }}', 'Ships to: {{ shipTo }}', TRACKING_LINE],
       },
       [
         {
@@ -301,6 +323,8 @@ const templates = (featured: Workshop | undefined) => [
       orderNumber: 'ORD-1764000000000-042',
       orderToken: 'sample-token-000000000000000000000000000000',
       trackingNumber: '3SKILN0042',
+      // A carrier that does not exist: `.example` is reserved for documentation.
+      trackingUrl: 'https://parcels.example/track/3SKILN0042',
       items: '2 × Speckled mug (Celadon), 1 × Breakfast bowl',
       shipTo: 'Mara de Vries, Vloedlijnpad 7, 2042 SD Zandvoort',
     },

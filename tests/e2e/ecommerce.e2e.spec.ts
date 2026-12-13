@@ -462,6 +462,27 @@ test.describe('Shop (payload-ecommerce)', () => {
       'Your order has shipped',
     )
     await expect(page.getByTestId('orders')).toContainText('Shipped')
+    // The notification and the shipped email link the tracking number to the same page.
+    await expect(
+      page
+        .getByRole('region', { name: /^Notifications/ })
+        .getByRole('link', { name: '3SKILN0042' }),
+    ).toHaveAttribute('href', 'https://carrier.example/track/3SKILN0042')
+    await expect(async () => {
+      await page.goto('/mailbox')
+      await expect(
+        page
+          .getByRole('list', { name: 'Captured emails' })
+          .getByRole('link', { name: `Your Kiln & Co. order ${number} has shipped` }),
+      ).toBeVisible({ timeout: 1000 })
+    }).toPass({ timeout: 30_000 })
+    await page.getByRole('link', { name: `Your Kiln & Co. order ${number} has shipped` }).click()
+    const shippedEmail = page.frameLocator('iframe[title^="Email:"]')
+    await expect(shippedEmail.getByText('Tracking number: 3SKILN0042')).toBeVisible()
+    await expect(shippedEmail.getByRole('link', { name: '3SKILN0042' })).toHaveAttribute(
+      'href',
+      'https://carrier.example/track/3SKILN0042',
+    )
     await page.goto(`/shop/orders/${number}`)
     await expect(page.getByTestId('order-heading')).toHaveText('Your order is on its way')
     // The tracking number links to the carrier's page that staff entered, in a new tab.
