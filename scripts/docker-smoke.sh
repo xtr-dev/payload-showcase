@@ -15,6 +15,8 @@
 # - the first start does not warn that the admin login is public,
 # - a start with ADMIN_PASSWORD leaves the public admin password working, does not accept the new
 #   one, shows the admin's login on /login or /admin/login, or writes the password to the log,
+# - a start with NEXT_PUBLIC_SERVER_URL leaves a link to http://localhost:3000 in the seeded mail
+#   or in the email template that /showcase renders,
 # - the read-only viewer cannot sign in, or can change a workshop,
 # - demo data that was seeded 30 days ago is installed with its first workshop session in the
 #   past, or the workshop's page does not list that session,
@@ -35,6 +37,8 @@ BASE_URL="http://127.0.0.1:$PORT"
 FRESH="kiln-smoke-$$"
 AGED="kiln-smoke-aged-$$"
 PRIVATE="kiln-smoke-private-$$"
+# The public address the second container is told it has. Nothing is requested from it.
+SITE_URL="https://kiln-smoke.example"
 # The container that wait_until_healthy and fail look at.
 NAME="$FRESH"
 VOLUME="kiln-smoke-data-$$"
@@ -133,8 +137,9 @@ grep --quiet 'The admin login is public' <<<"$(container_log)" ||
 
 docker stop "$NAME" >/dev/null
 
-# --- The admin's password from ADMIN_PASSWORD ---------------------------------------------------
-# On the volume of the container above, whose admin has the public password from the README.
+# --- The admin's password from ADMIN_PASSWORD, and a public address ------------------------------
+# On the volume of the container above, whose admin has the public password from the README and
+# whose mail was installed without a site address.
 NAME="$PRIVATE"
 admin_password="$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 docker run --detach --name "$NAME" \
@@ -142,6 +147,7 @@ docker run --detach --name "$NAME" \
   --volume "$VOLUME:/data" \
   --env PAYLOAD_SECRET="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
   --env ADMIN_PASSWORD="$admin_password" \
+  --env NEXT_PUBLIC_SERVER_URL="$SITE_URL" \
   --health-interval 2s \
   "$IMAGE" >/dev/null
 wait_until_healthy
@@ -169,6 +175,26 @@ viewer_token="$(curl --silent --max-time 60 --header 'Content-Type: application/
   --data '{"email":"viewer@kiln.test","password":"kiln-viewer"}' "$BASE_URL/api/users/login" |
   sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
 [[ -n "$viewer_token" ]] || fail "the viewer could not sign in"
+
+# The image seeded its mail without a site address, so the links in it were written for
+# http://localhost:3000. This container has an address: the template that /showcase renders for
+# everyone and the seeded mail (which the viewer reads) must link to it.
+page="$(curl --silent --fail --max-time 60 "$BASE_URL/showcase")" || fail "GET /showcase failed"
+grep --quiet --fixed-strings "$SITE_URL/account" <<<"$page" ||
+  fail "the email template on /showcase does not link to $SITE_URL"
+if grep --quiet --fixed-strings 'http://localhost:3000/account' <<<"$page"; then
+  fail "the email template on /showcase links to http://localhost:3000 with NEXT_PUBLIC_SERVER_URL set"
+fi
+for collection in emails mail-outbox email-templates; do
+  docs="$(curl --silent --fail --max-time 60 --header "Authorization: JWT $viewer_token" \
+    "$BASE_URL/api/$collection?limit=100&depth=0")" || fail "GET /api/$collection failed"
+  grep --quiet --fixed-strings "$SITE_URL" <<<"$docs" ||
+    fail "nothing in $collection links to $SITE_URL"
+  if grep --quiet --fixed-strings 'http://localhost:3000' <<<"$docs"; then
+    fail "$collection still links to http://localhost:3000 with NEXT_PUBLIC_SERVER_URL set"
+  fi
+done
+echo "NEXT_PUBLIC_SERVER_URL: the seeded mail and templates link to $SITE_URL."
 status="$(curl --silent --output /dev/null --max-time 60 --write-out '%{http_code}' \
   --header "Authorization: JWT $viewer_token" "$BASE_URL/api/workshops?limit=1")"
 [[ "$status" == "200" ]] || fail "the viewer's read of the workshops answered $status"

@@ -3,6 +3,7 @@ import Link from 'next/link'
 import type { Where } from 'payload'
 
 import { Alert, Card } from '@/components/ui'
+import { buildEmailSrcDoc, EMAIL_PREVIEW_SANDBOX } from '@/lib/emailPreview'
 import { TEMPLATES } from '@/lib/mailing'
 import { isMailCaptured, MAIL_OUTBOX_SLUG } from '@/lib/mailOutbox'
 import { getPayloadClient } from '@/lib/payload'
@@ -134,12 +135,16 @@ export const MailingShowcase = async () => {
                 <span className="font-semibold text-ink">{preview.rendered.subject}</span>
               </p>
             </div>
+            {/* Sandboxed like the demo mailbox's frame: a link opens a new tab, not in the frame. */}
             <iframe
               title="Booking confirmation email preview"
-              sandbox=""
-              srcDoc={preview.rendered.html}
+              sandbox={EMAIL_PREVIEW_SANDBOX}
+              srcDoc={buildEmailSrcDoc(preview.rendered.html)}
               className="h-[420px] w-full bg-paper"
             />
+            <p className="border-t border-line/70 px-5 py-3 text-sm text-ink-soft">
+              Links in the email open in a new tab.
+            </p>
           </Card>
 
           <dl className="grid grid-cols-3 gap-3">

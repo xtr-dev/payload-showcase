@@ -15,6 +15,37 @@ test.describe('Mailing (payload-mailing)', () => {
     await expect(preview.getByText('See you at the wheel, Mara')).toBeVisible()
   })
 
+  test('a link in the template on /showcase opens a new tab and the page stays', async ({
+    page,
+  }) => {
+    await page.goto('/showcase#mailing')
+    const title = 'Booking confirmation email preview'
+    await expectLinkToOpenATab(page, title, 'View your booking in My studio', '**/account')
+    await expect(
+      page.frameLocator(`iframe[title="${title}"]`).getByText('See you at the wheel, Mara'),
+    ).toBeVisible()
+    await expect(page.locator('section#mailing')).toContainText(
+      'Links in the email open in a new tab.',
+    )
+  })
+
+  test('a link in a mailbox message opens a new tab and the message stays', async ({ page }) => {
+    await signIn(page, USERS.jonas, '/mailbox')
+    await page
+      .getByRole('list', { name: 'Captured emails' })
+      .getByRole('link', { name: /Welcome to Kiln & Co., Jonas/ })
+      .click()
+    await expect(page.getByRole('heading', { name: 'Welcome to Kiln & Co., Jonas' })).toBeVisible()
+    const title = 'Email: Welcome to Kiln & Co., Jonas'
+    await expectLinkToOpenATab(page, title, 'Browse workshops', '**/workshops')
+    await expect(
+      page
+        .frameLocator(`iframe[title="${title}"]`)
+        .getByRole('heading', { name: 'Welcome to the studio, Jonas' }),
+    ).toBeVisible()
+    await expect(page.getByText('Links in the email open in a new tab.')).toBeVisible()
+  })
+
   test('a member opts in to the newsletter and finds the confirmation in the mailbox', async ({
     page,
   }) => {
@@ -150,6 +181,49 @@ test.describe('Mailing (payload-mailing)', () => {
     await expect(email.getByRole('heading', { name: 'Welcome to the studio, Mara' })).toBeVisible()
   })
 })
+
+/**
+ * Clicks a link in the email shown in the frame with the given title and expects it to open in
+ * a new tab, with the page that holds the frame left where it was.
+ *
+ * The seeded mail links to the site's configured address, which is not this test server's, so
+ * the link's page is served from here. Its script shows whether the new tab runs scripts, which
+ * it would not if it had inherited the frame's sandbox.
+ */
+const expectLinkToOpenATab = async (
+  page: Page,
+  frameTitle: string,
+  linkName: string,
+  linkUrl: string,
+) => {
+  const frame = page.locator(`iframe[title="${frameTitle}"]`)
+  const sandbox = (await frame.getAttribute('sandbox')) ?? ''
+  expect(sandbox.split(' ')).toContain('allow-popups')
+  expect(sandbox).not.toContain('allow-scripts')
+  expect(sandbox).not.toContain('allow-same-origin')
+  const pageUrl = page.url()
+
+  await page.context().route(linkUrl, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<title>before</title><script>document.title = "scripts run"</script>',
+    }),
+  )
+  const [tab] = await Promise.all([
+    page.waitForEvent('popup'),
+    page
+      .frameLocator(`iframe[title="${frameTitle}"]`)
+      .getByRole('link', { name: linkName })
+      .click(),
+  ])
+  await tab.waitForURL(linkUrl)
+  await expect(tab).toHaveTitle('scripts run')
+  // The new tab has no way back to the page that opened it.
+  expect(await tab.evaluate(() => window.opener)).toBeNull()
+  expect(page.url()).toBe(pageUrl)
+  // Nothing was loaded into the frame in place of the email.
+  expect(page.frames().filter((f) => f.url().startsWith('http'))).toHaveLength(1)
+}
 
 /** Opens the admin document of the seeded welcome email to Mara, as whoever is signed in. */
 const openSeededWelcomeEmail = async (page: Page) => {
