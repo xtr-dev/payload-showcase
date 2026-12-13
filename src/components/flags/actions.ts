@@ -11,6 +11,7 @@ import {
 } from '@/lib/experiments'
 import { getPayloadClient } from '@/lib/payload'
 import { moveCartSession, toCartSession } from '@/lib/shop'
+import { servedOverHttps } from '@/lib/siteOrigin'
 
 /**
  * Server actions behind the feature-flags debug panel on /showcase. Setting cookies in a server
@@ -28,6 +29,7 @@ export async function previewHeroVariant(formData: FormData): Promise<void> {
   ;(await cookies()).set(previewCookie('home-hero'), variant, {
     httpOnly: true,
     sameSite: 'lax',
+    secure: servedOverHttps(),
     path: '/',
   })
 }
@@ -49,6 +51,7 @@ export async function resetAssignment(): Promise<void> {
   jar.set(VISITOR_COOKIE, visitorId, {
     httpOnly: true,
     sameSite: 'lax',
+    secure: servedOverHttps(),
     path: '/',
     maxAge: VISITOR_COOKIE_MAX_AGE,
   })

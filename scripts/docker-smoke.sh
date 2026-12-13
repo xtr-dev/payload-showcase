@@ -17,6 +17,9 @@
 #   one, shows the admin's login on /login or /admin/login, or writes the password to the log,
 # - a start with NEXT_PUBLIC_SERVER_URL leaves a link to http://localhost:3000 in the seeded mail
 #   or in the email template that /showcase renders,
+# - a container without a site address sets a Secure cookie or sends Strict-Transport-Security,
+#   or one whose NEXT_PUBLIC_SERVER_URL is https sets the visitor or login cookie without Secure
+#   or sends another Strict-Transport-Security than max-age=86400,
 # - the read-only viewer cannot sign in, or can change a workshop,
 # - demo data that was seeded 30 days ago is installed with its first workshop session in the
 #   past, or the workshop's page does not list that session,
@@ -66,6 +69,18 @@ container_log() {
   docker logs "$NAME" 2>&1
 }
 
+# Prints the response headers of a GET of the given path.
+response_headers() {
+  curl --silent --output /dev/null --max-time 60 --dump-header - "$BASE_URL$1"
+}
+
+# Prints the response headers of a login with the given email and password.
+login_headers() {
+  curl --silent --output /dev/null --max-time 60 --dump-header - \
+    --header 'Content-Type: application/json' \
+    --data "{\"email\":\"$1\",\"password\":\"$2\"}" "$BASE_URL/api/users/login"
+}
+
 # Waits until Docker reports the image's HEALTHCHECK as passing.
 wait_until_healthy() {
   local status=""
@@ -100,6 +115,24 @@ for path in / /shop /admin; do
   echo "GET $path -> $status"
   [[ "$status" =~ ^[23][0-9][0-9]$ ]] || fail "GET $path answered $status"
 done
+
+# This container has no site address, so the site counts as served over http: its cookies are
+# not Secure and it sends no Strict-Transport-Security header. A browser on http://localhost
+# would otherwise be told to keep its cookies to https.
+headers="$(response_headers /)"
+grep --quiet --ignore-case '^set-cookie: kiln_vid=.*HttpOnly' <<<"$headers" ||
+  fail "GET / sets no httpOnly visitor cookie"
+if grep --ignore-case '^set-cookie:' <<<"$headers" | grep --quiet --ignore-case 'secure'; then
+  fail "the visitor cookie is Secure without a site address"
+fi
+if grep --quiet --ignore-case '^strict-transport-security:' <<<"$headers"; then
+  fail "GET / sends Strict-Transport-Security without a site address"
+fi
+if grep --ignore-case '^set-cookie: payload-token=' <<<"$(login_headers viewer@kiln.test kiln-viewer)" |
+  grep --quiet --ignore-case 'secure'; then
+  fail "the login cookie is Secure without a site address"
+fi
+echo "No site address: cookies without Secure, no Strict-Transport-Security."
 
 # The footer names the version the image was built from and links it to its page on GitHub. An
 # image built without a version says "Unreleased build" and links to no release.
@@ -175,6 +208,28 @@ viewer_token="$(curl --silent --max-time 60 --header 'Content-Type: application/
   --data '{"email":"viewer@kiln.test","password":"kiln-viewer"}' "$BASE_URL/api/users/login" |
   sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
 [[ -n "$viewer_token" ]] || fail "the viewer could not sign in"
+
+# The site address of this container is https, so every cookie is Secure and the pages of the
+# site and of the admin panel send Strict-Transport-Security for this host only. The image was
+# built without the address: both are decided when the container starts.
+headers="$(response_headers /)"
+grep --ignore-case '^set-cookie: kiln_vid=' <<<"$headers" | grep --quiet --ignore-case '; *secure' ||
+  fail "the visitor cookie is not Secure on an https site"
+for path in / /admin/login; do
+  hsts="$(response_headers "$path" | tr -d '\r' |
+    sed -n 's/^[Ss]trict-[Tt]ransport-[Ss]ecurity: *//p')"
+  [[ "$hsts" == "max-age=86400" ]] ||
+    fail "GET $path sends Strict-Transport-Security '$hsts' on an https site, not 'max-age=86400'"
+done
+login_cookie="$(grep --ignore-case '^set-cookie: payload-token=' \
+  <<<"$(login_headers viewer@kiln.test kiln-viewer)" || true)"
+grep --quiet --ignore-case '; *secure' <<<"$login_cookie" ||
+  fail "the login cookie is not Secure on an https site"
+grep --quiet --ignore-case 'HttpOnly' <<<"$login_cookie" ||
+  fail "the login cookie is not httpOnly"
+grep --quiet --ignore-case 'SameSite=Lax' <<<"$login_cookie" ||
+  fail "the login cookie is not SameSite=Lax"
+echo "https site address: Secure cookies and Strict-Transport-Security: max-age=86400."
 
 # The image seeded its mail without a site address, so the links in it were written for
 # http://localhost:3000. This container has an address: the template that /showcase renders for

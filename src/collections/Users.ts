@@ -18,6 +18,7 @@ import {
   mayOpenAdminPanel,
 } from '@/access'
 import { DEMO_DATA_FIELD } from '@/access/viewer'
+import { servedOverHttps } from '@/lib/siteOrigin'
 import type { User } from '@/payload-types'
 
 /**
@@ -136,6 +137,9 @@ export const Users: CollectionConfig = {
   auth: {
     // Seven days, so members stay signed in to the account area between visits.
     tokenExpiration: 60 * 60 * 24 * 7,
+    // The login cookie (`payload-token`) is httpOnly with SameSite=Lax by Payload's defaults.
+    // On an https site it is Secure as well, so a request to http:// never carries the login.
+    cookies: { secure: servedOverHttps() },
   },
   access: {
     // Admins and the read-only viewer may open the Payload admin panel; members use the site's

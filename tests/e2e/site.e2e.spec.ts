@@ -222,6 +222,24 @@ test.describe('accounts', () => {
   })
 })
 
+test('keeps its cookies httpOnly, and usable over http while the site has no https address', async ({
+  page,
+}) => {
+  // The suite runs on http://localhost without a site address. Secure cookies and the
+  // Strict-Transport-Security header follow the address (tests/int/secure-cookies.int.spec.ts
+  // and scripts/docker-smoke.sh cover an https one), so here neither may appear.
+  const response = await page.goto('/')
+  expect(response?.headers()['strict-transport-security']).toBeUndefined()
+  await signIn(page, USERS.mara)
+  const cookies = await page.context().cookies()
+  for (const name of ['kiln_vid', 'payload-token']) {
+    expect(
+      cookies.find((cookie) => cookie.name === name),
+      name,
+    ).toMatchObject({ httpOnly: true, sameSite: 'Lax', secure: false })
+  }
+})
+
 test('the footer says which version of the site is running', async ({ page }) => {
   await page.goto('/')
   // The version the server under test was built with. `pnpm test:e2e` builds without

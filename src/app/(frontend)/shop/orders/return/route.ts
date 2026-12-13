@@ -2,11 +2,11 @@ import { cookies } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 import type { NextRequest } from 'next/server'
 
-import { siteOrigin } from '@/lib/checkout'
 import { isEnabled } from '@/lib/flags'
 import { orderGrantCookie, orderPath } from '@/lib/orderLinks'
 import { getPayloadClient } from '@/lib/payload'
 import { getOrderForPaymentReturn } from '@/lib/shop'
+import { servedOverHttps } from '@/lib/siteOrigin'
 
 /**
  * `GET /shop/orders/return?t={returnToken}`: where the payment provider sends a shop customer
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest): Promise<never> {
   if (found.grant) {
     ;(await cookies()).set(
       orderGrantCookie(payload.secret, found.orderNumber, {
-        secure: siteOrigin().startsWith('https://'),
+        secure: servedOverHttps(),
       }),
     )
   }
