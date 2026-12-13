@@ -3,7 +3,7 @@ import { createLocalReq, type Endpoint, type Payload, type PayloadRequest } from
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { beginBookingCheckout, beginMembershipCheckout } from '@/lib/checkout'
-import type { Booking, Payment, Session, User } from '@/payload-types'
+import type { Booking, Invoice, Payment, Session, User } from '@/payload-types'
 import { seed, type SeedContext } from '@/seed'
 
 import { getTestPayload, type TestPayload } from '../helpers/payload'
@@ -342,6 +342,116 @@ describe('Billing (payload-billing)', () => {
       await refundPayment(payload, { paymentId: docs[0].id, reason: 'requested_by_customer' })
       member = await payload.findByID({ collection: 'users', id: jonas.id })
       expect(member.membershipStatus).toBe('cancelled')
+    })
+
+    /** A member without a plan, made for one test so the tests do not share a membership. */
+    const newMember = async (name: string): Promise<User> =>
+      payload.create({
+        collection: 'users',
+        data: {
+          name,
+          email: `${name.toLowerCase()}@kiln.test`,
+          password: 'kiln-test-member',
+          role: 'member',
+        },
+      })
+
+    /** The member's payments for membership plans with their invoices, oldest first. */
+    const attempts = async (member: User) => {
+      const { docs } = await payload.find({
+        collection: 'payments',
+        where: { member: { equals: member.id }, membershipPlan: { exists: true } },
+        sort: 'id',
+        depth: 1,
+      })
+      return docs.map((payment) => ({ payment, invoice: payment.invoice as Invoice }))
+    }
+
+    const membership = async (member: User) => {
+      const fresh = await payload.findByID({ collection: 'users', id: member.id, depth: 0 })
+      return { plan: relId(fresh.membershipPlan) ?? null, status: fresh.membershipStatus }
+    }
+
+    for (const [scenario, status] of [
+      ['declined-payment', 'failed'],
+      ['cancelled-payment', 'canceled'],
+    ] as const) {
+      it(`puts the member back without a plan and voids the invoice when the payment is ${status}`, async () => {
+        const member = await newMember(`Retry-${status}`)
+        const [open, other] = ctx.plans
+        await beginMembershipCheckout({ payload, plan: open, user: member })
+        expect(await membership(member)).toEqual({ plan: open.id, status: 'pending' })
+
+        let [first] = await attempts(member)
+        expect(first.invoice.status).toBe('open')
+        expect((await settle(first.payment, scenario)).status).toBe(status)
+        // Nothing is owed and nothing is pending: the account is as it was before checkout.
+        expect(await membership(member)).toEqual({ plan: null, status: 'none' })
+        ;[first] = await attempts(member)
+        expect(first.invoice.status).toBe('void')
+
+        // Trying again is a new attempt with its own invoice; the failed one stays void.
+        const again = await payload.findByID({ collection: 'users', id: member.id })
+        await beginMembershipCheckout({ payload, plan: open, user: again })
+        let all = await attempts(member)
+        expect(all.map((a) => a.invoice.status)).toEqual(['void', 'open'])
+        await settle(all[1].payment, 'instant-success')
+        expect(await membership(member)).toEqual({ plan: open.id, status: 'active' })
+        all = await attempts(member)
+        expect(all.map((a) => a.invoice.status)).toEqual(['void', 'paid'])
+
+        // An active member whose payment for another plan fails keeps the plan they have.
+        const active = await payload.findByID({ collection: 'users', id: member.id })
+        await beginMembershipCheckout({ payload, plan: other, user: active })
+        all = await attempts(member)
+        await settle(all[2].payment, scenario)
+        expect(await membership(member)).toEqual({ plan: open.id, status: 'active' })
+        all = await attempts(member)
+        expect(all.map((a) => a.invoice.status)).toEqual(['void', 'paid', 'void'])
+        // No invoice is left open for a payment nobody will make.
+        const { totalDocs } = await payload.count({
+          collection: 'invoices',
+          where: { customer: { equals: member.id }, status: { equals: 'open' } },
+        })
+        expect(totalDocs).toBe(0)
+      })
+    }
+
+    it('keeps the member pending while an earlier attempt is still open', async () => {
+      const member = await newMember('Twotabs')
+      const [open, other] = ctx.plans
+      await beginMembershipCheckout({ payload, plan: open, user: member })
+      // A second checkout, for another plan, while the first payment page is still open.
+      const pending = await payload.findByID({ collection: 'users', id: member.id })
+      await beginMembershipCheckout({ payload, plan: other, user: pending })
+      expect(await membership(member)).toEqual({ plan: other.id, status: 'pending' })
+
+      const [first, second] = await attempts(member)
+      await settle(second.payment, 'declined-payment')
+      // Back to what the account was when the second checkout began: waiting for the first.
+      expect(await membership(member)).toEqual({ plan: open.id, status: 'pending' })
+      await settle(first.payment, 'cancelled-payment')
+      expect(await membership(member)).toEqual({ plan: null, status: 'none' })
+    })
+
+    it('refunds a membership payment that is paid after it was declined', async () => {
+      const member = await newMember('Latepay')
+      const [plan] = ctx.plans
+      await beginMembershipCheckout({ payload, plan, user: member })
+      const [{ payment }] = await attempts(member)
+      const declined = await settle(payment, 'declined-payment')
+      expect(declined.status).toBe('failed')
+      expect(await membership(member)).toEqual({ plan: null, status: 'none' })
+
+      // The provider's page is still open in the member's browser and this time it goes
+      // through. Its invoice was voided, so the money goes back and no membership starts.
+      const paid = await settle(declined, 'instant-success')
+      expect(['refunded', 'succeeded']).toContain(paid.status)
+      await payload.jobs.run({ queue: 'billing' })
+      const [after] = await attempts(member)
+      expect(after.payment.status).toBe('refunded')
+      expect(after.invoice.status).toBe('void')
+      expect(await membership(member)).toEqual({ plan: null, status: 'none' })
     })
   })
 

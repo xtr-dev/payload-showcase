@@ -144,6 +144,84 @@ test.describe('Billing (payload-billing)', () => {
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
   })
 
+  test('a declined membership payment leaves no pending plan and no open invoice', async ({
+    page,
+  }) => {
+    await registerMember(page, 'Pien Plan')
+    const membership = page.getByRole('region', { name: 'Membership' })
+    const invoices = page.getByTestId('invoices').getByRole('listitem')
+
+    await page.goto('/membership/join/open-studio')
+    await page.getByRole('button', { name: 'Continue to payment' }).click()
+    await page.waitForURL(/\/api\/payload-billing\/test\/payment\/test_pay_/)
+    await payOnTestProvider(page, 'declined-payment')
+    await page.waitForURL(/\/checkout\/return\?t=[0-9a-f]{32}$/, { timeout: 20_000 })
+    await expect(page.getByTestId('checkout-heading')).toHaveText('Your payment didn’t go through')
+    await expect(page.getByTestId('checkout-result')).toContainText(
+      'Nothing was charged. You can choose your plan again whenever you like.',
+    )
+
+    // My studio is as it was before the attempt, and the attempt's invoice is void.
+    await page.goto('/account')
+    await expect(membership).toContainText('No plan')
+    await expect(membership).not.toContainText('pending')
+    await expect(invoices).toHaveCount(1)
+    await expect(invoices).toContainText('Void')
+
+    // "Try again" is a new attempt with its own invoice; this one is paid.
+    await page.goBack()
+    await page.getByRole('link', { name: 'Try again' }).click()
+    await page.getByRole('button', { name: 'Continue to payment' }).click()
+    await page.waitForURL(/\/api\/payload-billing\/test\/payment\/test_pay_/)
+    await payOnTestProvider(page, 'instant-success')
+    await page.waitForURL(/\/checkout\/return\?t=[0-9a-f]{32}$/, { timeout: 20_000 })
+    await expect(page.getByTestId('checkout-heading')).toHaveText('Welcome to the studio!')
+
+    // A cancelled payment for another plan changes nothing about the plan that is active.
+    await page.goto('/membership/join/studio-member')
+    await page.getByRole('button', { name: 'Continue to payment' }).click()
+    await page.waitForURL(/\/api\/payload-billing\/test\/payment\/test_pay_/)
+    await payOnTestProvider(page, 'cancelled-payment')
+    await page.waitForURL(/\/checkout\/return\?t=[0-9a-f]{32}$/, { timeout: 20_000 })
+    await expect(page.getByTestId('checkout-result')).toContainText('Cancelled')
+
+    await page.goto('/account')
+    await expect(membership).toContainText('active')
+    await expect(membership).toContainText('Open Studio')
+    await expect(invoices).toHaveCount(3)
+    // Exact, because the invoice lines read "Open Studio membership".
+    await expect(invoices.getByText('Void', { exact: true })).toHaveCount(2)
+    await expect(invoices.getByText('Paid', { exact: true })).toHaveCount(1)
+    await expect(invoices.getByText('Open', { exact: true })).toHaveCount(0)
+  })
+
+  test('a membership payment that goes through after it was declined is refunded', async ({
+    page,
+  }, testInfo) => {
+    await registerMember(page, 'Lars Laat')
+    await page.goto('/membership/join/open-studio')
+    await page.getByRole('button', { name: 'Continue to payment' }).click()
+    await page.waitForURL(/\/api\/payload-billing\/test\/payment\/test_pay_/)
+    const providerPage = page.url()
+    await payOnTestProvider(page, 'declined-payment')
+    await page.waitForURL(/\/checkout\/return\?t=[0-9a-f]{32}$/, { timeout: 20_000 })
+    await expect(page.getByTestId('checkout-result')).toContainText('Declined')
+
+    // The provider's page, still open in another tab, and this time the payment succeeds.
+    await page.goto(providerPage)
+    await payOnTestProvider(page, 'instant-success')
+    await page.waitForURL(/\/checkout\/return\?t=[0-9a-f]{32}$/, { timeout: 20_000 })
+    await expect(page.getByTestId('checkout-heading')).toHaveText('Your payment was refunded', {
+      timeout: 20_000,
+    })
+    await expect(page.getByTestId('checkout-result')).toContainText('Refunded')
+    await expect(page.getByTestId('checkout-result')).toContainText('it pays for no membership')
+    await page.screenshot({ path: testInfo.outputPath('refunded-return-page.png'), fullPage: true })
+
+    await page.goto('/account')
+    await expect(page.getByRole('region', { name: 'Membership' })).toContainText('No plan')
+  })
+
   test('a seeded member sees their payment history and can pay an open booking', async ({
     page,
   }) => {

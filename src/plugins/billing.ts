@@ -17,6 +17,7 @@ import type {
 } from 'payload'
 
 import { getUser, isAdmin, isAdminField, isAdminUser } from '@/access'
+import type { MembershipBefore } from '@/lib/checkout'
 import type { Booking, Payment, User } from '@/payload-types'
 
 import { addFields, extendCollection } from './utils'
@@ -36,7 +37,8 @@ import { addFields, extendCollection } from './utils'
  *   only admins write.
  * - Payments get `member`, `booking` and `membershipPlan` relationships. A payment's status
  *   changes drive the booking (`pending → paid → refunded`, which also frees the seat through
- *   the Bookings hooks) and the member's membership (`pending → active → cancelled`).
+ *   the Bookings hooks) and the member's membership (`pending → active → cancelled`; a
+ *   declined or cancelled payment voids its invoice and takes the member out of `pending`).
  */
 
 const env = {
@@ -101,6 +103,21 @@ const addMonths = (date: Date, months: number): Date => {
 }
 
 /**
+ * The membership the member had when the checkout for this payment began, as
+ * `beginMembershipCheckout` (src/lib/checkout.ts) stored it in the payment's metadata. A payment
+ * without it (made before the site stored this) gives "no membership".
+ */
+const membershipBefore = (payment: Payment): MembershipBefore => {
+  const stored = (payment.metadata as { membershipBefore?: Partial<MembershipBefore> } | null)
+    ?.membershipBefore
+  const statuses: MembershipBefore['status'][] = ['none', 'pending', 'active', 'cancelled']
+  return {
+    plan: typeof stored?.plan === 'number' ? stored.plan : null,
+    status: statuses.find((status) => status === stored?.status) ?? 'none',
+  }
+}
+
+/**
  * Applies a payment's status change to what it paid for. Runs inside the request that changed
  * the payment (test provider callback, provider webhook, refund), so the booking update and the
  * seat release share its transaction.
@@ -141,7 +158,62 @@ const syncPurchase: CollectionAfterChangeHook<Payment> = async ({
   const planId = relId(doc.membershipPlan)
   const memberId = relId(doc.member)
   if (planId && memberId) {
-    if (doc.status === 'succeeded') {
+    const invoiceId = relId(doc.invoice)
+    const invoice = invoiceId
+      ? await req.payload.findByID({
+          collection: 'invoices',
+          id: invoiceId,
+          depth: 0,
+          disableErrors: true,
+          req,
+        })
+      : null
+    if (doc.status === 'failed' || doc.status === 'canceled') {
+      // Nobody will pay this invoice any more: trying again is a new checkout with a new invoice.
+      if (invoice?.status === 'open') {
+        await req.payload.update({
+          collection: 'invoices',
+          id: invoice.id,
+          data: { status: 'void' },
+          req,
+        })
+      }
+      // Checkout made the member `pending` on this plan. They go back to what they were when
+      // it began, unless something else changed the membership since (a later checkout that is
+      // still open, a payment that went through, an admin).
+      const member = await req.payload.findByID({
+        collection: 'users',
+        id: memberId,
+        depth: 0,
+        req,
+      })
+      if (member.membershipStatus === 'pending' && relId(member.membershipPlan) === planId) {
+        const before = membershipBefore(doc)
+        await req.payload.update({
+          collection: 'users',
+          id: memberId,
+          data: { membershipPlan: before.plan, membershipStatus: before.status },
+          req,
+        })
+      }
+    } else if (doc.status === 'succeeded' && invoice?.status === 'void') {
+      // The payment was declined or cancelled, its invoice was voided, and now it is paid after
+      // all: the provider's page was still open, or the provider reported late. The member was
+      // told that nothing was charged and may have joined with a new payment since, so this one
+      // starts no membership and the money goes back. Like the refund of a late shop payment
+      // (`syncOrder` in src/plugins/ecommerce.ts), this runs in the hook because the SQLite
+      // adapter has no open transaction here; a database with transactions would have to start
+      // the refund after the request commits.
+      req.payload.logger.warn(
+        `Membership payment ${doc.id} was paid after it had failed; refunding it`,
+      )
+      await refundPayment(req.payload, {
+        paymentId: doc.id,
+        reason: 'other',
+        description: 'Paid after the payment had been declined or cancelled',
+        idempotencyKey: `late-payment-${doc.id}`,
+      })
+    } else if (doc.status === 'succeeded') {
       await req.payload.update({
         collection: 'users',
         id: memberId,

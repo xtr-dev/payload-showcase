@@ -130,6 +130,10 @@ test.describe('Notifications (payload-notifications)', () => {
     const settings = page.getByTestId('notification-settings')
     await settings.getByLabel(/Studio news/).uncheck()
     await settings.getByRole('button', { name: 'Save channels' }).click()
+    // The form says that the choice was stored, and what is off now.
+    await expect(settings.getByRole('status')).toHaveText('Saved. Studio news is switched off.')
+    await expect(settings.getByLabel(/Studio news/)).not.toBeChecked()
+    await expect(settings.getByLabel(/Class reminders/)).toBeChecked()
     await expect(inbox(page).getByText('Kiln firing schedule changed')).toHaveCount(0)
     await expect(inbox(page).getByText('New: glaze mixing demo before class')).toBeVisible()
     await expect(settings.getByLabel(/Bookings/)).toBeDisabled()
