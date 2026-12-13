@@ -128,7 +128,11 @@ test.describe('the viewer in the admin panel', () => {
 
   test('shows the feature flag overview with every switch disabled', async ({ page }) => {
     await page.goto('/admin/feature-flags-overview')
-    await expect(page.getByText('Read-Only Access:')).toBeVisible()
+    // The site's own bar says that the account is read-only, so the plugin's line for a user
+    // who cannot change flags is switched off (`enableReadOnlyNotice` in
+    // src/plugins/featureFlags.ts) and the page says it once.
+    await expect(page.getByTestId('read-only-notice')).toBeVisible()
+    await expect(page.getByText(/cannot change them|Read-Only Access/)).toHaveCount(0)
     const switches = page.locator('table input[type="checkbox"]')
     // One switch per seeded flag (FLAG_SEEDS in src/seed/featureFlags.ts).
     await expect(switches).toHaveCount(8)

@@ -136,6 +136,10 @@ export const featureFlags: Plugin[] = [
     // Cache the RSC helpers across requests (Next.js unstable_cache). The plugin clears the cache
     // when a flag is changed in the admin.
     cache: true,
+    // The plugin's dashboard can add a line for a user who reads flags and cannot change them.
+    // The only such user here is the read-only viewer, and the bar that the site puts at the
+    // top of every admin page (src/components/admin/ReadOnlyNotice.tsx) already says so.
+    enableReadOnlyNotice: false,
     collectionOverrides: {
       access: { read: isAdmin, create: isAdmin, update: isAdmin, delete: isAdmin },
       admin: { group: 'Experiments' },
