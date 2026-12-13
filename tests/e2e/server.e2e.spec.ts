@@ -67,10 +67,10 @@ test.describe('the job crons', () => {
 
     const first = await lastFiredAt()
     await expect.poll(lastFiredAt, { timeout: 90_000, intervals: [5_000] }).toBeGreaterThan(first)
-    const second = await lastFiredAt()
-    // Fired for a later occurrence of its schedule, and by now, not ahead of time.
-    expect(second - first).toBeGreaterThanOrEqual(60_000)
-    expect(second).toBeLessThanOrEqual(Date.now())
+    // The trigger stores the moment it fired, not the minute it fired for, and the seed sets
+    // that moment too. So two readings can be any time apart; what a tick shows is that the
+    // moment moved, and not into the future.
+    expect(await lastFiredAt()).toBeLessThanOrEqual(Date.now())
     await api.dispose()
   })
 })
