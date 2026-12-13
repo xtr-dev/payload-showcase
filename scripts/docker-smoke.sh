@@ -17,7 +17,8 @@
 # - a start with ADMIN_PASSWORD leaves the public admin password working, does not accept the new
 #   one, shows the admin's login on /login or /admin/login, or writes the password to the log,
 # - a start with NEXT_PUBLIC_SERVER_URL leaves a link to http://localhost:3000 in the seeded mail
-#   or in the email template that /showcase renders,
+#   or in the email template that /showcase renders, or in the curl example for the kiln alert
+#   webhook on that page,
 # - a container without a site address sets a Secure cookie or sends Strict-Transport-Security,
 #   or one whose NEXT_PUBLIC_SERVER_URL is https sets the visitor or login cookie without Secure
 #   or sends another Strict-Transport-Security than max-age=86400,
@@ -257,6 +258,10 @@ grep --quiet --fixed-strings "$SITE_URL/account" <<<"$page" ||
 if grep --quiet --fixed-strings 'http://localhost:3000/account' <<<"$page"; then
   fail "the email template on /showcase links to http://localhost:3000 with NEXT_PUBLIC_SERVER_URL set"
 fi
+# The curl command for the kiln alert webhook on the same page is there to be copied, so it has
+# to call this site too. (HTML writes the slashes of a URL as they are.)
+grep --quiet --fixed-strings "curl -X POST $SITE_URL/api/automation/webhooks/kiln-alert" <<<"$page" ||
+  fail "the curl example on /showcase does not call $SITE_URL"
 for collection in emails mail-outbox email-templates; do
   docs="$(curl --silent --fail --max-time 60 --header "Authorization: JWT $viewer_token" \
     "$BASE_URL/api/$collection?limit=100&depth=0")" || fail "GET /api/$collection failed"
