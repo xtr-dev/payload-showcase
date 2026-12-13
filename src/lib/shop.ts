@@ -8,7 +8,8 @@ import {
   type OrderResult,
 } from '@xtr-dev/payload-ecommerce'
 import { sendEmail } from '@xtr-dev/payload-mailing'
-import type { Payload, PayloadRequest } from 'payload'
+import { type Payload, type PayloadRequest, ValidationError } from 'payload'
+import { email as validateEmailField } from 'payload/shared'
 
 import type { Category, Email, Notification, Order, Product, User } from '@/payload-types'
 import { checkoutProvider } from '@/plugins/billing'
@@ -599,6 +600,22 @@ export const SHIPPING_COUNTRIES = [
   { code: 'DE', name: 'Germany' },
 ] as const
 
+/**
+ * The tracking page of a shipped order, when staff entered one that is a web address. Anything
+ * else (a typo, a `javascript:` URL) gives null, so the order page never renders a link that an
+ * admin's field value could turn into script.
+ */
+export const trackingLink = (order: { trackingUrl?: string | null }): string | null => {
+  const value = order.trackingUrl?.trim()
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
 export type CheckoutField =
   'email' | 'firstName' | 'lastName' | 'address1' | 'address2' | 'postalCode' | 'city' | 'country'
 
@@ -612,6 +629,21 @@ export class CheckoutError extends ShopError {
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+
+/**
+ * Whether Payload will store `value` in an email field, such as an order's `customerEmail`.
+ *
+ * This is Payload's own check for that field type and not a pattern of the shop's, so the form
+ * cannot accept an address (one with quotes or angle brackets, for instance) that the order is
+ * then refused for. Such a refusal reaches the customer as "We couldn't place your order" with
+ * no field marked. The validator only uses the request to word its message, which is not shown.
+ */
+const isStorableEmail = (value: string): boolean =>
+  value !== '' &&
+  validateEmailField(value, {
+    required: true,
+    req: { payload: {}, t: () => 'invalid' },
+  } as unknown as Parameters<typeof validateEmailField>[1]) === true
 
 /**
  * Checks the checkout form. Everything is trimmed and length-limited here, on the server; the
@@ -631,7 +663,7 @@ const validateCheckout = (
   }
 
   const email = user ? user.email : text(raw.email).toLowerCase()
-  if (!user && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))) {
+  if (!user && (email.length > 254 || !isStorableEmail(email))) {
     errors.email = 'Enter an email address we can send your confirmation to.'
   }
   const firstName = required('firstName', 'first name', 80)
@@ -815,9 +847,19 @@ export const beginOrderCheckout = async ({
   }
 
   const address = order.shippingAddress
+  // The plugin copies the shipping address to the order's billing address, because checkout asks
+  // for one address. The invoice gets it too, so it says who was billed where.
+  const billedTo = order.billingAddress?.address1 ? order.billingAddress : address
   const invoice = await payload.create({
     collection: 'invoices',
     data: {
+      billingAddress: {
+        line1: billedTo?.address1,
+        line2: billedTo?.address2,
+        postalCode: billedTo?.postalCode,
+        city: billedTo?.city,
+        country: billedTo?.country,
+      },
       // A member's name and email are copied from their account by the billing plugin's
       // `customerInfoExtractor` (src/plugins/billing.ts). A guest has no account, so the invoice
       // has no customer and carries the name and email given at checkout.
@@ -992,6 +1034,16 @@ export const placeOrder = async (
     // kept vague.
     const rejection = getOrderRejection(error)
     if (rejection) throw new ShopError(orderRefusal(rejection, cart.lines))
+    // Payload refused the order's email address after the form's own check let it through.
+    // The customer can fix that, so the field is marked instead of the order failing vaguely.
+    if (
+      error instanceof ValidationError &&
+      error.data?.errors?.some((fieldError) => fieldError.path === 'customerEmail')
+    ) {
+      throw new CheckoutError({
+        email: 'Enter an email address we can send your confirmation to.',
+      })
+    }
     payload.logger.error({ err: error }, 'Shop order could not be created')
     throw new ShopError('We couldn’t place your order. Please try again.')
   }

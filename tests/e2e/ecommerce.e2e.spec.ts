@@ -151,6 +151,60 @@ test.describe('Shop (payload-ecommerce)', () => {
     await expect(page.getByTestId('cart-link')).toHaveCount(0)
   })
 
+  test('the product form keeps the chosen glaze after adding it to the cart', async ({ page }) => {
+    await page.goto('/shop/speckled-mug')
+    const form = page.getByTestId('add-to-cart')
+    await addToCart(page, { glaze: 'Cobalt', quantity: 1 })
+
+    // The radio button, the price on the button and the quantities on offer name one glaze.
+    await expect(form.getByRole('radio', { name: /Cobalt/ })).toBeChecked()
+    await expect(form.getByRole('radio', { name: /Oat/ })).not.toBeChecked()
+    await expect(form.getByRole('button', { name: /^Add to cart/ })).toHaveText('Add to cart · €32')
+    await expect(form.getByLabel('Quantity').locator('option')).toHaveCount(3)
+
+    // A second click, without touching the form, adds the same glaze again.
+    await form.getByRole('button', { name: /^Add to cart/ }).click()
+    await expect(page.getByTestId('cart-link')).toContainText('Cart (2)')
+    await page.goto('/shop/cart')
+    const lines = page.getByTestId('cart-lines')
+    await expect(lines).toContainText('Cobalt')
+    await expect(lines).not.toContainText('Oat')
+    await expect(lines.getByRole('listitem')).toHaveCount(1)
+  })
+
+  test('a guest whose email address Payload refuses gets the email field marked', async ({
+    page,
+  }) => {
+    await page.goto('/shop/trimming-tool-set')
+    await addToCart(page, {})
+    await page.goto('/shop/checkout')
+    await fillDelivery(page, '"><script>alert(1)</script>@example.com')
+    await page.getByRole('button', { name: /^Pay / }).click()
+    const form = page.getByTestId('checkout-form')
+    await expect(form).toContainText('Enter an email address we can send your confirmation to.')
+    // The alert above the button points at the field; it is not the general "Please try again".
+    await expect(form).toContainText('Check the marked fields.')
+    await expect(form).not.toContainText('Please try again')
+    await expect(form.getByLabel('Email')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  test('an order page wraps a name without spaces on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/shop/trimming-tool-set')
+    await addToCart(page, {})
+    await page.goto('/shop/checkout')
+    await fillDelivery(page, 'long-name@kiln.test')
+    const name = 'W'.repeat(80)
+    await page.getByTestId('checkout-form').getByLabel('First name').fill(name)
+    await page.getByRole('button', { name: /^Pay / }).click()
+    await payOnTestProvider(page, 'instant-success')
+    await expect(page.getByTestId('order-result')).toContainText(name)
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBe(0)
+  })
+
   test('a sold-out product cannot be added, and stock limits the quantity', async ({ page }) => {
     await page.goto('/shop/kiln-door-vase')
     const button = page.getByTestId('add-to-cart').getByRole('button')
@@ -385,7 +439,11 @@ test.describe('Shop (payload-ecommerce)', () => {
     )
     const { docs } = (await found.json()) as { docs: Array<{ id: number }> }
     const shipped = await admin.request.patch(`/api/orders/${docs[0].id}`, {
-      data: { status: 'shipped', trackingNumber: '3SKILN0042' },
+      data: {
+        status: 'shipped',
+        trackingNumber: '3SKILN0042',
+        trackingUrl: 'https://carrier.example/track/3SKILN0042',
+      },
     })
     expect(shipped.ok()).toBe(true)
     await admin.context().close()
@@ -397,7 +455,44 @@ test.describe('Shop (payload-ecommerce)', () => {
     await expect(page.getByTestId('orders')).toContainText('Shipped')
     await page.goto(`/shop/orders/${number}`)
     await expect(page.getByTestId('order-heading')).toHaveText('Your order is on its way')
-    await expect(page.getByTestId('order-result')).toContainText('3SKILN0042')
+    // The tracking number links to the carrier's page that staff entered, in a new tab.
+    const tracking = page.getByTestId('order-result').getByRole('link', { name: /3SKILN0042/ })
+    await expect(tracking).toHaveAttribute('href', 'https://carrier.example/track/3SKILN0042')
+    await expect(tracking).toHaveAttribute('target', '_blank')
+    await expect(tracking).toHaveAttribute('rel', 'noopener noreferrer')
+
+    // The invoice of a shop order names the address it was billed to.
+    await page.getByRole('link', { name: 'View invoice' }).click()
+    await page.waitForURL(/\/account\/invoices\/\d+$/)
+    const billedTo = page.getByTestId('invoice-billed-to')
+    await expect(billedTo).toContainText('Vloedlijnpad 7')
+    await expect(billedTo).toContainText('2042 SD Zandvoort, Netherlands')
+    await expect(page.getByTestId('invoice-status')).toHaveText('Paid')
+    await expect(page.getByTestId('invoice-date')).toContainText('Paid')
+  })
+
+  test('the invoice of a member’s declined order reads "Void" and has no due date', async ({
+    page,
+  }) => {
+    await registerMember(page, 'Vera Void')
+    await page.goto('/shop/trimming-tool-set')
+    await addToCart(page, {})
+    await page.goto('/shop/checkout')
+    await fillDelivery(page)
+    await page.getByRole('button', { name: /^Pay / }).click()
+    await payOnTestProvider(page, 'declined-payment')
+    await expect(page.getByTestId('order-result')).toContainText('Cancelled')
+
+    await page.goto('/account')
+    const listed = page.getByTestId('invoices').getByRole('listitem')
+    await expect(listed).toHaveCount(1)
+    await expect(listed).toContainText('Void')
+    await listed.getByRole('link').first().click()
+    await page.waitForURL(/\/account\/invoices\/\d+$/)
+    // The same word as in the list, and nothing to pay by: the invoice is no longer owed.
+    await expect(page.getByTestId('invoice-status')).toHaveText('Void')
+    await expect(page.getByRole('article')).not.toContainText('Due')
+    await expect(page.getByTestId('invoice-date')).toHaveCount(0)
   })
 
   test('a declined payment cancels the order and the items can go back in the cart', async ({

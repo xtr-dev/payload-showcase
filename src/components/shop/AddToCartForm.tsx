@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useActionState, useState } from 'react'
+import { type FormEvent, startTransition, useActionState, useState } from 'react'
 
 import { Alert, Button, SelectField } from '@/components/ui'
 
@@ -38,8 +38,22 @@ export const AddToCartForm = ({
   const soldOut = option.available === 0
   const limit = Math.min(maxQuantity, option.available ?? maxQuantity)
 
+  /**
+   * Sends the form to the action without React's own handling of `<form action>`, which resets
+   * the form's fields when the action is done. A reset puts the first glaze's radio button back
+   * in the page while `chosen`, and with it the price on the button and the quantities on
+   * offer, still names the glaze that was added; the next click would then add the wrong one.
+   * Submitted this way the form keeps the glaze and the quantity the customer chose. Without
+   * JavaScript the browser posts the form to the same action.
+   */
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    startTransition(() => action(formData))
+  }
+
   return (
-    <form action={action} className="space-y-5" data-testid="add-to-cart">
+    <form action={action} onSubmit={submit} className="space-y-5" data-testid="add-to-cart">
       <input type="hidden" name="productId" value={productId} />
       {options.length > 1 ? (
         <fieldset>

@@ -15,7 +15,13 @@ import { isEnabled } from '@/lib/flags'
 import { formatPrice } from '@/lib/format'
 import { ORDER_GRANT_COOKIE, verifyOrderGrant } from '@/lib/orderLinks'
 import { getPayloadClient } from '@/lib/payload'
-import { getOrderForVisitor, includedVat, orderLineLabel, SHIPPING_COUNTRIES } from '@/lib/shop'
+import {
+  getOrderForVisitor,
+  includedVat,
+  orderLineLabel,
+  SHIPPING_COUNTRIES,
+  trackingLink,
+} from '@/lib/shop'
 import type { Order } from '@/payload-types'
 
 // The URL can carry the order's access token (the link in the order emails), so it is never sent
@@ -88,6 +94,7 @@ export default async function OrderPage({
   const open = order.status === 'pending'
   const address = order.shippingAddress
   const country = SHIPPING_COUNTRIES.find((c) => c.code === address?.country)?.name
+  const tracking = trackingLink(order)
   const isOwner = !!user && order.user === user.id
   const invoiceId = typeof payment?.invoice === 'object' ? payment.invoice?.id : payment?.invoice
 
@@ -131,8 +138,12 @@ export default async function OrderPage({
           />
         </div>
 
-        <dl className="mt-6 grid gap-4 border-t border-line pt-4 text-sm sm:grid-cols-2">
-          <div>
+        {/*
+          A name or street typed without a space (the form allows 80 characters) breaks where the
+          column ends. `min-w-0` lets a grid column become narrower than its longest word.
+        */}
+        <dl className="mt-6 grid gap-4 border-t border-line pt-4 text-sm wrap-anywhere sm:grid-cols-2">
+          <div className="min-w-0">
             <dt className="text-ink-soft">Ships to</dt>
             <dd className="font-semibold">
               {address?.firstName} {address?.lastName}
@@ -146,7 +157,7 @@ export default async function OrderPage({
               {country ? `, ${country}` : ''}
             </dd>
           </div>
-          <div>
+          <div className="min-w-0">
             <dt className="text-ink-soft">
               {order.paymentStatus === 'paid' ? 'Confirmation sent to' : 'Email'}
             </dt>
@@ -154,7 +165,25 @@ export default async function OrderPage({
             {order.trackingNumber && (
               <>
                 <dt className="mt-3 text-ink-soft">Tracking</dt>
-                <dd className="font-mono font-semibold">{order.trackingNumber}</dd>
+                <dd className="font-mono font-semibold">
+                  {tracking ? (
+                    // The carrier's page, on another site: a new tab that cannot reach this one.
+                    <a
+                      href={tracking}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-clay underline underline-offset-4 hover:text-clay-deep"
+                    >
+                      {order.trackingNumber}
+                      <span className="sr-only">
+                        {' '}
+                        (opens the carrier’s tracking page in a new tab)
+                      </span>
+                    </a>
+                  ) : (
+                    order.trackingNumber
+                  )}
+                </dd>
               </>
             )}
           </div>
