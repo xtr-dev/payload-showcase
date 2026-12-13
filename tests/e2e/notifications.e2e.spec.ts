@@ -97,6 +97,16 @@ test.describe('Notifications (payload-notifications)', () => {
     await expect(page.getByTestId('notification-count')).toHaveText('2')
     await expect(bell(page)).toHaveAccessibleName('Notifications, 2 unread')
 
+    // On a phone the links are behind the menu button. The bell and its count stay in the
+    // header, so a member sees that something is unread without opening anything.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByText('Menu', { exact: true })).toBeVisible()
+    await expect(bell(page)).toBeVisible()
+    await expect(page.getByTestId('notification-count')).toBeVisible()
+    await expect(page.getByTestId('notification-count')).toHaveText('2')
+    await expect(bell(page)).toBeInViewport()
+    await page.setViewportSize({ width: 1280, height: 720 })
+
     await bell(page).click()
     await expect(page).toHaveURL(/\/account#notifications$/)
     await expect(inbox(page)).toBeVisible()

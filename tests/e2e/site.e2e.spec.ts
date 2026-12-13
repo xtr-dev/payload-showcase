@@ -56,6 +56,53 @@ test.describe('home', () => {
     await context.close()
   })
 
+  /**
+   * The header holds the most for a member with something in the cart: five links, the cart,
+   * the bell and the account button. Below 1024 px that does not fit next to the logo, so the
+   * links move into the menu.
+   */
+  for (const account of ['visitor', 'member'] as const) {
+    test(`the header fits the screen at every width for a ${account} with a cart`, async ({
+      page,
+    }) => {
+      if (account === 'member') await signIn(page, USERS.mara, '/account')
+      await page.goto('/shop/trimming-tool-set')
+      await page.getByRole('button', { name: /^Add to cart/ }).click()
+      await expect(page.getByTestId('cart-link')).toContainText('Cart (1)')
+
+      for (const width of [320, 390, 767, 768, 800, 880, 1023, 1024, 1280]) {
+        await page.setViewportSize({ width, height: 800 })
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )
+        expect(overflow, `sideways overflow at ${width} px`).toBe(0)
+        const wide = width >= 1024
+        await expect(page.getByText('Menu', { exact: true })).toBeVisible({ visible: !wide })
+        await expect(page.getByTestId('cart-link')).toBeVisible({ visible: wide })
+        // The account button, or for a visitor the "Sign in" link, is in the closed menu.
+        await expect(
+          page.locator('header').getByRole('link', {
+            name: account === 'member' ? 'My studio' : 'Sign in',
+          }),
+        ).toBeVisible({ visible: wide })
+        await expect(
+          page.getByRole('navigation', { name: 'Main' }).first().getByRole('link', {
+            name: 'Workshops',
+          }),
+        ).toBeVisible({ visible: wide })
+      }
+
+      // The menu of a narrow screen has every link of the wide header.
+      await page.setViewportSize({ width: 800, height: 800 })
+      await page.getByText('Menu', { exact: true }).click()
+      const menu = page.locator('header details').getByRole('navigation', { name: 'Main' })
+      await expect(menu.getByRole('link', { name: 'Cart (1)' })).toBeVisible()
+      await expect(
+        menu.getByRole('link', { name: account === 'member' ? 'My studio' : 'Sign in' }),
+      ).toBeVisible()
+    })
+  }
+
   test('credits the photographers on a page linked from the footer', async ({ page }) => {
     await page.goto('/')
     await page.getByRole('contentinfo').getByRole('link', { name: 'Photo credits' }).click()
