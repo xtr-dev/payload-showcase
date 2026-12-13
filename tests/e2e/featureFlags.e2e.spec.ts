@@ -170,6 +170,25 @@ test.describe('FeatureFlags (payload-feature-flags)', () => {
     await expect(page.getByText('Authentication Required')).toHaveCount(0)
   })
 
+  test('finds the events of a visitor with the search field of the admin list', async ({
+    page,
+    playwright,
+    baseURL,
+  }) => {
+    const api = await adminApi(playwright, baseURL)
+    const res = await api.get('/api/experiment-events?limit=1&sort=-createdAt')
+    const [event] = ((await res.json()) as { docs: Array<{ visitorId: string }> }).docs
+    await api.dispose()
+
+    await signInToAdmin(page)
+    await page.goto('/admin/collections/experiment-events')
+    await page.getByPlaceholder(/^Search by/).fill(event.visitorId.slice(0, 12))
+    await page.waitForURL(/search=/)
+    const rows = page.locator('table tbody tr')
+    await expect(rows.first()).toContainText(event.visitorId)
+    await expect(page.getByText('No results')).toHaveCount(0)
+  })
+
   test.describe('gift cards', () => {
     test('appear and disappear with the gift-cards flag', async ({ page, playwright, baseURL }) => {
       const api = await adminApi(playwright, baseURL)
