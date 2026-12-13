@@ -275,6 +275,23 @@ export const getCartView = async (payload: Payload, sessionId: string): Promise<
   }
 }
 
+/**
+ * Hands the carts of one cart session to another, for when a browser gets a new visitor cookie
+ * and has to keep what is in its cart. Carts the new session already has are left as they are.
+ */
+export const moveCartSession = async (
+  payload: Payload,
+  from: string,
+  to: string,
+): Promise<void> => {
+  if (from === to) return
+  await payload.update({
+    collection: 'carts',
+    where: { sessionId: { equals: from } },
+    data: { sessionId: to },
+  })
+}
+
 /** Units in this session's cart, for the header. Reads the cart without loading its products. */
 export const getCartCount = async (payload: Payload, sessionId: string): Promise<number> => {
   const { docs } = await payload.find({

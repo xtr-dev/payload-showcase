@@ -122,7 +122,8 @@ repository that configures it.
 
 - `gift-cards` and `shop` switch `/gift-cards` and `/shop` on and off, with their menu links.
 - `shop-free-shipping-banner` shows a promo banner on `/shop`.
-- `new-booking-flow` is a rollout: half of the members get a new booking form.
+- `new-booking-flow` is a rollout: half of the members get a new booking form. Of the two demo
+  members, Mara Visser gets it and Jonas de Wit keeps the old form.
 - The flag panel on `/showcase` shows what the server and the plugin's client hooks decided for
   your browser. Its buttons preview the other hero variant and reset your assignment.
 

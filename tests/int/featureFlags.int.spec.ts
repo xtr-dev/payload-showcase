@@ -1,3 +1,4 @@
+import { isUserInRolloutBucket } from '@xtr-dev/payload-feature-flags'
 import { randomUUID } from 'crypto'
 import type { Endpoint, Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -12,6 +13,7 @@ import {
   VISITOR_COOKIE,
 } from '@/lib/experiments'
 import { seed } from '@/seed'
+import { SEED_USERS } from '@/seed/data'
 
 import { getTestPayload, type TestPayload } from '../helpers/payload'
 
@@ -118,6 +120,35 @@ describe('FeatureFlags (payload-feature-flags)', () => {
     expect(await inRollout()).toBe(1)
 
     await setFlag('new-booking-flow', { rolloutPercentage: 50 })
+  })
+
+  it('puts the first demo member inside the seeded rollout and the second outside it', async () => {
+    const flag = (
+      await payload.find({
+        collection: FLAGS_SLUG,
+        where: { name: { equals: 'new-booking-flow' } },
+        limit: 1,
+      })
+    ).docs[0]
+    expect(flag).toMatchObject({ enabled: true, rolloutPercentage: 50 })
+
+    const member = async (email: string) =>
+      (await payload.find({ collection: 'users', where: { email: { equals: email } }, limit: 1 }))
+        .docs[0]
+    const [mara, jonas] = await Promise.all(SEED_USERS.members.map((m) => member(m.email)))
+    // The ids follow from the order in which src/seed/core.ts makes the accounts. The plugin
+    // hashes the flag's name with the id, so another order, or another hash in a later version
+    // of the plugin, can move a member to the other side; /showcase and the README name them.
+    expect({ mara: mara.id, jonas: jonas.id }).toEqual({ mara: 2, jonas: 3 })
+    expect(isUserInRolloutBucket('new-booking-flow', String(mara.id), 50)).toBe(true)
+    expect(isUserInRolloutBucket('new-booking-flow', String(jonas.id), 50)).toBe(false)
+    expect(await evaluateFlag(payload, 'new-booking-flow', mara.id)).toBe(true)
+    expect(await evaluateFlag(payload, 'new-booking-flow', jonas.id)).toBe(false)
+  })
+
+  it('finds experiment events by visitor id in the admin list search', () => {
+    const events = payload.config.collections.find((c) => c.slug === EVENTS_SLUG)
+    expect(events?.admin.listSearchableFields).toEqual(['visitorId', 'experiment', 'variant'])
   })
 
   it('answers the public evaluate endpoint with the same buckets as the server', async () => {

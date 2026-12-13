@@ -74,6 +74,9 @@ const ExperimentEvents: CollectionConfig = {
     description:
       'One row per visitor and event: an exposure when they see a homepage hero variant, a conversion when they click its call to action.',
     defaultColumns: ['experiment', 'variant', 'type', 'visitorId', 'createdAt'],
+    // Without this the search field of the list looks at the row's id only, and finds nothing
+    // for the visitor id an admin copies from a row.
+    listSearchableFields: ['visitorId', 'experiment', 'variant'],
   },
   access: { read: isAdmin, create: () => false, update: () => false, delete: isAdmin },
   endpoints: [trackEndpoint, resultsEndpoint],
