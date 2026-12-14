@@ -1395,7 +1395,7 @@ export interface Workflow {
       }[]
     | null;
   /**
-   * What happens when a step fails. "Stop": the run fails at the first failed step. "Continue": the remaining steps still run, except those that depend on the failed step, and the run ends as completed. "Retry": every step is retried with the settings below, and the run fails when a step still fails after its last retry. A step with its own "Retry this step if it fails" setting is retried with that step's settings under all three options, and only counts as failed after its last retry.
+   * What happens when a step fails. "Stop": the run fails at the first failed step. "Continue": the remaining steps still run, except those that depend on the failed step and have no condition of their own, and the run ends as completed. "Retry": every step is retried with the settings below, and the run fails when a step still fails after its last retry. A step with its own "Retry this step if it fails" setting is retried with that step's settings under all three options, and only counts as failed after its last retry.
    */
   errorHandling?: ('stop' | 'continue' | 'retry') | null;
   /**
@@ -1540,7 +1540,7 @@ export interface AutomationStep {
     | 'cancel-stale-orders'
     | 'email-studio-admins';
   /**
-   * Step configuration in JSON format. String values can use JSONata expressions for dynamic data (e.g., "trigger.doc.id")
+   * Step configuration in JSON format. A string value is evaluated as a JSONata expression when the whole string is wrapped in {{ }}, for example "{{trigger.doc.id}}". Any other string is passed through as written.
    */
   config?:
     | {
