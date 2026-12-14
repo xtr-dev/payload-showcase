@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test'
 
-import { createMember, createSession, signIn, USERS } from '../helpers/e2e'
+import { adminApi, createMember, createSession, signIn, signInToAdmin, USERS } from '../helpers/e2e'
 
 /**
  * End-to-end tests for the @xtr-dev/payload-automation integration, against the seeded
  * production build: an admin confirms a booking in the admin panel and the studio log and run
- * history show the run; the kiln alert webhook needs its secret; admins can run the digest.
+ * history show the run; the kiln alert webhook needs its secret; admins can run the digest; an
+ * admin duplicates a workflow in the admin panel and the read-only viewer cannot.
  */
 
 /** The development default from src/seed/automation.ts, unless the server was given its own. */
@@ -105,5 +106,68 @@ test.describe('Automation (payload-automation)', () => {
     await expect(result.getByText('Completed')).toBeVisible()
     await expect(result.getByText('Email digest · ok')).toBeVisible()
     await expect(result.getByTestId('digest-emailed')).toHaveText('The digest was emailed to you.')
+  })
+
+  test('an admin duplicates a workflow into a disabled copy of its own, and the viewer cannot', async ({
+    page,
+    playwright,
+    baseURL,
+  }) => {
+    const api = await adminApi(playwright, baseURL)
+    type Workflow = {
+      id: number
+      name: string
+      enabled: boolean
+      runAs: string
+      readOnly: boolean
+      triggers: number[]
+      steps: { step: number }[]
+    }
+    const original = (
+      (await (
+        await api.get('/api/workflows?where[slug][equals]=opening-hours-changed&depth=0')
+      ).json()) as { docs: Workflow[] }
+    ).docs[0]
+    expect(original).toMatchObject({ enabled: true, runAs: 'system', readOnly: true })
+
+    await signInToAdmin(page)
+    await page.goto(`/admin/collections/workflows/${original.id}`)
+    await page.locator('.doc-controls__popup button').first().click()
+    await page.getByRole('button', { name: 'Duplicate' }).click()
+    await page.waitForURL(
+      (url) =>
+        /\/admin\/collections\/workflows\/\d+$/.test(url.pathname) &&
+        !url.pathname.endsWith(`/${original.id}`),
+    )
+    const copyId = Number(new URL(page.url()).pathname.split('/').pop())
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Opening hours changed (copy)')
+
+    const copy = (await (
+      await api.get(`/api/workflows/${copyId}?depth=0&draft=true`)
+    ).json()) as Workflow
+    try {
+      // Disabled, so the event that starts the original does not run the copy as well, and
+      // never with the full access of `system`, which only the seed gives a workflow.
+      expect(copy).toMatchObject({ enabled: false, runAs: 'author', readOnly: false })
+      // The copy has step and trigger documents of its own: editing them leaves the seeded
+      // workflow as it is.
+      expect(copy.triggers).toHaveLength(original.triggers.length)
+      expect(copy.steps).toHaveLength(original.steps.length)
+      for (const trigger of copy.triggers) expect(original.triggers).not.toContain(trigger)
+      const originalSteps = original.steps.map(({ step }) => step)
+      for (const { step } of copy.steps) expect(originalSteps).not.toContain(step)
+
+      // The viewer account reads the admin panel and changes nothing, a duplicate included.
+      await signIn(page, USERS.viewer, '/admin')
+      const refused = await page.request.post(`/api/workflows/${original.id}/duplicate`)
+      expect(refused.status()).toBe(403)
+    } finally {
+      // Remove the copy, then the step and trigger documents only it used, so the tests that
+      // list workflows see the seeded ones.
+      await api.delete(`/api/workflows/${copyId}`)
+      for (const { step } of copy.steps) await api.delete(`/api/automation-steps/${step}`)
+      for (const trigger of copy.triggers) await api.delete(`/api/automation-triggers/${trigger}`)
+      await api.dispose()
+    }
   })
 })
