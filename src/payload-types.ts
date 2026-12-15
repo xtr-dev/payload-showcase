@@ -511,7 +511,7 @@ export interface Payment {
 export interface Invoice {
   id: number;
   /**
-   * Invoice number. Drawn from the invoice number series (INV-2026-0001 by default) unless set explicitly
+   * Invoice number. Assigned from the invoice number series when the invoice is saved for the first time. It cannot be filled in or changed here
    */
   number?: string | null;
   /**
@@ -586,7 +586,7 @@ export interface Invoice {
      */
     totalAmount?: number | null;
     /**
-     * Key of a tax category from the plugin options. Sets the rate, label and reason of this line
+     * Key of a tax category: standard (21%). Sets the rate, label and reason of this line. Leave empty for a line without a category
      */
     taxCategory?: string | null;
     /**
@@ -616,11 +616,11 @@ export interface Invoice {
    */
   discountAmount?: number | null;
   /**
-   * Tax amount in cents. Calculated when lines have a tax rate; a figure filled in here replaces the calculated tax
+   * Tax amount in cents. Calculated when lines have a tax rate or category; a figure filled in here replaces the calculated tax. For a tax of 0 on such lines, leave 0 here and tick "Tax Overridden"
    */
   taxAmount?: number | null;
   /**
-   * The tax amount was filled in by hand and replaces the calculated tax. Untick to calculate it from the lines again
+   * The tax amount was filled in by hand and replaces the calculated tax. Untick to calculate it from the lines again. Ticked on a new invoice with the tax amount left at 0: no tax, although the lines have a rate
    */
   taxOverridden?: boolean | null;
   /**

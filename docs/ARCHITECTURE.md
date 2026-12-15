@@ -125,9 +125,12 @@ the site cleaned up after such a payment (`repairFailedMembershipCheckouts`): th
 of a declined or cancelled membership payment becomes void, and a member who is still "pending
 payment" on a plan while every payment for it failed goes back to no membership. And it runs
 the three upgrade steps of billing 0.17 (`repairUnreadableInvoiceFigures`, `trimInvoiceNumbers`,
-`linkRecordedPayments`), which the plugin's upgrade guide puts in a migration: the site has no
-migrations, and this runs before the first request is answered, as the trimmed invoice numbers
-need. None of the steps changes anything in a database that is already up to date.
+`linkRecordedPayments`). For a project without migrations the plugin's upgrade guide runs them
+from a script with the server stopped, or from `onInit` where nobody can run a script. The site
+takes the `onInit` route: a kept Docker volume is upgraded when the container starts, with nobody
+there to run a script, and the steps run before the first request is answered, as the trimmed
+invoice numbers need. None of the steps changes anything in a database that is already up to
+date.
 
 The seed dates its data from the moment it runs, which in the image is the build. Each time
 `docker/prepare-data.mjs` copies the template, `docker/shift-dates.mjs` moves the dates in the
