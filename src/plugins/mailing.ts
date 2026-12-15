@@ -20,6 +20,7 @@ import {
   sendBookingConfirmation,
   sendWelcomeEmail,
   siteUrl,
+  TEMPLATE_SCHEMAS,
   TEMPLATES,
 } from '@/lib/mailing'
 import { isMailCaptured, MAIL_OUTBOX_SLUG } from '@/lib/mailOutbox'
@@ -361,6 +362,8 @@ export const mailing: Plugin[] = [
     locale: 'en-GB',
     currency: 'EUR',
     timeZone: 'Europe/Amsterdam',
+    // What the site code passes for each template: checked on send, and in the template editor.
+    templates: TEMPLATE_SCHEMAS,
     layouts: { kiln: kilnEmailLayout },
     defaultLayout: 'kiln',
     retryAttempts: 3,

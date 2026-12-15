@@ -1,4 +1,4 @@
-import { ImmediateProcessingError, sendEmail } from '@xtr-dev/payload-mailing'
+import { defineTemplates, ImmediateProcessingError, sendEmail } from '@xtr-dev/payload-mailing'
 import type { Payload, Where } from 'payload'
 
 import type { Booking, Email, Session, User, Workshop } from '@/payload-types'
@@ -25,6 +25,93 @@ export const TEMPLATES = {
   orderConfirmation: 'order-confirmation',
   orderShipped: 'order-shipped',
 } as const
+
+/** Variables the Kiln & Co. layout reads in every email (see `baseVariables`). */
+const layoutVariables = {
+  siteUrl: { type: 'url', required: true, description: 'The site address, for links.' },
+  preheader: { type: 'string', required: true, description: 'Inbox preview line.' },
+} as const
+
+/** Variables of `bookingVariables`, which the two booking emails are sent with. */
+const bookingSchema = {
+  ...layoutVariables,
+  firstName: { type: 'string', required: true },
+  workshopTitle: { type: 'string', required: true },
+  sessionDate: { type: 'string', required: true, description: 'For example "Friday 4 December".' },
+  sessionTime: { type: 'string', required: true, description: 'Studio time, for example "18:00".' },
+  reference: { type: 'string', required: true, description: 'Booking reference.' },
+  instructor: { type: 'string' },
+  duration: { type: 'string', description: 'For example "2 h 30 min".' },
+  amount: { type: 'number', description: 'Price in euros. Use the formatCurrency filter.' },
+  paid: { type: 'boolean' },
+  startsAt: { type: 'date' },
+} as const
+
+/** Shop order emails: the access token in the order link is filled in when the email is sent. */
+const orderSchema = {
+  ...layoutVariables,
+  firstName: { type: 'string', required: true },
+  orderNumber: { type: 'string', required: true },
+  items: { type: 'string', required: true, description: 'For example "2 × Glaze set".' },
+  shipTo: { type: 'string', required: true, description: 'Name and address on one line.' },
+  orderToken: {
+    type: 'string',
+    required: true,
+    description: 'Opens the order in the link. Supplied at send time, never stored.',
+  },
+} as const
+
+/**
+ * The variables the site code passes for each template, given to the mailing plugin as its
+ * `templates` option. `sendEmail` refuses a send that misses a required variable or passes the
+ * wrong type, and the template editor warns about a variable a template uses that is not listed
+ * here, or a required one it does not use. For these slugs the schema replaces the Variables
+ * list stored on the template. Keep it in step with the senders below and in src/lib/shop.ts.
+ */
+export const TEMPLATE_SCHEMAS = defineTemplates({
+  [TEMPLATES.bookingConfirmation]: {
+    variables: {
+      ...bookingSchema,
+      instructor: { ...bookingSchema.instructor, required: true },
+      duration: { ...bookingSchema.duration, required: true },
+      amount: { ...bookingSchema.amount, required: true },
+      paid: { ...bookingSchema.paid, required: true },
+    },
+  },
+  [TEMPLATES.classReminder]: { variables: bookingSchema },
+  [TEMPLATES.welcome]: {
+    variables: { ...layoutVariables, firstName: { type: 'string', required: true } },
+  },
+  [TEMPLATES.newsletter]: {
+    variables: {
+      ...layoutVariables,
+      firstName: { type: 'string', required: true },
+      issueDate: { type: 'date', required: true },
+    },
+  },
+  [TEMPLATES.newsletterSubscribed]: {
+    variables: {
+      ...layoutVariables,
+      firstName: { type: 'string', required: true },
+      nextIssue: { type: 'date', description: 'Empty when no issue is scheduled yet.' },
+    },
+  },
+  [TEMPLATES.orderConfirmation]: {
+    variables: {
+      ...orderSchema,
+      total: { type: 'number', required: true, description: 'In euros, VAT included.' },
+      shipping: { type: 'number', required: true, description: 'In euros; 0 is free shipping.' },
+      discount: { type: 'number', required: true, description: 'In euros; 0 is no discount.' },
+    },
+  },
+  [TEMPLATES.orderShipped]: {
+    variables: {
+      ...orderSchema,
+      trackingNumber: { type: 'string', description: 'Empty when sent without tracking.' },
+      trackingUrl: { type: 'url', description: 'The carrier page; empty when there is none.' },
+    },
+  },
+})
 
 /**
  * Job queues used for mail. Ordinary sends use `mail` (the plugin's `queue` option); booking and
