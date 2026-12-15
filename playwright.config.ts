@@ -33,6 +33,18 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      grepInvert: /@site-wide/,
+    },
+    {
+      // A test tagged @site-wide changes a feature flag, which every visitor and every other test
+      // sees at once: with the shop flag off, /shop/cart is a 404 for a test that happens to load
+      // it in the same second on another worker. These tests run after all others have finished,
+      // one at a time.
+      name: 'site-wide',
+      use: { ...devices['Desktop Chrome'] },
+      grep: /@site-wide/,
+      dependencies: ['chromium'],
+      workers: 1,
     },
   ],
   webServer: [

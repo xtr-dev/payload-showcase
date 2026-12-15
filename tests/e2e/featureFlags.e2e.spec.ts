@@ -190,62 +190,66 @@ test.describe('FeatureFlags (payload-feature-flags)', () => {
   })
 
   test.describe('gift cards', () => {
-    test('appear and disappear with the gift-cards flag', async ({ page, playwright, baseURL }) => {
+    test(
+      'appear and disappear with the gift-cards flag',
+      { tag: '@site-wide' },
+      async ({ page, playwright, baseURL }) => {
+        const api = await adminApi(playwright, baseURL)
+        const nav = page.getByRole('navigation', { name: 'Main' }).first()
+        try {
+          await page.goto('/')
+          await expect(nav.getByRole('link', { name: 'Gift cards' })).toBeVisible()
+          await page.goto('/gift-cards')
+          await expect(page.getByRole('heading', { level: 1 })).toContainText('Give someone')
+
+          await setFlag(api, 'gift-cards', { enabled: false })
+          await page.goto('/')
+          await expect(nav.getByRole('link', { name: 'Gift cards' })).toHaveCount(0)
+          const res = await page.goto('/gift-cards')
+          expect(res?.status()).toBe(404)
+
+          await setFlag(api, 'gift-cards', { enabled: true })
+          await page.goto('/')
+          await expect(nav.getByRole('link', { name: 'Gift cards' })).toBeVisible()
+        } finally {
+          await setFlag(api, 'gift-cards', { enabled: true })
+          await api.dispose()
+        }
+      },
+    )
+  })
+
+  test(
+    'rolls BookingFlowV2 out and hands over to billing checkout',
+    { tag: '@site-wide' },
+    async ({ page, playwright, baseURL }) => {
       const api = await adminApi(playwright, baseURL)
-      const nav = page.getByRole('navigation', { name: 'Main' }).first()
       try {
-        await page.goto('/')
-        await expect(nav.getByRole('link', { name: 'Gift cards' })).toBeVisible()
-        await page.goto('/gift-cards')
-        await expect(page.getByRole('heading', { level: 1 })).toContainText('Give someone')
+        // Roll out to everyone, so the new member is certainly in the rollout.
+        await setFlag(api, 'new-booking-flow', { rolloutPercentage: 100 })
+        await registerMember(page, 'Fenna Flags')
+        await page.goto('/workshops/hand-building-pinch-coil-slab')
+        await page
+          .getByTestId('session')
+          .first()
+          .getByRole('link', { name: /^Book / })
+          .click()
+        const flow = page.locator('[data-booking-flow]')
+        await expect(flow).toHaveAttribute('data-booking-flow', 'v2')
+        await flow.getByLabel('I throw regularly').check()
+        await flow.getByLabel(/Anything we should know/).fill('Left-handed')
+        await expect(page.getByTestId('booking-summary')).toContainText(
+          'Experience: I throw regularly.',
+        )
+        await page.getByRole('button', { name: /^Reserve seat/ }).click()
+        await page.waitForURL(/\/api\/payload-billing\/test\/payment\//)
 
-        await setFlag(api, 'gift-cards', { enabled: false })
-        await page.goto('/')
-        await expect(nav.getByRole('link', { name: 'Gift cards' })).toHaveCount(0)
-        const res = await page.goto('/gift-cards')
-        expect(res?.status()).toBe(404)
-
-        await setFlag(api, 'gift-cards', { enabled: true })
-        await page.goto('/')
-        await expect(nav.getByRole('link', { name: 'Gift cards' })).toBeVisible()
+        await page.goto('/account')
+        await expect(page.getByTestId('bookings')).toContainText('Awaiting payment')
       } finally {
-        await setFlag(api, 'gift-cards', { enabled: true })
+        await setFlag(api, 'new-booking-flow', { rolloutPercentage: 50 })
         await api.dispose()
       }
-    })
-  })
-
-  test('rolls BookingFlowV2 out and hands over to billing checkout', async ({
-    page,
-    playwright,
-    baseURL,
-  }) => {
-    const api = await adminApi(playwright, baseURL)
-    try {
-      // Roll out to everyone, so the new member is certainly in the rollout.
-      await setFlag(api, 'new-booking-flow', { rolloutPercentage: 100 })
-      await registerMember(page, 'Fenna Flags')
-      await page.goto('/workshops/hand-building-pinch-coil-slab')
-      await page
-        .getByTestId('session')
-        .first()
-        .getByRole('link', { name: /^Book / })
-        .click()
-      const flow = page.locator('[data-booking-flow]')
-      await expect(flow).toHaveAttribute('data-booking-flow', 'v2')
-      await flow.getByLabel('I throw regularly').check()
-      await flow.getByLabel(/Anything we should know/).fill('Left-handed')
-      await expect(page.getByTestId('booking-summary')).toContainText(
-        'Experience: I throw regularly.',
-      )
-      await page.getByRole('button', { name: /^Reserve seat/ }).click()
-      await page.waitForURL(/\/api\/payload-billing\/test\/payment\//)
-
-      await page.goto('/account')
-      await expect(page.getByTestId('bookings')).toContainText('Awaiting payment')
-    } finally {
-      await setFlag(api, 'new-booking-flow', { rolloutPercentage: 50 })
-      await api.dispose()
-    }
-  })
+    },
+  )
 })
