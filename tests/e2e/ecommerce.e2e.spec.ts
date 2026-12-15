@@ -603,21 +603,25 @@ test.describe('Shop (payload-ecommerce)', () => {
     await page.waitForURL('**/shop')
   })
 
-  test('the shop disappears while its flag is off', async ({ page, playwright, baseURL }) => {
-    const api = await adminApi(playwright, baseURL)
-    const nav = page.getByRole('navigation', { name: 'Main' }).first()
-    try {
-      await setShopFlag(api, false)
-      await page.goto('/')
-      await expect(nav.getByRole('link', { name: 'Shop', exact: true })).toHaveCount(0)
-      for (const path of ['/shop', '/shop/speckled-mug', '/shop/cart', '/shop/checkout']) {
-        expect((await page.goto(path))?.status(), path).toBe(404)
+  test(
+    'the shop disappears while its flag is off',
+    { tag: '@site-wide' },
+    async ({ page, playwright, baseURL }) => {
+      const api = await adminApi(playwright, baseURL)
+      const nav = page.getByRole('navigation', { name: 'Main' }).first()
+      try {
+        await setShopFlag(api, false)
+        await page.goto('/')
+        await expect(nav.getByRole('link', { name: 'Shop', exact: true })).toHaveCount(0)
+        for (const path of ['/shop', '/shop/speckled-mug', '/shop/cart', '/shop/checkout']) {
+          expect((await page.goto(path))?.status(), path).toBe(404)
+        }
+      } finally {
+        await setShopFlag(api, true)
+        await api.dispose()
       }
-    } finally {
-      await setShopFlag(api, true)
-      await api.dispose()
-    }
-    await page.goto('/')
-    await expect(nav.getByRole('link', { name: 'Shop', exact: true })).toBeVisible()
-  })
+      await page.goto('/')
+      await expect(nav.getByRole('link', { name: 'Shop', exact: true })).toBeVisible()
+    },
+  )
 })
