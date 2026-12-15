@@ -4,6 +4,10 @@ import path from 'path'
 import { buildConfig } from 'payload'
 import sharp from 'sharp'
 import { fileURLToPath } from 'url'
+// Gives the billing plugin imports of pdfmake that Next.js can trace, so the standalone build of
+// the Docker image ships pdfmake for invoice PDFs. The plugin's own import of pdfmake is hidden
+// from the bundler. next.config.ts adds pdfmake's fonts and keeps the package out of the bundle.
+import '@xtr-dev/payload-billing/pdfmake'
 
 import { closeForViewer } from './access/viewer'
 import { Bookings } from './collections/Bookings'
