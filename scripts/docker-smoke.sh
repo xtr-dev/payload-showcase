@@ -156,7 +156,8 @@ fi
 echo "Footer version: $EXPECT_VERSION"
 
 # The billing plugin renders invoice PDFs with pdfmake, which it imports past the bundler, so the
-# standalone build only has it because the Dockerfile copies it in (docker/copy-packages.mjs).
+# standalone build only has pdfmake and its fonts through the billing plugin's pdfmake entry
+# (src/payload.config.ts) and the tracing settings in next.config.ts.
 # A member downloads the PDF of one of their seeded invoices, as "Download PDF" in My studio does.
 member_token="$(curl --silent --max-time 60 --header 'Content-Type: application/json' \
   --data '{"email":"mara@kiln.test","password":"kiln-member"}' "$BASE_URL/api/users/login" |

@@ -55,14 +55,11 @@ RUN mkdir /seed \
 # image passes the git tag; without the argument the footer says "Unreleased build". It is
 # declared here and not at the top of the stage, so that a new version does not run the seed again.
 #
-# The tracing misses packages that are loaded with an import the bundler is told to skip. The
-# billing plugin loads pdfmake that way, for invoice PDFs, so Node looks for it in node_modules at
-# run time. docker/copy-packages.mjs copies it into the standalone output with all of its
-# dependencies and pnpm's symlinks between them. Without it, "Download PDF" answers 501.
+# The standalone output has pdfmake, which renders invoice PDFs, because src/payload.config.ts
+# imports the billing plugin's pdfmake entry and next.config.ts adds pdfmake's fonts.
 ARG KILN_VERSION=
 RUN KILN_VERSION="$KILN_VERSION" NEXT_OUTPUT=standalone pnpm build \
-    && rm -rf .next/standalone/src/seed/photos \
-    && node docker/copy-packages.mjs . .next/standalone pdfmake
+    && rm -rf .next/standalone/src/seed/photos
 
 # --- Runtime -----------------------------------------------------------------------------------
 FROM base AS runtime
