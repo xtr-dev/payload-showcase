@@ -10,6 +10,7 @@
 # - the homepage, /shop or /admin answers with anything but a 2xx or 3xx status,
 # - the footer does not show the version the image was built with (EXPECT_VERSION), or shows a
 #   version although the image was built without one,
+# - a member's invoice PDF does not download as a PDF,
 # - a restart on the same volume does not keep the database,
 # - the container's log contains an error,
 # - a start on a volume with an empty table that the site does not use stops, or keeps the table,
@@ -153,6 +154,26 @@ else
     fail "the footer does not read 'Version $EXPECT_VERSION'"
 fi
 echo "Footer version: $EXPECT_VERSION"
+
+# The billing plugin renders invoice PDFs with pdfmake, which it imports past the bundler, so the
+# standalone build only has it because the Dockerfile copies it in (docker/copy-packages.mjs).
+# A member downloads the PDF of one of their seeded invoices, as "Download PDF" in My studio does.
+member_token="$(curl --silent --max-time 60 --header 'Content-Type: application/json' \
+  --data '{"email":"mara@kiln.test","password":"kiln-member"}' "$BASE_URL/api/users/login" |
+  sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
+[[ -n "$member_token" ]] || fail "the member could not sign in"
+invoice_id="$(curl --silent --fail --max-time 60 --header "Authorization: JWT $member_token" \
+  "$BASE_URL/api/invoices?limit=1&depth=0" | sed -n 's/^{"docs":\[{"id":\([0-9]*\).*/\1/p')"
+[[ -n "$invoice_id" ]] || fail "the member has no invoice to download"
+pdf_file="$(mktemp)"
+status="$(curl --silent --max-time 60 --output "$pdf_file" --write-out '%{http_code} %{content_type}' \
+  --cookie "payload-token=$member_token" "$BASE_URL/api/invoices/$invoice_id/pdf?download=1")"
+pdf_start="$(head -c 5 "$pdf_file")"
+pdf_size="$(wc -c <"$pdf_file")"
+[[ "$status" == "200 application/pdf" && "$pdf_start" == "%PDF-" ]] ||
+  fail "the PDF of invoice $invoice_id answered '$status': $(head -c 300 "$pdf_file")"
+rm -f "$pdf_file"
+echo "GET /api/invoices/$invoice_id/pdf -> a PDF of $pdf_size bytes"
 
 # A second start must find the database from the first one and keep it.
 docker restart "$NAME" >/dev/null
