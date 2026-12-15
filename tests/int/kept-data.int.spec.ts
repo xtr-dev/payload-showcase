@@ -78,11 +78,38 @@ describe('the seeded data after the plugin upgrades', () => {
       invoices: 0,
       members: 0,
       templates: 0,
+      invoiceFigures: 0,
+      invoiceNumbers: 0,
+      paymentLinks: 0,
     })
   })
 })
 
 describe('a database kept from before the upgrades', () => {
+  it('gets the upgrade steps of billing 0.17 at the next start', async () => {
+    // Billing 0.16 stored a number as it was typed, white space included, and an empty tax
+    // amount when a request sent `taxAmount: null`.
+    const { docs } = await payload.find({ collection: 'invoices', limit: 2, sort: 'id', depth: 0 })
+    const [padded, empty] = docs
+    await sql('UPDATE invoices SET number = ? WHERE id = ?', [`${padded.number} `, padded.id])
+    await sql('UPDATE invoices SET tax_amount = NULL WHERE id = ?', [empty.id])
+
+    expect(await upgradeKeptData(payload)).toMatchObject({
+      invoiceFigures: 1,
+      invoiceNumbers: 1,
+      paymentLinks: 0,
+    })
+    const after = await payload.find({ collection: 'invoices', limit: 2, sort: 'id', depth: 0 })
+    expect(after.docs[0].number).toBe(padded.number)
+    expect(after.docs[1].taxAmount).toBe(0)
+    expect(after.docs[1].amount).toBe(empty.amount)
+    expect(await upgradeKeptData(payload)).toMatchObject({
+      invoiceFigures: 0,
+      invoiceNumbers: 0,
+      paymentLinks: 0,
+    })
+  })
+
   it('gets its product search text and clean payment data at the next start', async () => {
     // Ecommerce 0.6 had no `description_text`; the Docker image adds the column, empty.
     await sql('UPDATE products SET description_text = NULL')
@@ -134,6 +161,9 @@ describe('a database kept from before the upgrades', () => {
       invoices: 0,
       members: 0,
       templates: 0,
+      invoiceFigures: 0,
+      invoiceNumbers: 0,
+      paymentLinks: 0,
     })
   })
 })

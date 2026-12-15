@@ -346,6 +346,8 @@ describe('endpoints', () => {
       // experiment-results.int.spec.ts hold it to the seeded events.
       'experiment-events: get /results',
       'feature-flags: get /evaluate',
+      // An invoice's PDF, read with the invoices' read access: "the invoice PDF" below.
+      'invoices: get /:id/pdf',
       'media: get /file/:filename',
       'payload-preferences: delete /:key',
       'payload-preferences: get /:key',
@@ -353,6 +355,23 @@ describe('endpoints', () => {
       'root: get /access',
       'root: post /mailing/preview-template',
     ])
+  })
+
+  it('gives the viewer the PDF of a seeded invoice and not of one made afterwards', async () => {
+    const { docs } = await payload.find({ collection: 'invoices', limit: 1, sort: 'id' })
+    const seeded = await rest(`/invoices/${docs[0].id}/pdf`)
+    expect(seeded.status).toBe(200)
+    expect(seeded.body.startsWith('%PDF')).toBe(true)
+    const later = await payload.create({
+      collection: 'invoices',
+      data: {
+        customerInfo: { name: 'A visitor', email: 'visitor@kiln.test' },
+        currency: 'EUR',
+        status: 'open',
+        items: [{ description: 'Glaze class', quantity: 1, unitAmount: 4500 }],
+      },
+    })
+    expect((await rest(`/invoices/${later.id}/pdf`)).status).toBe(404)
   })
 
   describe('the experiment results', () => {

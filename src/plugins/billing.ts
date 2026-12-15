@@ -6,6 +6,7 @@ import {
   type PaymentProvider,
 } from '@xtr-dev/payload-billing'
 import { mollieProvider } from '@xtr-dev/payload-billing/mollie'
+import { defineInvoicePdf } from '@xtr-dev/payload-billing/pdf'
 import { stripeProvider } from '@xtr-dev/payload-billing/stripe'
 import type {
   Access,
@@ -18,6 +19,7 @@ import type {
 
 import { getUser, isAdmin, isAdminField, isAdminUser } from '@/access'
 import type { MembershipBefore } from '@/lib/checkout'
+import { STUDIO_TIME_ZONE } from '@/lib/format'
 import type { Booking, Payment, User } from '@/payload-types'
 
 import { addFields, extendCollection } from './utils'
@@ -31,10 +33,17 @@ import { addFields, extendCollection } from './utils'
  *   the tests and CI work out of the box). Mollie and Stripe are added when their keys are set.
  *   Checkout uses Mollie when `MOLLIE_API_KEY` is set and the test provider otherwise; see
  *   `checkoutProvider` below for why Stripe is registered but not used for checkout.
- * - Customers sign up in the same `users` collection as staff, so the plugin's default access
- *   ("anyone in the admin user collection") would let every member read every payment. Access is
- *   therefore set explicitly: members read only their own payments, invoices and refunds, and
- *   only admins write.
+ * - Customers sign up in the same `users` collection as staff, so the plugin's default read
+ *   access ("anyone in the admin user collection") would let every member read every payment.
+ *   Access is therefore set explicitly: members read only their own payments, invoices and
+ *   refunds, and only admins write through the API. The site's own checkout code writes with the
+ *   Local API and needs no write access.
+ * - Invoices are numbered in one series per calendar year (`INV-2026-0001`), with the year read
+ *   in the studio's time zone. Every price on the site includes 21% VAT: each invoice line names
+ *   the `standard` tax category and the invoice has `pricesIncludeTax`, so the plugin works out
+ *   the VAT in the total and keeps it per rate.
+ * - Invoices render as PDFs (`GET /api/invoices/:id/pdf`, for whoever may read the invoice). The
+ *   studio is fictional and has no address, so the seller block is the studio's name only.
  * - Payments get `member`, `booking` and `membershipPlan` relationships. A payment's status
  *   changes drive the booking (`pending → paid → refunded`, which also frees the seat through
  *   the Bookings hooks) and the member's membership (`pending → active → cancelled`; a
@@ -92,6 +101,12 @@ const ownOrAdmin =
   }
 
 const writeAccess = { create: isAdmin, update: isAdmin, delete: isAdmin }
+
+/**
+ * The tax category of every invoice line on the site: 21% VAT. Prices on the site include VAT,
+ * so every invoice the site creates also sets `pricesIncludeTax: true`.
+ */
+export const VAT_CATEGORY = 'standard'
 
 /** Set `context.skipBillingSync` on a payment write to leave bookings and memberships alone. */
 export const SKIP_BILLING_SYNC = 'skipBillingSync'
@@ -378,6 +393,22 @@ export const billing: Plugin[] = [
     providers,
     customerRelationSlug: 'users',
     customerInfoExtractor,
+    invoiceNumbers: { timeZone: STUDIO_TIME_ZONE },
+    tax: {
+      categories: { [VAT_CATEGORY]: { rate: 21, label: 'VAT 21%' } },
+    },
+    invoicePdf: defineInvoicePdf({
+      // The studio's name as the site settings give it. The studio is fictional, so the site
+      // prints no address, phone number or email for it, on an invoice either.
+      seller: async ({ payload, req }) => {
+        const settings = await payload.findGlobal({ slug: 'site-settings', depth: 0, req })
+        return { name: settings.siteName || 'Kiln & Co.' }
+      },
+      locale: 'en-IE',
+      colors: { accent: '#a8461f', text: '#2b1f18', muted: '#5b4637', line: '#d8c4a8' },
+      footer:
+        'Kiln & Co. is a fictional studio. This invoice comes from a demo site, and no money was charged.',
+    }),
     // Refunds created by hand (Billing → Refunds → Create) are only reservations; with this the
     // plugin queues a job that sends each one to the provider, plus a sweep every five minutes for
     // refunds left pending or still processing at the provider.

@@ -364,7 +364,7 @@ test.describe('Shop (payload-ecommerce)', () => {
     await expect(page.getByTestId('order-summary')).toContainText('Discount WELCOME10')
 
     await page.getByRole('link', { name: 'View invoice' }).click()
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^INV-\d+-\d{3}$/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^INV-\d{4}-\d{4}$/)
     const invoice = page.getByRole('article')
     await expect(invoice).toContainText('Noor Winkel')
     // The line keeps its normal price; the coupon is the invoice's discount.

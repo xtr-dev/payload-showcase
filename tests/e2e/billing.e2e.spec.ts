@@ -50,7 +50,7 @@ test.describe('Billing (payload-billing)', () => {
     await expect(result).toContainText('€65')
 
     await page.getByRole('link', { name: 'View invoice' }).click()
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^INV-\d+-\d{3}$/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^INV-\d{4}-\d{4}$/)
     await expect(page.getByRole('article')).toContainText('Ilse Klei')
     await expect(page.getByRole('article')).toContainText('Paid')
 

@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { INVOICE_STATUS } from '@/components/billing/invoiceStatus'
-import { Badge, Card, Container } from '@/components/ui'
+import { Badge, buttonClasses, Card, Container } from '@/components/ui'
 import { requireUser } from '@/lib/auth'
 import { formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
@@ -41,6 +41,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   // A shop order paid with a coupon: the lines keep their normal prices and the invoice carries
   // the discount, so the subtotal and the discount are shown between the lines and the total.
   const discount = invoice.discountAmount ?? 0
+  // The VAT in the total, per rate. Invoices from before the site kept it have no breakdown.
+  const vat = invoice.taxBreakdown ?? []
   return (
     <Container narrow className="py-12 lg:py-16">
       <Link href="/account" className="text-sm font-medium text-clay hover:underline">
@@ -83,7 +85,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           </div>
           <div>
             <dt className="text-ink-soft">Issued</dt>
-            <dd className="font-semibold">{longDate(invoice.createdAt)}</dd>
+            <dd className="font-semibold">{longDate(invoice.issuedAt ?? invoice.createdAt)}</dd>
           </div>
           {(invoice.paidAt || owed) && (
             <div data-testid="invoice-date">
@@ -153,9 +155,29 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 {formatPrice(invoice.amount, invoice.currency)}
               </td>
             </tr>
+            {vat.map((row) => (
+              <tr key={row.id ?? row.rate} data-testid="invoice-vat">
+                <th scope="row" colSpan={2} className="pt-1 text-right font-medium text-ink-soft">
+                  Includes {row.label ?? `VAT ${row.rate}%`} on{' '}
+                  {formatPrice(row.netAmount, invoice.currency)}
+                </th>
+                <td className="pt-1 text-right">{formatPrice(row.taxAmount, invoice.currency)}</td>
+              </tr>
+            ))}
           </tfoot>
         </table>
         {invoice.notes && <p className="mt-6 text-sm text-ink-soft">{invoice.notes}</p>}
+        <p className="mt-8">
+          {/* A plain link: the PDF comes from the billing plugin's endpoint, which reads the
+              invoice with the signed-in member's access, as this page does. */}
+          <a
+            href={`/api/invoices/${invoice.id}/pdf?download=1`}
+            className={buttonClasses('outline', 'sm')}
+            data-testid="invoice-pdf"
+          >
+            Download PDF
+          </a>
+        </p>
       </Card>
     </Container>
   )

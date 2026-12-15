@@ -1,6 +1,6 @@
 import type { Payload } from 'payload'
 
-import { checkoutProvider } from '@/plugins/billing'
+import { checkoutProvider, VAT_CATEGORY } from '@/plugins/billing'
 import type { Booking, Invoice, MembershipPlan, Payment, User } from '@/payload-types'
 
 import { formatDate } from './format'
@@ -115,7 +115,10 @@ const invoiceForBooking = async (
       customer: user.id,
       currency: booking.currency ?? 'EUR',
       status: 'open',
-      items: [{ description, quantity: 1, unitAmount: booking.amount ?? 0 }],
+      pricesIncludeTax: true,
+      items: [
+        { description, quantity: 1, unitAmount: booking.amount ?? 0, taxCategory: VAT_CATEGORY },
+      ],
       notes: `Booking ${booking.reference}`,
       metadata: { booking: booking.reference },
     },
@@ -215,7 +218,8 @@ export const beginMembershipCheckout = async ({
       customer: user.id,
       currency: 'EUR',
       status: 'open',
-      items: [{ description, quantity: 1, unitAmount: plan.price }],
+      pricesIncludeTax: true,
+      items: [{ description, quantity: 1, unitAmount: plan.price, taxCategory: VAT_CATEGORY }],
       metadata: { plan: plan.slug },
     },
     overrideAccess: true,
