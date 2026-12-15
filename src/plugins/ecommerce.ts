@@ -1,9 +1,8 @@
-import { refundPayment } from '@xtr-dev/payload-billing'
 import { payloadEcommerce, type CollectionExtender } from '@xtr-dev/payload-ecommerce'
+import { ecommerceBilling } from '@xtr-dev/payload-ecommerce/billing'
 import {
   ValidationError,
   type CollectionAfterChangeHook,
-  type Endpoint,
   type Field,
   type FieldHook,
   type Payload,
@@ -40,10 +39,11 @@ import { addFields, extendCollection } from './utils'
  *   src/lib/shop.ts, which only ever uses the cart of the visitor's own session cookie.
  * - Each collection is extended with a function rather than edited afterwards, because the plugin
  *   builds its collections twice; the functions below only return new objects.
- * - Orders are paid through @xtr-dev/payload-billing: payments get an `order` relationship, and a
- *   payment's status changes drive the order (`pending → processing`, `cancelled` when the payment
- *   fails, `refunded` on a full refund). The plugin puts stock and the coupon use back whenever an
- *   order becomes cancelled or refunded.
+ * - Orders are paid through @xtr-dev/payload-billing, connected by the plugin's billing entry
+ *   (`ecommerceBilling`): payments get an `order` relationship, a payment's status changes drive
+ *   the order, a payment that arrives for a cancelled order is refunded, and admins refund an
+ *   order with `POST /api/orders/:id/refund` or the "Refund order" button. The plugin puts stock
+ *   and the coupon use back whenever an order becomes cancelled or refunded.
  * - Tie-ins with the other plugins hang off the order's own status: a paid order is confirmed by
  *   email (mailing), a shipped one is announced by email and in the member's inbox
  *   (notifications), and two
@@ -78,60 +78,6 @@ const extendProducts: CollectionExtender = (collection) => {
       ...rest,
     ],
   }
-}
-
-/**
- * `POST /api/orders/:id/refund` (admins only): refunds the order's payment in full through its
- * provider. The payment then becomes `refunded`, which marks the order refunded (see `syncOrder`)
- * and makes the plugin put the stock and the coupon use back. Used by the "Refund order" button
- * in the order's admin sidebar.
- */
-const refundOrderEndpoint: Endpoint = {
-  path: '/:id/refund',
-  method: 'post',
-  handler: async (req) => {
-    if (!isAdminUser(getUser(req))) {
-      return Response.json({ error: 'Only admins can refund orders.' }, { status: 403 })
-    }
-    const id = Number(req.routeParams?.id)
-    const order = Number.isInteger(id)
-      ? await req.payload.findByID({ collection: 'orders', id, depth: 0, disableErrors: true })
-      : null
-    if (!order) return Response.json({ error: 'Order not found.' }, { status: 404 })
-
-    const { docs } = await req.payload.find({
-      collection: 'payments',
-      where: {
-        and: [{ order: { equals: id } }, { status: { in: ['succeeded', 'partially_refunded'] } }],
-      },
-      sort: '-createdAt',
-      limit: 1,
-      depth: 0,
-    })
-    const payment = docs[0]
-    if (!payment) {
-      return Response.json({ error: 'This order has no paid payment.' }, { status: 409 })
-    }
-    try {
-      const refund = await refundPayment(req.payload, {
-        paymentId: payment.id,
-        reason: 'requested_by_customer',
-        description: `Refund for order ${order.orderNumber}`,
-        // One refund per order payment: a double click returns the same refund.
-        idempotencyKey: `order-${order.id}-payment-${payment.id}`,
-      })
-      const after = await req.payload.findByID({ collection: 'orders', id, depth: 0 })
-      return Response.json({
-        refund: { id: refund.id, status: refund.status, failureReason: refund.failureReason },
-        order: { status: after.status, paymentStatus: after.paymentStatus },
-      })
-    } catch (error) {
-      return Response.json(
-        { error: error instanceof Error ? error.message : 'Refund failed.' },
-        { status: 400 },
-      )
-    }
-  },
 }
 
 /** A paid order is confirmed once: a later status change never sends the email again. */
@@ -277,39 +223,25 @@ const writeOnce = (field: Field): Field => {
 }
 
 /**
- * Orders get the refund endpoint, its button in the admin sidebar, the customer messages, and a
- * `customerEmail` and `user` that cannot be changed once the order exists.
+ * Orders get the customer messages, and a `customerEmail` and `user` that cannot be changed once
+ * the order exists. The refund endpoint and its button come from `ecommerceBilling()`.
  */
 const extendOrders: CollectionExtender = (collection) => ({
   ...inShopGroup(collection),
-  endpoints: [...(collection.endpoints || []), refundOrderEndpoint],
   hooks: {
     ...collection.hooks,
     afterChange: [...(collection.hooks?.afterChange ?? []), orderMessages],
   },
-  fields: [
-    ...collection.fields.map(writeOnce),
-    {
-      name: 'refundOrder',
-      type: 'ui',
-      admin: {
-        position: 'sidebar',
-        components: { Field: '@/components/shop/RefundOrderButton#RefundOrderButton' },
-      },
-    },
-  ],
+  fields: collection.fields.map(writeOnce),
 })
 
 /**
- * Applies a payment's status change to the shop order it pays for. Runs inside the request that
- * changed the payment (test provider callback, provider webhook, refund), like billing's
- * `syncPurchase` does for bookings.
- *
- * An order holds its stock from the moment it is placed. A payment that fails or is cancelled
- * therefore cancels the order, so the stock goes back on sale; the customer can put the same
- * items in their cart again from the order page.
+ * Voids the open invoice of a shop order whose payment failed or was cancelled. Nobody will pay
+ * that invoice any more: an order is not retried, a new cart makes a new order. The billing entry
+ * of the shop plugin moves the order itself but leaves invoices alone, so the site does this part.
+ * Set `context.skipBillingSync` on the payment write to leave the invoice as it is.
  */
-const syncOrder: CollectionAfterChangeHook<Payment> = async ({
+const voidInvoiceOfFailedOrderPayment: CollectionAfterChangeHook<Payment> = async ({
   doc,
   previousDoc,
   operation,
@@ -319,78 +251,24 @@ const syncOrder: CollectionAfterChangeHook<Payment> = async ({
   if (context[SKIP_BILLING_SYNC]) return doc
   const before = operation === 'create' ? null : previousDoc?.status
   if (before === doc.status) return doc
-  const orderId = relId(doc.order)
-  if (!orderId) return doc
-
-  const order = await req.payload.findByID({ collection: 'orders', id: orderId, depth: 0, req })
-  const unpaid = doc.status === 'failed' || doc.status === 'canceled'
-  let next: Partial<
-    Pick<Order, 'status' | 'paymentStatus' | 'paymentMethod' | 'paymentId'>
-  > | null = null
-  if (doc.status === 'succeeded' && order.status === 'pending') {
-    next = {
-      status: 'processing',
-      paymentStatus: 'paid',
-      paymentMethod: doc.provider,
-      paymentId: doc.providerId,
-    }
-  } else if (unpaid && order.status === 'pending') {
-    next = { status: 'cancelled', paymentStatus: 'failed' }
-  } else if (doc.status === 'refunded' && order.paymentStatus === 'paid') {
-    // A partial refund (e.g. a goodwill discount) leaves the order as it is.
-    next = { status: 'refunded', paymentStatus: 'refunded' }
-  }
-  if (next) await req.payload.update({ collection: 'orders', id: orderId, data: next, req })
-
-  // Nobody will pay this invoice any more: an order is not retried, a new cart makes a new order.
+  if (doc.status !== 'failed' && doc.status !== 'canceled') return doc
   const invoiceId = relId(doc.invoice)
-  if (unpaid && invoiceId) {
-    await req.payload.update({
-      collection: 'invoices',
-      where: { and: [{ id: { equals: invoiceId } }, { status: { equals: 'open' } }] },
-      data: { status: 'void' },
-      req,
-    })
-  }
-
-  // Money arrived for an order that was cancelled in the meantime (it sat unpaid for too long
-  // and its stock was released): the order cannot be honoured, so the payment is sent back.
-  // `refundPayment` works on committed data, so it must not run inside an open transaction. Here
-  // it can run in the hook because the SQLite adapter is configured without `transactionOptions`:
-  // the payment is already stored as succeeded when the hook runs. A database with transactions
-  // would have to start this refund after the request commits.
-  if (doc.status === 'succeeded' && order.status === 'cancelled') {
-    req.payload.logger.warn(
-      `Payment ${doc.id} arrived for cancelled order ${order.orderNumber}; refunding it`,
-    )
-    await refundPayment(req.payload, {
-      paymentId: doc.id,
-      reason: 'other',
-      description: `Order ${order.orderNumber} was cancelled before its payment arrived`,
-      idempotencyKey: `late-payment-${doc.id}`,
-    }).catch((error) => {
-      req.payload.logger.error({ err: error, msg: `Refund of late payment ${doc.id} failed` })
-    })
-  }
+  if (!relId(doc.order) || !invoiceId) return doc
+  await req.payload.update({
+    collection: 'invoices',
+    where: { and: [{ id: { equals: invoiceId } }, { status: { equals: 'open' } }] },
+    data: { status: 'void' },
+    req,
+  })
   return doc
 }
 
-/** Payments get the `order` they pay for, next to billing's `booking` and `membershipPlan`. */
+/** Order payments void their invoice when they fail (see `voidInvoiceOfFailedOrderPayment`). */
 const extendPayments = extendCollection('payments', (collection) => ({
   ...collection,
-  fields: [
-    ...collection.fields,
-    {
-      name: 'order',
-      type: 'relationship',
-      relationTo: 'orders',
-      index: true,
-      admin: { position: 'sidebar', description: 'The shop order this payment is for.' },
-    },
-  ],
   hooks: {
     ...collection.hooks,
-    afterChange: [...(collection.hooks?.afterChange ?? []), syncOrder],
+    afterChange: [...(collection.hooks?.afterChange ?? []), voidInvoiceOfFailedOrderPayment],
   },
 }))
 
@@ -482,6 +360,10 @@ export const ecommerce: Plugin[] = [
       coupons: inShopGroup,
     },
   }),
+  // After both payloadEcommerce() and billing's plugin (src/plugins/index.ts puts billing first):
+  // the entry reads the collections they create. Its default refund access is the `isAdmin`
+  // above, so no `access` option is needed.
+  ecommerceBilling(),
   extendPayments,
   ...linkMessagesToOrders,
 ]

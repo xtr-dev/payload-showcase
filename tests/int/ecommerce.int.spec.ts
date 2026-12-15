@@ -1239,7 +1239,10 @@ describe('Shop (payload-ecommerce)', () => {
       expect((await product('Trimming tool set')).inventory?.quantity).toBe(before - 2)
 
       const orders = payload.config.collections.find((c) => c.slug === 'orders')!
-      const refund = (orders.endpoints || []).find((e) => e.path === '/:id/refund')!.handler
+      // The refund endpoint comes from ecommerceBilling() of @xtr-dev/payload-ecommerce/billing.
+      const refund = (orders.endpoints || []).find(
+        (e) => e.path === '/:id/refund' && e.method === 'post',
+      )!.handler
       const routeParams = { id: String(order.id) }
       expect((await refund(await request({ routeParams }))).status).toBe(403)
       expect((await refund(await request({ user: mara, routeParams }))).status).toBe(403)
@@ -1247,12 +1250,19 @@ describe('Shop (payload-ecommerce)', () => {
       const res = await refund(await request({ user: ctx.admin, routeParams }))
       expect(res.status).toBe(200)
       const body = await res.json()
-      expect(body.refund.status).toBe('succeeded')
+      // One refund per paid payment; a Kiln order has a single payment.
+      expect(body.refunds).toHaveLength(1)
+      expect(body.refunds[0].status).toBe('succeeded')
       expect(body.order).toEqual({ status: 'refunded', paymentStatus: 'refunded' })
       expect((await product('Trimming tool set')).inventory?.quantity).toBe(before)
 
-      // Nothing is left to refund.
-      expect((await refund(await request({ user: ctx.admin, routeParams }))).status).toBe(409)
+      // A second call, such as a double click, returns the same refund and refunds nothing more.
+      const again = await refund(await request({ user: ctx.admin, routeParams }))
+      expect(again.status).toBe(200)
+      expect((await again.json()).refunds.map((r: { id: number }) => r.id)).toEqual(
+        body.refunds.map((r: { id: number }) => r.id),
+      )
+      expect((await product('Trimming tool set')).inventory?.quantity).toBe(before)
       expect(
         (await refund(await request({ user: ctx.admin, routeParams: { id: '999999' } }))).status,
       ).toBe(404)

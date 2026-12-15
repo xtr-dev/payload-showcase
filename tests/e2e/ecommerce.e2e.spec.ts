@@ -576,8 +576,9 @@ test.describe('Shop (payload-ecommerce)', () => {
     await admin.goto(`/admin/collections/orders/${docs[0].id}`)
     admin.once('dialog', (dialog) => dialog.accept())
     await admin.getByRole('button', { name: 'Refund order' }).click()
-    await expect(admin.getByText('Order is now refunded')).toBeVisible()
-    expect(await stock()).toBe(held + 2)
+    // The button of the billing entry reloads the edit view once the refund is made.
+    await expect(admin.getByRole('button', { name: 'Refund order' })).toBeHidden()
+    await expect.poll(stock).toBe(held + 2)
     await admin.context().close()
 
     await page.reload()
