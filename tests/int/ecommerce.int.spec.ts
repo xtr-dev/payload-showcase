@@ -833,17 +833,24 @@ describe('Shop (payload-ecommerce)', () => {
         country: 'NL',
       })
       // The lines keep their normal prices; the coupon's discount is the invoice's own
-      // discount, and the three add up to what the order costs.
-      expect(invoice.items.map((i) => [i.description, i.quantity, i.unitAmount])).toEqual([
-        ['Speckled mug (Oat)', 2, 2800],
-        ['Shipping', 1, SHIPPING_FLAT],
+      // discount, and the three add up to what the order costs. Prices include 21% VAT, which
+      // the billing plugin works out of the total: 5735 × 21 / 121 = 995.3, rounded 995.
+      expect(
+        invoice.items.map((i) => [i.description, i.quantity, i.unitAmount, i.taxCategory]),
+      ).toEqual([
+        ['Speckled mug (Oat)', 2, 2800, 'standard'],
+        ['Shipping', 1, SHIPPING_FLAT, 'standard'],
       ])
       expect(invoice).toMatchObject({
         subtotal: 5600 + SHIPPING_FLAT,
         discountAmount: 560,
-        taxAmount: 0,
+        pricesIncludeTax: true,
+        taxAmount: 995,
         amount: 5735,
       })
+      expect(invoice.taxBreakdown).toMatchObject([
+        { taxCategory: 'standard', rate: 21, netAmount: 4740, taxAmount: 995 },
+      ])
       expect(invoice.amount).toBe(order.total)
 
       await settle(payment, 'instant-success')

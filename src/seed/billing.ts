@@ -2,13 +2,16 @@ import { refundPayment } from '@xtr-dev/payload-billing'
 import type { Payload } from 'payload'
 
 import { beginBookingCheckout } from '@/lib/checkout'
-import { SKIP_BILLING_SYNC } from '@/plugins/billing'
+import { SKIP_BILLING_SYNC, VAT_CATEGORY } from '@/plugins/billing'
 import type { Booking, Payment, User } from '@/payload-types'
 
 import type { SeedContext } from './types'
 
-/** Billing collections, in an order that is safe to delete. */
-export const BILLING_COLLECTIONS = ['refunds', 'payments', 'invoices'] as const
+/**
+ * Billing collections, in an order that is safe to delete. The last one holds the counters of
+ * the invoice numbers, so the invoices of a reset demo are numbered from 1 again.
+ */
+export const BILLING_COLLECTIONS = ['refunds', 'payments', 'invoices', 'billing-sequences'] as const
 
 const daysAgo = (days: number): string => new Date(Date.now() - days * 86_400_000).toISOString()
 
@@ -39,9 +42,20 @@ const recordPayment = async (
       customer: args.member.id,
       currency: 'EUR',
       status: 'open',
-      items: [{ description: args.description, quantity: 1, unitAmount: args.amount }],
+      pricesIncludeTax: true,
+      items: [
+        {
+          description: args.description,
+          quantity: 1,
+          unitAmount: args.amount,
+          taxCategory: VAT_CATEGORY,
+        },
+      ],
       dueDate: args.at,
       notes: args.booking ? `Booking ${args.booking.reference}` : undefined,
+      // Dated in the past like the rest of the history. The invoice number's year is read from
+      // `issuedAt`, so it is the year of this date too.
+      issuedAt: args.at,
       createdAt: args.at,
     },
     context,
@@ -92,6 +106,9 @@ const recordPayment = async (
  *   her account (through the test provider).
  * - Mara's membership has three months of paid invoices, one with a partial refund (the studio
  *   was closed for a week while the kiln was repaired).
+ *
+ * The past payments are recorded oldest first, so the invoice numbers, which the billing plugin
+ * hands out one after another, follow the invoices' dates.
  */
 export const seedBilling = async (
   payload: Payload,
@@ -105,6 +122,10 @@ export const seedBilling = async (
   }
 
   const members = new Map(ctx.members.map((m) => [m.id, m]))
+  // Past payments, recorded once all are known: see the note on the order above.
+  const history: Array<{ at: string; record: () => Promise<unknown> }> = []
+  // Bookings still to pay start their checkout today, after the history.
+  const pending: Array<{ booking: Booking; member: User }> = []
 
   for (const [i, booking] of ctx.bookings.entries()) {
     const member = members.get(relId(booking.member))
@@ -114,7 +135,7 @@ export const seedBilling = async (
     if (!session || !workshop) continue
 
     if (booking.status === 'pending') {
-      await beginBookingCheckout({ payload, booking, user: member })
+      pending.push({ booking, member })
       continue
     }
     if (booking.status !== 'paid') continue
@@ -128,22 +149,32 @@ export const seedBilling = async (
     const description = `${workshop.title}, ${when} (${booking.reference})`
     const paidDaysAgo = 6 + i * 3
     if (member.email.startsWith('jonas')) {
-      await recordPayment(payload, {
-        member,
-        description,
-        amount: booking.amount ?? workshop.price,
-        status: 'failed',
-        at: daysAgo(paidDaysAgo + 1),
-        booking,
+      const at = daysAgo(paidDaysAgo + 1)
+      history.push({
+        at,
+        record: () =>
+          recordPayment(payload, {
+            member,
+            description,
+            amount: booking.amount ?? workshop.price,
+            status: 'failed',
+            at,
+            booking,
+          }),
       })
     }
-    await recordPayment(payload, {
-      member,
-      description,
-      amount: booking.amount ?? workshop.price,
-      status: 'succeeded',
-      at: daysAgo(paidDaysAgo),
-      booking,
+    const at = daysAgo(paidDaysAgo)
+    history.push({
+      at,
+      record: () =>
+        recordPayment(payload, {
+          member,
+          description,
+          amount: booking.amount ?? workshop.price,
+          status: 'succeeded',
+          at,
+          booking,
+        }),
     })
   }
 
@@ -155,24 +186,35 @@ export const seedBilling = async (
       const at = new Date()
       at.setUTCMonth(at.getUTCMonth() - monthsAgo)
       const month = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(at)
-      const payment = await recordPayment(payload, {
-        member,
-        description: `${plan.name} membership, ${month}`,
-        amount: plan.price,
-        status: 'succeeded',
+      history.push({
         at: at.toISOString(),
-        plan: plan.id,
+        record: async () => {
+          const payment = await recordPayment(payload, {
+            member,
+            description: `${plan.name} membership, ${month}`,
+            amount: plan.price,
+            status: 'succeeded',
+            at: at.toISOString(),
+            plan: plan.id,
+          })
+          if (monthsAgo === 2) {
+            // A real refund through the test provider: a quarter of the month back.
+            await refundPayment(payload, {
+              paymentId: payment.id,
+              amount: Math.round(plan.price / 4),
+              reason: 'other',
+              description: 'Studio closed for a week while the kiln was repaired',
+              idempotencyKey: `seed-kiln-repair-${member.id}`,
+            })
+          }
+        },
       })
-      if (monthsAgo === 2) {
-        // A real refund through the test provider: a quarter of the month back.
-        await refundPayment(payload, {
-          paymentId: payment.id,
-          amount: Math.round(plan.price / 4),
-          reason: 'other',
-          description: 'Studio closed for a week while the kiln was repaired',
-          idempotencyKey: `seed-kiln-repair-${member.id}`,
-        })
-      }
     }
+  }
+
+  history.sort((a, b) => a.at.localeCompare(b.at))
+  for (const { record } of history) await record()
+  for (const { booking, member } of pending) {
+    await beginBookingCheckout({ payload, booking, user: member })
   }
 }

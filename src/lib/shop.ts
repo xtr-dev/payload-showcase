@@ -12,7 +12,7 @@ import { type Payload, type PayloadRequest, ValidationError } from 'payload'
 import { email as validateEmailField } from 'payload/shared'
 
 import type { Category, Email, Notification, Order, Product, User } from '@/payload-types'
-import { checkoutProvider } from '@/plugins/billing'
+import { checkoutProvider, VAT_CATEGORY } from '@/plugins/billing'
 
 import { paymentLink } from './checkout'
 import { formatPrice } from './format'
@@ -839,10 +839,14 @@ const invoiceItems = (order: Order) => {
     description: orderLineLabel(item),
     quantity: item.quantity,
     unitAmount: item.price,
+    taxCategory: VAT_CATEGORY,
   }))
   const shipping = order.shipping ?? 0
   return shipping > 0
-    ? [...goods, { description: 'Shipping', quantity: 1, unitAmount: shipping }]
+    ? [
+        ...goods,
+        { description: 'Shipping', quantity: 1, unitAmount: shipping, taxCategory: VAT_CATEGORY },
+      ]
     : goods
 }
 
@@ -903,6 +907,7 @@ export const beginOrderCheckout = async ({
           }),
       currency: 'EUR',
       status: 'open',
+      pricesIncludeTax: true,
       items: invoiceItems(order),
       discountAmount: order.discount ?? 0,
       notes: `Shop order ${order.orderNumber}`,

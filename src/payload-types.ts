@@ -76,6 +76,7 @@ export interface Config {
     payments: Payment;
     invoices: Invoice;
     refunds: Refund;
+    'billing-sequences': BillingSequence;
     'mail-outbox': MailOutbox;
     'email-templates': EmailTemplate;
     emails: Email;
@@ -116,6 +117,7 @@ export interface Config {
     payments: PaymentsSelect<false> | PaymentsSelect<true>;
     invoices: InvoicesSelect<false> | InvoicesSelect<true>;
     refunds: RefundsSelect<false> | RefundsSelect<true>;
+    'billing-sequences': BillingSequencesSelect<false> | BillingSequencesSelect<true>;
     'mail-outbox': MailOutboxSelect<false> | MailOutboxSelect<true>;
     'email-templates': EmailTemplatesSelect<false> | EmailTemplatesSelect<true>;
     emails: EmailsSelect<false> | EmailsSelect<true>;
@@ -445,6 +447,7 @@ export interface Payment {
    */
   returnToken?: string | null;
   invoice?: (number | null) | Invoice;
+  linkCounter?: number | null;
   /**
    * Additional metadata for the payment
    */
@@ -508,7 +511,7 @@ export interface Payment {
 export interface Invoice {
   id: number;
   /**
-   * Invoice number (auto-generated as INV-<unix-ms-timestamp>-<three digits>, e.g. INV-1755289904123-042, unless set explicitly)
+   * Invoice number. Drawn from the invoice number series (INV-2026-0001 by default) unless set explicitly
    */
   number?: string | null;
   /**
@@ -582,8 +585,28 @@ export interface Invoice {
      * Calculated: quantity × unitAmount
      */
     totalAmount?: number | null;
+    /**
+     * Key of a tax category from the plugin options. Sets the rate, label and reason of this line
+     */
+    taxCategory?: string | null;
+    /**
+     * Tax rate in percent, for a line without a category. With a category: the rate that was applied
+     */
+    taxRate?: number | null;
+    /**
+     * What the invoice prints for this rate
+     */
+    taxLabel?: string | null;
+    /**
+     * Why no tax is charged (reverse charge, export, exempt)
+     */
+    taxReason?: string | null;
     id?: string | null;
   }[];
+  /**
+   * The unit amounts and the discount include tax. The net amounts are then derived from them
+   */
+  pricesIncludeTax?: boolean | null;
   /**
    * Sum of all line items
    */
@@ -593,13 +616,50 @@ export interface Invoice {
    */
   discountAmount?: number | null;
   /**
-   * Tax amount in cents
+   * Tax amount in cents. Calculated when lines have a tax rate; a figure filled in here replaces the calculated tax
    */
   taxAmount?: number | null;
   /**
-   * Total amount (subtotal − discount + tax)
+   * The tax amount was filled in by hand and replaces the calculated tax. Untick to calculate it from the lines again
+   */
+  taxOverridden?: boolean | null;
+  /**
+   * Net and tax per tax category or rate, after discount. Calculated from the lines; empty when no line has a rate or the tax amount was filled in by hand
+   */
+  taxBreakdown?:
+    | {
+        /**
+         * Tax category key
+         */
+        taxCategory?: string | null;
+        /**
+         * Rate in percent
+         */
+        rate: number;
+        label?: string | null;
+        /**
+         * Why no tax is charged
+         */
+        reason?: string | null;
+        /**
+         * Amount without tax, in cents
+         */
+        netAmount: number;
+        /**
+         * Tax in cents
+         */
+        taxAmount: number;
+        id?: string | null;
+      }[]
+    | null;
+  /**
+   * Total amount: subtotal − discount + tax, or subtotal − discount when the prices include tax
    */
   amount?: number | null;
+  /**
+   * Date of issue. Set when the invoice is created, unless filled in
+   */
+  issuedAt?: string | null;
   dueDate?: string | null;
   /**
    * When the invoice was paid, or when a payment arrived for an invoice that was already void or uncollectible
@@ -613,6 +673,10 @@ export interface Invoice {
    * Internal notes
    */
   notes?: string | null;
+  /**
+   * Text for the customer, printed on the invoice PDF under the totals. Empty: the text of the invoicePdf.notes option.
+   */
+  customerNotes?: string | null;
   /**
    * Additional invoice metadata
    */
@@ -664,6 +728,39 @@ export interface Refund {
    * ISO 4217 currency code (e.g., USD, EUR)
    */
   currency: string;
+  /**
+   * How much of the refunded amount is tax, in cents. Follows the proportions of the refunded invoice unless filled in
+   */
+  taxAmount?: number | null;
+  /**
+   * The refunded amount per tax category or rate: net and tax. Follows the proportions of the refunded invoice unless supplied
+   */
+  taxBreakdown?:
+    | {
+        /**
+         * Tax category key
+         */
+        taxCategory?: string | null;
+        /**
+         * Rate in percent
+         */
+        rate: number;
+        label?: string | null;
+        /**
+         * Why no tax is charged
+         */
+        reason?: string | null;
+        /**
+         * Amount without tax, in cents
+         */
+        netAmount: number;
+        /**
+         * Tax in cents
+         */
+        taxAmount: number;
+        id?: string | null;
+      }[]
+    | null;
   /**
    * Reason for the refund
    */
@@ -943,6 +1040,23 @@ export interface Coupon {
    * Specific categories this coupon applies to (empty = all categories)
    */
   appliesToCategories?: (number | Category)[] | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "billing-sequences".
+ */
+export interface BillingSequence {
+  id: number;
+  /**
+   * The series, for example invoice:2026
+   */
+  key: string;
+  /**
+   * The last number handed out in this series
+   */
+  value?: number | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -2189,6 +2303,10 @@ export interface PayloadLockedDocument {
         value: number | Refund;
       } | null)
     | ({
+        relationTo: 'billing-sequences';
+        value: number | BillingSequence;
+      } | null)
+    | ({
         relationTo: 'mail-outbox';
         value: number | MailOutbox;
       } | null)
@@ -2465,6 +2583,7 @@ export interface PaymentsSelect<T extends boolean = true> {
   redirectUrl?: T;
   returnToken?: T;
   invoice?: T;
+  linkCounter?: T;
   metadata?: T;
   providerData?: T;
   refunds?: T;
@@ -2512,16 +2631,35 @@ export interface InvoicesSelect<T extends boolean = true> {
         quantity?: T;
         unitAmount?: T;
         totalAmount?: T;
+        taxCategory?: T;
+        taxRate?: T;
+        taxLabel?: T;
+        taxReason?: T;
         id?: T;
       };
+  pricesIncludeTax?: T;
   subtotal?: T;
   discountAmount?: T;
   taxAmount?: T;
+  taxOverridden?: T;
+  taxBreakdown?:
+    | T
+    | {
+        taxCategory?: T;
+        rate?: T;
+        label?: T;
+        reason?: T;
+        netAmount?: T;
+        taxAmount?: T;
+        id?: T;
+      };
   amount?: T;
+  issuedAt?: T;
   dueDate?: T;
   paidAt?: T;
   payment?: T;
   notes?: T;
+  customerNotes?: T;
   metadata?: T;
   demoData?: T;
   updatedAt?: T;
@@ -2540,11 +2678,33 @@ export interface RefundsSelect<T extends boolean = true> {
   status?: T;
   amount?: T;
   currency?: T;
+  taxAmount?: T;
+  taxBreakdown?:
+    | T
+    | {
+        taxCategory?: T;
+        rate?: T;
+        label?: T;
+        reason?: T;
+        netAmount?: T;
+        taxAmount?: T;
+        id?: T;
+      };
   reason?: T;
   description?: T;
   metadata?: T;
   providerData?: T;
   demoData?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "billing-sequences_select".
+ */
+export interface BillingSequencesSelect<T extends boolean = true> {
+  key?: T;
+  value?: T;
   updatedAt?: T;
   createdAt?: T;
 }

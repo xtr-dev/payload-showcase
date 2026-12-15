@@ -1,5 +1,11 @@
 import { refundPayment } from '@xtr-dev/payload-billing'
-import { createLocalReq, type Endpoint, type Payload, type PayloadRequest } from 'payload'
+import {
+  createLocalReq,
+  handleEndpoints,
+  type Endpoint,
+  type Payload,
+  type PayloadRequest,
+} from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { beginBookingCheckout, beginMembershipCheckout } from '@/lib/checkout'
@@ -145,6 +151,19 @@ describe('Billing (payload-billing)', () => {
       })
       expect(invoice).toMatchObject({ status: 'open', amount: booking.amount })
       expect(invoice.customerInfo).toMatchObject({ name: jonas.name, email: jonas.email })
+      // The next number of this year's series, and the 21% VAT that is in the price.
+      expect(invoice.number).toMatch(/^INV-\d{4}-\d{4}$/)
+      expect(invoice.pricesIncludeTax).toBe(true)
+      const vat = Math.round(((booking.amount ?? 0) * 21) / 121)
+      expect(invoice.taxAmount).toBe(vat)
+      expect(invoice.taxBreakdown).toMatchObject([
+        {
+          taxCategory: 'standard',
+          rate: 21,
+          netAmount: (booking.amount ?? 0) - vat,
+          taxAmount: vat,
+        },
+      ])
 
       const paid = await settle(payment, 'instant-success')
       expect(paid.status).toBe('succeeded')
@@ -192,6 +211,53 @@ describe('Billing (payload-billing)', () => {
         .catch((error: unknown) => error)
       expect(again).toMatchObject({ status: 400 })
       expect((again as Error).message).toMatch(/already paid/)
+    })
+  })
+
+  describe('invoices', () => {
+    it('numbers the seeded invoices in the order of their dates', async () => {
+      const { docs } = await payload.find({
+        collection: 'invoices',
+        where: { demoData: { equals: true } },
+        sort: 'number',
+        limit: 100,
+        depth: 0,
+      })
+      expect(docs.length).toBeGreaterThan(3)
+      const dates = docs.map((invoice) => invoice.issuedAt as string)
+      expect(dates).toEqual([...dates].sort())
+      for (const invoice of docs) expect(invoice.number).toMatch(/^INV-\d{4}-\d{4}$/)
+    })
+
+    it('serves the PDF of an invoice to its member and to nobody else', async () => {
+      const { docs } = await payload.find({
+        collection: 'invoices',
+        where: { customer: { equals: mara.id } },
+        limit: 1,
+        depth: 0,
+      })
+      // Through Payload's router, as a browser asks: it answers what the handler throws.
+      const get = async (member?: User) => {
+        const token = member
+          ? (
+              await payload.login({
+                collection: 'users',
+                data: { email: member.email, password: 'kiln-member' },
+              })
+            ).token
+          : undefined
+        return handleEndpoints({
+          config: payload.config,
+          request: new Request(`http://localhost/api/invoices/${docs[0].id}/pdf`, {
+            headers: token ? { Authorization: `JWT ${token}` } : {},
+          }),
+        })
+      }
+      const own = await get(mara)
+      expect(own.status).toBe(200)
+      expect(own.headers.get('content-type')).toBe('application/pdf')
+      expect((await get(jonas)).status).toBe(404)
+      expect((await get()).status).toBe(403)
     })
   })
 

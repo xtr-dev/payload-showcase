@@ -104,6 +104,9 @@ export const VIEWER_COLLECTIONS: Record<string, ViewerRule> = {
 
   // Queued jobs hold their input: the email to send, the document a workflow step works on.
   'payload-jobs': 'none',
+  // The billing plugin's invoice number counters. Closed to every API caller by the plugin;
+  // nothing in the panel shows them.
+  'billing-sequences': 'none',
   'payload-kv': 'none',
   'payload-migrations': 'none',
   // Which document is being edited by whom. The panel reads it to show "locked by"; the viewer
@@ -322,6 +325,9 @@ export const VIEWER_ENDPOINTS = new Set([
   // the caller may read: the handler asks this collection's read access, which for the viewer
   // is "seeded events only" (src/analytics/results.ts).
   'experiment-events: get /results',
+  // The PDF of an invoice. The billing plugin reads the invoice with the collection's read
+  // access, which for the viewer is "seeded invoices only", and stores nothing.
+  'invoices: get /:id/pdf',
   // The viewer's own panel preferences, see VIEWER_COLLECTIONS.
   'payload-preferences: get /:key',
   'payload-preferences: post /:key',

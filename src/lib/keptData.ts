@@ -1,4 +1,9 @@
-import { redactProviderData } from '@xtr-dev/payload-billing'
+import {
+  linkRecordedPayments,
+  redactProviderData,
+  repairUnreadableInvoiceFigures,
+  trimInvoiceNumbers,
+} from '@xtr-dev/payload-billing'
 import { backfillProductDescriptionText } from '@xtr-dev/payload-ecommerce'
 import type { DataFromCollectionSlug, Payload, Where } from 'payload'
 
@@ -292,6 +297,15 @@ export const removeStudioContactFromStoredMail = async (payload: Payload): Promi
  *   src/plugins/billing.ts), nothing is left behind. A payment that failed before that left
  *   its invoice open and the member pending for good. `repairFailedMembershipCheckouts` does
  *   for those what the hook does today.
+ * - **Invoices and payments (billing 0.17).** The plugin's three upgrade steps, in the order its
+ *   upgrade guide runs them: `repairUnreadableInvoiceFigures` writes 0 into an invoice's tax or
+ *   discount that 0.16 stored empty or as "not a number", `trimInvoiceNumbers` takes the white
+ *   space off invoice numbers that were stored with it, and `linkRecordedPayments` points a
+ *   payment at the invoice that records it where 0.16 left that out. Each writes straight to
+ *   the database, runs no hooks and changes no total. The trimmed numbers have to be in place
+ *   before requests are served, which is why they run here. The plugin warns about pending
+ *   steps when it starts, which is before this runs, so the first start after the upgrade logs
+ *   those warnings once and then this function's line that they were done.
  * - **Tracking link in the "order shipped" email.** The seeded template printed the tracking
  *   number as text. Where the stored template still has exactly that line, it becomes the line
  *   that links the number to the carrier's page. A line an editor changed is left alone; the
@@ -311,6 +325,9 @@ export const upgradeKeptData = async (
   invoices: number
   members: number
   templates: number
+  invoiceFigures: number
+  invoiceNumbers: number
+  paymentLinks: number
 }> => {
   const changed = {
     products: 0,
@@ -320,6 +337,26 @@ export const upgradeKeptData = async (
     invoices: 0,
     members: 0,
     templates: 0,
+    invoiceFigures: 0,
+    invoiceNumbers: 0,
+    paymentLinks: 0,
+  }
+  try {
+    changed.invoiceFigures = await repairUnreadableInvoiceFigures.run(payload)
+    changed.invoiceNumbers = await trimInvoiceNumbers.run(payload)
+    changed.paymentLinks = await linkRecordedPayments.run(payload)
+    if (changed.invoiceFigures > 0 || changed.invoiceNumbers > 0 || changed.paymentLinks > 0) {
+      payload.logger.info(
+        `Data from an earlier version: wrote 0 into the empty or unreadable tax or discount of ` +
+          `${changed.invoiceFigures} invoice(s), trimmed the number of ${changed.invoiceNumbers} ` +
+          `invoice(s) and linked ${changed.paymentLinks} payment(s) to the invoice that records it.`,
+      )
+    }
+  } catch (error) {
+    payload.logger.error({
+      err: error,
+      msg: 'Could not run the upgrade steps of the billing plugin',
+    })
   }
   try {
     changed.products = (await backfillProductDescriptionText(payload)).updated

@@ -59,7 +59,9 @@ upgrade that adds or drops a column (billing 0.7 added `discount_amount` to invo
 0.8 dropped the `payments_rels` table when `payment.refunds` became a join, automation 0.8 added
 the nullable `run_as` columns to workflows and workflow runs, ecommerce 0.4 added
 `checkout_claimed_at` to carts, ecommerce 0.6 added `title` to `carts_items`, mailing 0.14
-dropped the `emails_rels` table when an email's `jobs` became a virtual field), or a change to
+dropped the `emails_rels` table when an email's `jobs` became a virtual field, billing 0.17 added
+the tables `billing_sequences`, `invoices_tax_breakdown` and `refunds_tax_breakdown` and columns
+on invoices, invoice lines, payments and refunds), or a change to
 the site's own fields (the site settings lost their `contact` group, three columns), therefore needs no
 step here; a deployment that keeps its database
 has to change the schema itself before the new build serves requests, because `next start` does
@@ -104,6 +106,9 @@ row count, because the rows may be the only copy of something: `fail` stops the 
 each one and, depending on `ON_SCHEMA_CHANGE`, stops the container (the default), reseeds from
 the template or starts anyway. So after an upgrade that changes the schema the container says
 what is missing instead of answering 500 on every page. See "Run with Docker" in the README.
+The tables that billing 0.17 added are such a difference: a volume kept from before it stops
+the container until it is reseeded (`ON_SCHEMA_CHANGE=reseed`) or the listed tables are added
+by hand.
 `tests/int/docker-data.int.spec.ts` runs the script against small hand-made databases.
 
 A column added this way is empty in the rows that were already there. Where the site needs a
@@ -118,8 +123,11 @@ texts an earlier seed wrote (`removeTownFromSeededTexts`); the photo keeps its f
 finishes the membership checkouts whose payment failed before
 the site cleaned up after such a payment (`repairFailedMembershipCheckouts`): the open invoice
 of a declined or cancelled membership payment becomes void, and a member who is still "pending
-payment" on a plan while every payment for it failed goes back to no membership. None of the
-steps changes anything in a database that is already up to date.
+payment" on a plan while every payment for it failed goes back to no membership. And it runs
+the three upgrade steps of billing 0.17 (`repairUnreadableInvoiceFigures`, `trimInvoiceNumbers`,
+`linkRecordedPayments`), which the plugin's upgrade guide puts in a migration: the site has no
+migrations, and this runs before the first request is answered, as the trimmed invoice numbers
+need. None of the steps changes anything in a database that is already up to date.
 
 The seed dates its data from the moment it runs, which in the image is the build. Each time
 `docker/prepare-data.mjs` copies the template, `docker/shift-dates.mjs` moves the dates in the
@@ -323,7 +331,8 @@ data. The automation seed therefore runs the studio digest once.
   pending booking → `beginBookingCheckout()` → redirect to the payment page.
 - Membership: `/membership/join/[plan]` → `joinMembership` → `beginMembershipCheckout()`.
 - Checkout (billing): `beginBookingCheckout()` / `beginMembershipCheckout()` create an open
-  invoice and a payment, then redirect to the provider (the test provider by default). The
+  invoice (its lines in the `standard` VAT category, with `pricesIncludeTax`, so the plugin
+  works out the 21% VAT in the price) and a payment, then redirect to the provider (the test provider by default). The
   provider returns the visitor to `/checkout/return?t={returnToken}`; a payments `afterChange`
   hook marks the booking paid (or activates the membership) and, on a full refund, refunded.
 - A membership payment that fails: checkout makes the member `pending` on the plan and stores

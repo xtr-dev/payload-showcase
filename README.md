@@ -67,7 +67,10 @@ repository that configures it.
 **[`@xtr-dev/payload-billing`](https://github.com/xtr-dev/payload-billing)**
 
 - Checkout for workshop bookings, memberships and shop orders, with payments, invoices and
-  refunds. A member finds their payments and invoices in My studio.
+  refunds. A member finds their payments and invoices in My studio, and downloads an invoice as
+  a PDF there.
+- Invoices are numbered one after another per calendar year (`INV-2026-0001`). Every price on
+  the site includes 21% VAT, which each invoice and its PDF show.
 - Payments go through the plugin's test provider, which simulates them: no money moves. With
   `MOLLIE_API_KEY` set, checkout goes through Mollie instead.
 - `STRIPE_SECRET_KEY` registers the Stripe provider and its webhook, so Stripe payments that

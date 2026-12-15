@@ -60,6 +60,9 @@ export default buildConfig({
     // SQLITE_SYNCHRONOUS=NORMAL stops syncing on every write (the log is synced at checkpoints):
     // faster, and a crash cannot corrupt the database, but a power cut can lose the last writes.
     wal: { synchronous: process.env.SQLITE_SYNCHRONOUS === 'NORMAL' ? 'NORMAL' : 'FULL' },
+    // How long a write waits, in milliseconds, while another program reads the file (a backup,
+    // `sqlite3` on the command line) instead of failing at once. The billing plugin asks for it.
+    busyTimeout: 20_000,
   }),
   sharp,
   // The site's own start-up work is the last plugin (`siteOnInit` in src/plugins/index.ts) and

@@ -128,6 +128,8 @@ export const BillingShowcase = async () => {
               'A shop invoice lists the items at their normal prices. A discount code appears as the invoice’s discount.',
               'A guest’s invoice carries the name and email they gave at checkout. A member’s invoice takes both from their account.',
               'Members see only their own payments and invoices.',
+              'Invoices are numbered one after another per year (INV-2026-0001). Prices include 21% VAT, and the plugin works out the VAT in each invoice from them.',
+              'An invoice in My studio has a PDF download. The plugin renders it for whoever may read the invoice.',
             ]}
           />
         </>
