@@ -28,7 +28,7 @@ import { AddressListCell as AddressListCell_8442af03cc3fb2889e04ee32939a8fc6 } f
 import { EmailPreview as EmailPreview_8442af03cc3fb2889e04ee32939a8fc6 } from '@xtr-dev/payload-mailing/client'
 import { EmailJobsCell as EmailJobsCell_8442af03cc3fb2889e04ee32939a8fc6 } from '@xtr-dev/payload-mailing/client'
 import { EmailJobsField as EmailJobsField_8442af03cc3fb2889e04ee32939a8fc6 } from '@xtr-dev/payload-mailing/client'
-import { RefundOrderButton as RefundOrderButton_ebd03a2bf69e0365abae7f8fc88a2acb } from '@/components/shop/RefundOrderButton'
+import { RefundOrderButton as RefundOrderButton_a84b0374276f0d1a2a6a5a3c26d3f9a9 } from '@xtr-dev/payload-ecommerce/billing/client'
 import { WebhookSecretField as WebhookSecretField_6f365a93b6cb4b34ad564b391e21db6f } from '@xtr-dev/payload-automation/client'
 import { ReadOnlyBanner as ReadOnlyBanner_6f365a93b6cb4b34ad564b391e21db6f } from '@xtr-dev/payload-automation/client'
 import { StatusCell as StatusCell_6f365a93b6cb4b34ad564b391e21db6f } from '@xtr-dev/payload-automation/client'
@@ -72,7 +72,7 @@ export const importMap = {
   "@xtr-dev/payload-mailing/client#EmailPreview": EmailPreview_8442af03cc3fb2889e04ee32939a8fc6,
   "@xtr-dev/payload-mailing/client#EmailJobsCell": EmailJobsCell_8442af03cc3fb2889e04ee32939a8fc6,
   "@xtr-dev/payload-mailing/client#EmailJobsField": EmailJobsField_8442af03cc3fb2889e04ee32939a8fc6,
-  "@/components/shop/RefundOrderButton#RefundOrderButton": RefundOrderButton_ebd03a2bf69e0365abae7f8fc88a2acb,
+  "@xtr-dev/payload-ecommerce/billing/client#RefundOrderButton": RefundOrderButton_a84b0374276f0d1a2a6a5a3c26d3f9a9,
   "@xtr-dev/payload-automation/client#WebhookSecretField": WebhookSecretField_6f365a93b6cb4b34ad564b391e21db6f,
   "@xtr-dev/payload-automation/client#ReadOnlyBanner": ReadOnlyBanner_6f365a93b6cb4b34ad564b391e21db6f,
   "@xtr-dev/payload-automation/client#StatusCell": StatusCell_6f365a93b6cb4b34ad564b391e21db6f,
