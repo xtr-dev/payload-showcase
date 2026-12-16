@@ -114,6 +114,7 @@ export const MailingShowcase = async () => {
               'Seven templates: booking confirmation, class reminder, welcome email, newsletter, newsletter confirmation, shop order confirmation and order shipped.',
               'The templates are written in Liquid, with variables, filters and conditionals, and share one Kiln & Co. layout.',
               'Staff edit a template as rich text in the admin panel and see a live preview filled with sample variables.',
+              'The code declares the variables it sends to each template. A send that misses one is refused, and the template editor warns when a template uses a variable the code does not send.',
               'A class reminder is scheduled for 24 hours before the session. The seed schedules one newsletter for the 1st of next month.',
               'The newsletter confirmation skips the job queue and is sent at once, with processImmediately.',
               'The link in a shop order email contains a secret that opens the order. It is a send-time variable: the email is stored with a placeholder in its place, and the plugin asks the site for the secret each time it sends the message, so staff who read the emails collection never see it.',

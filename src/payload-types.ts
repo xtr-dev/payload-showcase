@@ -1171,7 +1171,7 @@ export interface EmailTemplate {
     [k: string]: unknown;
   };
   /**
-   * Declare the variables this template expects. Variables marked Required must be supplied with a non-empty value when sending, otherwise the send is rejected before any email is queued. Leave empty to accept any variables.
+   * Declare the variables this template expects. Variables marked Required must be supplied with a non-empty value when sending, otherwise the send is rejected before any email is queued. Leave empty to accept any variables. For a slug that has variables from code, this list is read-only and not used.
    */
   variables?:
     | {

@@ -104,9 +104,19 @@ test.describe('the viewer in the admin panel', () => {
     const { docs } = (await res.json()) as { docs: Array<{ id: number }> }
     const failed: string[] = []
     page.on('response', (response) => {
-      if (response.status() >= 400) failed.push(`${response.status()} ${response.url()}`)
+      // The mailing plugin's "Variables from code" panel asks this endpoint to check the
+      // template, and it refuses a user who cannot edit templates. The panel expects that
+      // answer and shows the variables without the check, so it is not a failure here.
+      const viewerRefusal =
+        response.status() === 403 &&
+        new URL(response.url()).pathname === '/api/mailing/check-template-variables'
+      if (response.status() >= 400 && !viewerRefusal) {
+        failed.push(`${response.status()} ${response.url()}`)
+      }
     })
     await page.goto(`/admin/collections/email-templates/${docs[0].id}`)
+    // The panel lists the variables from code (TEMPLATE_SCHEMAS in src/lib/mailing.ts).
+    await expect(page.getByRole('heading', { name: 'Variables from code' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Preview' })).toBeVisible()
     // The mailing plugin's note for a user who reads templates and cannot edit them.
     await expect(

@@ -25,6 +25,7 @@ import { BoldFeatureClient as BoldFeatureClient_e70f5e05f09f93e00b997edb1ef0c864
 import { ItalicFeatureClient as ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864 } from '@payloadcms/richtext-lexical/client'
 import { RefundBookingButton as RefundBookingButton_2c250197aaef497d637a5f2834208d3d } from '@/components/billing/RefundBookingButton'
 import { EmailPreview as EmailPreview_26ff0c3c8c64756354667624f7216f27 } from '@/components/admin/EmailPreview'
+import { TemplateVariableSchema as TemplateVariableSchema_8442af03cc3fb2889e04ee32939a8fc6 } from '@xtr-dev/payload-mailing/client'
 import { TemplatePreview as TemplatePreview_8442af03cc3fb2889e04ee32939a8fc6 } from '@xtr-dev/payload-mailing/client'
 import { AddressListCell as AddressListCell_8442af03cc3fb2889e04ee32939a8fc6 } from '@xtr-dev/payload-mailing/client'
 import { EmailPreview as EmailPreview_8442af03cc3fb2889e04ee32939a8fc6 } from '@xtr-dev/payload-mailing/client'
@@ -71,6 +72,7 @@ export const importMap = {
   "@payloadcms/richtext-lexical/client#ItalicFeatureClient": ItalicFeatureClient_e70f5e05f09f93e00b997edb1ef0c864,
   "@/components/billing/RefundBookingButton#RefundBookingButton": RefundBookingButton_2c250197aaef497d637a5f2834208d3d,
   "@/components/admin/EmailPreview#EmailPreview": EmailPreview_26ff0c3c8c64756354667624f7216f27,
+  "@xtr-dev/payload-mailing/client#TemplateVariableSchema": TemplateVariableSchema_8442af03cc3fb2889e04ee32939a8fc6,
   "@xtr-dev/payload-mailing/client#TemplatePreview": TemplatePreview_8442af03cc3fb2889e04ee32939a8fc6,
   "@xtr-dev/payload-mailing/client#AddressListCell": AddressListCell_8442af03cc3fb2889e04ee32939a8fc6,
   "@xtr-dev/payload-mailing/client#EmailPreview": EmailPreview_8442af03cc3fb2889e04ee32939a8fc6,
