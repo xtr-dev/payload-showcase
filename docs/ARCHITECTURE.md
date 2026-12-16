@@ -352,12 +352,13 @@ data. The automation seed therefore runs the studio digest once.
   of a related document the user may not read in full. A request with such a `where` answers 400
   where it answered an empty list before. The site's own pages make no such query.
 - **Cost.** A visitor who is not signed in pays nothing, and the admin passes before any query.
-  For everybody else a request reads the user's grants (one query on `permission-grants`) when
-  Payload authenticates the user, once more for the first access check of the plugin, and once
-  more for each related collection that is filled in behind such a check. A member's list of
-  workshops went from 3 database reads to 5, and their bookings with relations from 7 to 11,
-  about 2 ms more on SQLite. The plugin's reference says once per request; the difference is
-  with the plugin and not with this site.
+  For everybody else a request reads the user's grants once (one query on `permission-grants`),
+  when Payload authenticates the user, and every check of the request uses that answer. A
+  member's list of workshops went from 3 database reads to 4, and their bookings with relations
+  from 7 to 8. The instructor's bookings list takes 9 reads: the same 8 and one for the
+  bookings behind the read access of users. That access passes the request on to its query,
+  so the query shares the grants the request has read. Keep that in any access function that
+  queries with the Local API.
 - **`req.user`.** Payload's default `auth.depth` stays, so `req.user.membershipPlan` is filled
   in as before. The plugin adds `roles`, `capabilities` and a computed `permissions` field to
   the user. The plugin's DESIGN.md describes two cases in which Payload never answers a read of
