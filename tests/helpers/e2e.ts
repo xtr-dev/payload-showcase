@@ -6,6 +6,7 @@ export const USERS = {
   mara: { email: 'mara@kiln.test', password: 'kiln-member', firstName: 'Mara' },
   jonas: { email: 'jonas@kiln.test', password: 'kiln-member', firstName: 'Jonas' },
   viewer: { email: 'viewer@kiln.test', password: 'kiln-viewer', firstName: 'Pim' },
+  noor: { email: 'noor@kiln.test', password: 'kiln-instructor', firstName: 'Noor' },
 }
 
 /**

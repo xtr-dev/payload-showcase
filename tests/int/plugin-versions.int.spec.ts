@@ -10,7 +10,15 @@ import { installedPluginVersions } from '../../scripts/installed-plugins.mjs'
  * the version that is installed. tests/e2e/site.e2e.spec.ts checks the rendered page.
  */
 
-const PLUGINS = ['automation', 'billing', 'ecommerce', 'feature-flags', 'mailing', 'notifications']
+const PLUGINS = [
+  'automation',
+  'billing',
+  'ecommerce',
+  'feature-flags',
+  'mailing',
+  'notifications',
+  'permissions',
+]
 
 /** The version pnpm-lock.yaml resolved for a direct dependency of the site. */
 const lockedVersion = (name: string): string => {

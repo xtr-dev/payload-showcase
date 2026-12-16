@@ -9,6 +9,8 @@ export interface SeedContext {
   /** The read-only demo account for the admin panel. */
   viewer: User
   members: User[]
+  /** The demo account of an instructor: staff, with a grant for each workshop she teaches. */
+  instructor: User
   workshops: Workshop[]
   sessions: Session[]
   bookings: Booking[]

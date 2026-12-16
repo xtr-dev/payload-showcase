@@ -11,7 +11,7 @@ export type DemoAccount = {
   name: string
   email: string
   password: string
-  role: 'admin' | 'viewer' | 'member'
+  role: 'admin' | 'viewer' | 'staff' | 'member'
   /** What the account is, after the name in the dropdown: "Mara Visser, member". */
   kind: string
   /** One line on what the seed gives this account, shown under the picker. */
@@ -22,6 +22,7 @@ export type DemoAccount = {
 const KIND: Record<DemoAccount['role'], string> = {
   member: 'member',
   viewer: 'admin panel, read-only',
+  staff: 'instructor, admin panel',
   admin: 'admin',
 }
 
@@ -34,6 +35,8 @@ const ABOUT: Record<string, string> = {
     'Runs the studio. Signs in to the Payload admin panel, where the workshops, orders, emails, feature flags and workflows are managed.',
   [SEED_USERS.viewer.email]:
     'Does the studio’s books. Signs in to the Payload admin panel to look at the workshops, orders, emails, feature flags and workflows of the demo data, and cannot change anything.',
+  [SEED_USERS.instructor.email]:
+    'Teaches two workshops. Signs in to the Payload admin panel, where she edits those two as drafts and sees their bookings, and no other workshop’s.',
   [SEED_USERS.members[0].email]:
     'Has an active Studio Member membership, two bookings (one still to pay), unread notifications and a newsletter subscription.',
   [SEED_USERS.members[1].email]:
@@ -60,19 +63,23 @@ export const adminLoginIsPublic = (env: Env = process.env): boolean =>
 
 /**
  * Returns the seeded accounts the picker may offer: none when the picker is off, otherwise the
- * members, the read-only viewer, and last the admin while its login is public.
+ * members, the instructor, the read-only viewer, and last the admin while its login is public.
  */
 export const configuredDemoAccounts = (env: Env = process.env): DemoAccount[] => {
   if (!demoPickerEnabled(env)) return []
   const seeded = [
     ...SEED_USERS.members,
+    SEED_USERS.instructor,
     SEED_USERS.viewer,
     ...(adminLoginIsPublic(env) ? [SEED_USERS.admin] : []),
   ]
-  return seeded.map((user) => ({
-    ...user,
-    kind: KIND[user.role],
-    about: ABOUT[user.email] ?? '',
+  return seeded.map(({ name, email, password, role }) => ({
+    name,
+    email,
+    password,
+    role,
+    kind: KIND[role],
+    about: ABOUT[email] ?? '',
   }))
 }
 

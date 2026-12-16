@@ -96,6 +96,8 @@ export interface Config {
     'automation-steps': AutomationStep;
     workflows: Workflow;
     'workflow-runs': WorkflowRun;
+    roles: Role;
+    'permission-grants': PermissionGrant;
     'payload-kv': PayloadKv;
     'payload-jobs': PayloadJob;
     'payload-locked-documents': PayloadLockedDocument;
@@ -137,6 +139,8 @@ export interface Config {
     'automation-steps': AutomationStepsSelect<false> | AutomationStepsSelect<true>;
     workflows: WorkflowsSelect<false> | WorkflowsSelect<true>;
     'workflow-runs': WorkflowRunsSelect<false> | WorkflowRunsSelect<true>;
+    roles: RolesSelect<false> | RolesSelect<true>;
+    'permission-grants': PermissionGrantsSelect<false> | PermissionGrantsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-jobs': PayloadJobsSelect<false> | PayloadJobsSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
@@ -209,7 +213,7 @@ export interface UserAuthOperations {
 export interface User {
   id: number;
   name: string;
-  role: 'admin' | 'viewer' | 'member';
+  role: 'admin' | 'viewer' | 'staff' | 'member';
   membershipPlan?: (number | null) | MembershipPlan;
   membershipStatus?: ('none' | 'pending' | 'active' | 'cancelled') | null;
   membershipRenewsAt?: string | null;
@@ -217,6 +221,23 @@ export interface User {
    * Receives the monthly studio newsletter.
    */
   newsletter?: boolean | null;
+  /**
+   * Roles this user holds everywhere.
+   */
+  roles?: (number | Role)[] | null;
+  /**
+   * Capabilities this user holds everywhere, besides those of the roles.
+   */
+  capabilities?: string[] | null;
+  permissions?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   /**
    * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
    */
@@ -261,6 +282,29 @@ export interface MembershipPlan {
       }[]
     | null;
   highlighted?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "roles".
+ */
+export interface Role {
+  id: number;
+  /**
+   * A stable identifier that code refers to.
+   */
+  key: string;
+  label: string;
+  description?: string | null;
+  /**
+   * What every holder of this role may do. "*" is everything.
+   */
+  capabilities?: string[] | null;
+  /**
+   * Declared in code. A system role cannot be deleted and keeps its key.
+   */
+  system?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -2243,6 +2287,43 @@ export interface StudioLog {
   createdAt: string;
 }
 /**
+ * What a user or group may do within one scope, which is one document. Roles that count everywhere are on the user.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "permission-grants".
+ */
+export interface PermissionGrant {
+  id: number;
+  /**
+   * Who holds the grant: a user, or a group whose members all hold it.
+   */
+  holder: {
+    relationTo: 'users';
+    value: number | User;
+  };
+  /**
+   * Where the grant counts: the one document it is limited to.
+   */
+  scope: {
+    relationTo: 'workshops';
+    value: number | Workshop;
+  };
+  /**
+   * Roles held within the scope.
+   */
+  roles?: (number | Role)[] | null;
+  /**
+   * Capabilities held within the scope, besides those of the roles.
+   */
+  capabilities?: string[] | null;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
  * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "payload-kv".
  */
@@ -2381,6 +2462,14 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'workflow-runs';
         value: number | WorkflowRun;
+      } | null)
+    | ({
+        relationTo: 'roles';
+        value: number | Role;
+      } | null)
+    | ({
+        relationTo: 'permission-grants';
+        value: number | PermissionGrant;
       } | null);
   globalSlug?: string | null;
   user: {
@@ -2435,6 +2524,9 @@ export interface UsersSelect<T extends boolean = true> {
   membershipStatus?: T;
   membershipRenewsAt?: T;
   newsletter?: T;
+  roles?: T;
+  capabilities?: T;
+  permissions?: T;
   demoData?: T;
   updatedAt?: T;
   createdAt?: T;
@@ -3183,6 +3275,32 @@ export interface WorkflowRunsSelect<T extends boolean = true> {
         data?: T;
         id?: T;
       };
+  demoData?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "roles_select".
+ */
+export interface RolesSelect<T extends boolean = true> {
+  key?: T;
+  label?: T;
+  description?: T;
+  capabilities?: T;
+  system?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "permission-grants_select".
+ */
+export interface PermissionGrantsSelect<T extends boolean = true> {
+  holder?: T;
+  scope?: T;
+  roles?: T;
+  capabilities?: T;
   demoData?: T;
   updatedAt?: T;
   createdAt?: T;

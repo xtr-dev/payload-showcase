@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation'
 
+import { isStaffUser } from '@/access'
 import { getCurrentUser, refuseViewer, VIEWER_REFUSAL } from '@/lib/auth'
 import { beginBookingCheckout } from '@/lib/checkout'
 import { getPayloadClient } from '@/lib/payload'
@@ -22,6 +23,11 @@ export async function reserveSeat(
   const sessionId = Number(formData.get('sessionId'))
   const user = await getCurrentUser()
   if (!user) redirect(`/login?next=${encodeURIComponent(`/book/${sessionId}`)}`)
+  // The bookings collection refuses staff (see its create access). Said here in words, where
+  // the collection would answer that the action is not allowed.
+  if (isStaffUser(user)) {
+    return { error: 'A staff account does not book workshops. Sign in as a member to book one.' }
+  }
 
   const payload = await getPayloadClient()
   let redirectTo: string

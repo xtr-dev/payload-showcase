@@ -353,6 +353,8 @@ describe('endpoints', () => {
       'payload-preferences: get /:key',
       'payload-preferences: post /:key',
       'root: get /access',
+      // The caller's own capabilities, from the permissions plugin. The viewer holds none.
+      'root: get /permissions/me',
       'root: post /mailing/preview-template',
     ])
   })

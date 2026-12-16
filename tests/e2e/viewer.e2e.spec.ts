@@ -90,7 +90,8 @@ test.describe('the viewer in the admin panel', () => {
   test('sees the seeded members and no visitor’s account in the users list', async ({ page }) => {
     await page.goto('/admin/collections/users?limit=100')
     const rows = page.locator('table tbody tr')
-    await expect(rows).toHaveCount(4)
+    // The admin, the two members, the instructor and the viewer itself.
+    await expect(rows).toHaveCount(5)
     await expect(page.locator('table')).toContainText('mara@kiln.test')
     // Other tests register members on this server all the time; none of them is listed.
     await expect(page.locator('table')).not.toContainText('e2e-')

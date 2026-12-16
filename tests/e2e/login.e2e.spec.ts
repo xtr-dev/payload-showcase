@@ -14,6 +14,7 @@ test.describe('demo account picker', () => {
     await expect(picker.getByRole('option')).toHaveText([
       'Mara Visser, member',
       'Jonas de Wit, member',
+      'Noor Hendriks, instructor, admin panel',
       'Pim Jansen, admin panel, read-only',
       'Ilse Bakker, admin',
     ])
@@ -23,6 +24,9 @@ test.describe('demo account picker', () => {
     await picker.selectOption({ label: 'Jonas de Wit, member' })
     await expect(picker).toHaveAccessibleDescription(/one paid booking and no membership/)
     await expect(page.getByRole('button', { name: 'Sign in as Jonas' })).toBeVisible()
+
+    await picker.selectOption({ label: 'Noor Hendriks, instructor, admin panel' })
+    await expect(picker).toHaveAccessibleDescription(/Teaches two workshops/)
 
     await picker.selectOption({ label: 'Pim Jansen, admin panel, read-only' })
     await expect(picker).toHaveAccessibleDescription(/cannot change anything/)
@@ -100,12 +104,28 @@ test.describe('demo account picker', () => {
     await expect(page.getByRole('link', { name: 'Workflows' }).first()).toBeVisible()
   })
 
+  test('takes the instructor to the admin panel from a link that names her account', async ({
+    page,
+  }) => {
+    // The only test that logs the instructor in on the login page (see createSeededSessions).
+    await page.goto(`/login?account=${encodeURIComponent(USERS.noor.email)}`)
+    await expect(page.getByLabel('Demo account')).toHaveValue(USERS.noor.email)
+    await page.getByRole('button', { name: 'Sign in as Noor' }).click()
+    await page.waitForURL(/\/admin$/)
+    await expect(page.getByTestId('staff-notice')).toContainText('Instructor demo account')
+
+    await page.goto('/account')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back, Noor')
+    await expect(page.getByRole('link', { name: 'Admin panel' })).toBeVisible()
+  })
+
   test('shows the viewer’s login on the admin panel’s own login screen, and the admin’s while it is public', async ({
     page,
   }) => {
     await page.goto('/admin/login')
     const hint = page.getByTestId('demo-login-hint')
     await expect(hint).toContainText('viewer@kiln.test and password kiln-viewer')
+    await expect(hint).toContainText('noor@kiln.test and password kiln-instructor')
     await expect(hint).toContainText('admin@kiln.test and password kiln-admin')
   })
 })

@@ -2,7 +2,7 @@
 
 **Kiln & Co.** is a fictional ceramics studio by the sea. It sells seats in pottery workshops,
 studio memberships and, in its shop, the pots themselves. Members get an account area, which the
-site calls My studio. The site is a working demo of the six [xtr-dev](https://github.com/xtr-dev)
+site calls My studio. The site is a working demo of the seven [xtr-dev](https://github.com/xtr-dev)
 plugins for [Payload CMS](https://payloadcms.com): each plugin powers a real feature instead of a
 toy example.
 
@@ -170,32 +170,49 @@ panel an admin sees every run in full and builds workflows of their own.
 - An admin refunds an order with a button in the order's sidebar in the admin panel. The stock
   and the use of the discount code go back.
 
+**[`@xtr-dev/payload-permissions`](https://github.com/xtr-dev/payload-permissions)**
+
+- Roles for studio staff. A capability is a name such as `bookings:read`, defined in code
+  (`src/permissions.ts`). A role is a document that lists capabilities, and an admin edits it in
+  the admin panel under Roles.
+- A grant gives a user a role in one workshop. The seed gives the instructor, Noor Hendriks, the
+  Instructor role in the two workshops she teaches. In the admin panel she sees the bookings of
+  those two workshops and who made them, and no other booking.
+- She edits her two workshops and saves her changes as drafts. Publishing needs the capability
+  `workshops:publish`, which the Instructor role does not hold, so the public page stays as it
+  was. She reads the other workshops as every visitor does.
+- The Shop role lets a member of staff run the shop: products, discount codes, orders and
+  refunds. No demo account holds it, because its holder reads every visitor's orders.
+- The admin passes every check, and members and the viewer are as they were. `/showcase#permissions`
+  lists the roles and the grants as the database has them.
+
 ## Demo logins
 
-The seed creates four accounts. Their passwords are public, so treat a site that has them as a
+The seed creates five accounts. Their passwords are public, so treat a site that has them as a
 demo. `pnpm seed` refuses to run when `NODE_ENV=production`.
 
-| Role   | Name         | Email              | Password      | In the demo data                                                                                           |
-| ------ | ------------ | ------------------ | ------------- | ---------------------------------------------------------------------------------------------------------- |
-| Member | Mara Visser  | `mara@kiln.test`   | `kiln-member` | An active Studio Member membership, two bookings (one still to pay), unread notifications, the newsletter. |
-| Member | Jonas de Wit | `jonas@kiln.test`  | `kiln-member` | One paid booking, after a card payment that was declined. No membership.                                   |
-| Viewer | Pim Jansen   | `viewer@kiln.test` | `kiln-viewer` | Read-only access to the admin panel at `/admin`.                                                           |
-| Admin  | Ilse Bakker  | `admin@kiln.test`  | `kiln-admin`  | Full access to the admin panel. [Running a public demo](#running-a-public-demo) replaces this password.    |
+| Role   | Name          | Email              | Password          | In the demo data                                                                                                |
+| ------ | ------------- | ------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------- |
+| Staff  | Noor Hendriks | `noor@kiln.test`   | `kiln-instructor` | The Instructor role in two workshops. Opens the admin panel at `/admin` for those workshops and their bookings. |
+| Member | Mara Visser   | `mara@kiln.test`   | `kiln-member`     | An active Studio Member membership, two bookings (one still to pay), unread notifications, the newsletter.      |
+| Member | Jonas de Wit  | `jonas@kiln.test`  | `kiln-member`     | One paid booking, after a card payment that was declined. No membership.                                        |
+| Viewer | Pim Jansen    | `viewer@kiln.test` | `kiln-viewer`     | Read-only access to the admin panel at `/admin`.                                                                |
+| Admin  | Ilse Bakker   | `admin@kiln.test`  | `kiln-admin`      | Full access to the admin panel. [Running a public demo](#running-a-public-demo) replaces this password.         |
 
 Nobody has to type these. `/login` shows the demo account picker: a dropdown of the accounts and
 a "Sign in as" button, which logs in through Payload's normal login endpoint with the account's
-password from the table. A member then lands in My studio, and the viewer and the admin in the
-admin panel. A visitor whom another page sent to `/login` goes back to that page instead.
+password from the table. A member then lands in My studio, and the instructor, the viewer and the
+admin in the admin panel. A visitor whom another page sent to `/login` goes back to that page instead.
 
 The picker also links to the email and password form ("Sign in with another account",
 `/login?form=manual`) and to `/register` ("create your own"). Registering is part of the demo: it
 sends the welcome email, which appears on `/mailbox`.
 
-The admin panel's own login screen at `/admin/login` shows the viewer's email and password above
-its form. It shows the admin's too, until one of the
+The admin panel's own login screen at `/admin/login` shows the email and password of the viewer
+and of the instructor above its form. It shows the admin's too, until one of the
 [demo login variables](#demo-login-variables) takes the admin out.
 
-The members and the viewer are shared by everyone who visits the demo. Nobody who is signed in as
+The members, the instructor and the viewer are shared by everyone who visits the demo. Nobody who is signed in as
 one of them can change its name, email or password, "forgot password" is refused for these
 accounts, and wrong passwords do not lock them. An account a visitor registers is their own and
 has none of these three limits. No visitor can delete an account, their own included: only an

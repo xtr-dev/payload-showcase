@@ -45,19 +45,22 @@ const useHydrated = () =>
  * Sign-in for the demo: the visitor chooses one of the seeded accounts and is logged in through
  * Payload's login endpoint with that account's seeded password, as if they had typed it.
  *
- * `next` is where members go afterwards and `adminNext` where the admin and the read-only viewer
- * go, whose work is in the admin panel. `manualHref` leads
+ * `next` is where members go afterwards and `adminNext` where the admin, the instructor and the
+ * read-only viewer go, whose work is in the admin panel. `initial` is the email of the account
+ * the dropdown starts on, when a link asked for one. `manualHref` leads
  * to the email and password form, for accounts a visitor registered and for a deployment where a
  * seeded password no longer works.
  */
 export const DemoAccountPicker = ({
   accounts,
+  initial,
   next,
   adminNext,
   manualHref,
   registerHref,
 }: {
   accounts: DemoAccount[]
+  initial?: string
   next: string
   adminNext: string
   manualHref: string
@@ -65,7 +68,9 @@ export const DemoAccountPicker = ({
 }) => {
   const router = useRouter()
   const hydrated = useHydrated()
-  const [email, setEmail] = useState(accounts[0].email)
+  const [email, setEmail] = useState(
+    (accounts.find((a) => a.email === initial) ?? accounts[0]).email,
+  )
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const account = accounts.find((a) => a.email === email) ?? accounts[0]

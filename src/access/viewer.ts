@@ -81,6 +81,8 @@ export const VIEWER_COLLECTIONS: Record<string, ViewerRule> = {
   workflows: 'all',
   'automation-triggers': 'all',
   'automation-steps': 'all',
+  // The staff roles of the permissions plugin: what each one allows.
+  roles: 'all',
 
   // Names, email addresses, addresses, and everything the site derives from them.
   users: 'demo',
@@ -95,6 +97,8 @@ export const VIEWER_COLLECTIONS: Record<string, ViewerRule> = {
   'mail-outbox': 'demo',
   notifications: 'demo',
   'notification-reads': 'demo',
+  // Who holds a staff role in which workshop: a grant names a user.
+  'permission-grants': 'demo',
   'channel-subscriptions': 'demo',
   'push-subscriptions': 'demo',
   // One row per visitor cookie and event.
@@ -247,6 +251,18 @@ export const markDemoData = async (
 
 const onlyDemoData: Where = { [DEMO_DATA_FIELD]: { equals: true } }
 
+/**
+ * Limits a collection's read access to the demo data for an account that visitors share: one the
+ * seed made, other than the admin (`isSharedDemoAccount` in src/collections/Users.ts says the
+ * same). Everybody else gets `true`. Combine it with the rule that lets staff read a collection
+ * that holds what visitors enter, so that the shared instructor account does not show one
+ * visitor what another one typed in.
+ */
+export const onlyDemoDataForSharedAccounts: Access = ({ req }) => {
+  const user = getUser(req) as ({ [DEMO_DATA_FIELD]?: boolean | null } & { role?: string }) | null
+  return user?.[DEMO_DATA_FIELD] === true && user.role !== 'admin' ? onlyDemoData : true
+}
+
 const viewerRead = (rule: ViewerRule | undefined): boolean | Where =>
   rule === 'all' ? true : rule === 'demo' ? onlyDemoData : false
 
@@ -332,6 +348,8 @@ export const VIEWER_ENDPOINTS = new Set([
   'payload-preferences: get /:key',
   'payload-preferences: post /:key',
   'payload-preferences: delete /:key',
+  // The permissions plugin's answer to "what may I do": the capabilities of the caller.
+  'root: get /permissions/me',
   // The mailing plugin's preview on a template's page in the panel. For a user who may read
   // templates and not edit them, which the viewer is, the plugin renders the saved template
   // named by `id`, read with that user's access, with the template's saved sample variables. It

@@ -12,6 +12,8 @@ export const metadata: Metadata = { title: 'Sign in' }
 /**
  * The sign-in page. On a demo it shows the account picker, and `?form=manual` the email and
  * password form; with the picker off (see src/lib/demoAccounts.ts) it is the form only.
+ * `?account=<email>` opens the picker with that demo account chosen, for a link on the site that
+ * says "sign in as" somebody.
  */
 export default async function LoginPage({
   searchParams,
@@ -36,7 +38,7 @@ export default async function LoginPage({
     )
   }
 
-  // The admin's and the read-only viewer's work is in the admin panel, so that is where the
+  // The work of the admin, the instructor and the read-only viewer is in the admin panel, so that is where the
   // picker sends them, unless the visitor was on their way to a page that asked them to sign in
   // first.
   const cameFromAPage = safeNext(params.next, '') !== ''
@@ -47,6 +49,7 @@ export default async function LoginPage({
     >
       <DemoAccountPicker
         accounts={accounts}
+        initial={typeof params.account === 'string' ? params.account : undefined}
         next={next}
         adminNext={cameFromAPage ? next : '/admin'}
         manualHref={`/login?form=manual&${query}`}

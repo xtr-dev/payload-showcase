@@ -256,6 +256,7 @@ describe('the admin password from ADMIN_PASSWORD', () => {
     expect(configuredDemoAccounts({}).map((a) => a.role)).toEqual([
       'member',
       'member',
+      'staff',
       'viewer',
       'admin',
     ])
@@ -315,6 +316,7 @@ describe('the admin password from ADMIN_PASSWORD', () => {
     expect(accounts.map((a) => `${a.name}, ${a.kind}`)).toEqual([
       'Mara Visser, member',
       'Jonas de Wit, member',
+      'Noor Hendriks, instructor, admin panel',
       'Pim Jansen, admin panel, read-only',
     ])
     expect(JSON.stringify(accounts)).not.toContain(PUBLIC_ADMIN.password)
@@ -324,7 +326,7 @@ describe('the admin password from ADMIN_PASSWORD', () => {
       (await getDemoAccounts(payload, { ...env, DEMO_LOGIN_PICKER_ADMIN: 'true' })).map(
         (a) => a.role,
       ),
-    ).toEqual(['member', 'member', 'viewer'])
+    ).toEqual(['member', 'member', 'staff', 'viewer'])
     expect(await getDemoAccounts(payload, { ...env, DEMO_LOGIN_PICKER: 'false' })).toEqual([])
   })
 

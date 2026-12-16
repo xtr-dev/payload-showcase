@@ -4,6 +4,8 @@ import { slugify } from '@/hooks/slugify'
 import { richText } from '@/lib/richtext'
 import type { Booking, Session, Workshop } from '@/payload-types'
 
+import { perms, STAFF_ROLES } from '@/permissions'
+
 import { MEMBERSHIP_PLANS, SEED_USERS, TESTIMONIALS, WORKSHOPS } from './data'
 import { uploadPhoto } from './media'
 import type { SeedContext } from './types'
@@ -51,7 +53,7 @@ export const FORMER_TOWN_TEXTS = {
 } as const
 
 export const seedCore = async (payload: Payload): Promise<SeedContext> => {
-  // The order in which the four accounts are made decides their ids, and a member's id decides
+  // The order in which the first four accounts are made decides their ids, and a member's id decides
   // whether they are inside the 50% rollout of `new-booking-flow`: the feature-flags plugin
   // hashes the flag's name with the id. In this order the first member (id 2) is inside it and
   // the second (id 3) is not, so the two demo logins show one booking form each.
@@ -92,6 +94,10 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
   }
 
   const viewer = await payload.create({ collection: 'users', data: { ...SEED_USERS.viewer } })
+
+  // After the other accounts, so that their ids stay what the comment above relies on.
+  const { teaches, ...instructorAccount } = SEED_USERS.instructor
+  const instructor = await payload.create({ collection: 'users', data: instructorAccount })
 
   const workshops: Workshop[] = []
   const sessions: Session[] = []
@@ -152,6 +158,46 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
       _status: 'draft',
     },
   })
+
+  // The staff roles exist since the server started (src/plugins/permissions.ts). An admin may
+  // have changed them in the panel since, and a seed brings the demo back to a known state.
+  const roles = new Map<string, number>()
+  for (const role of STAFF_ROLES) {
+    const { docs } = await payload.find({
+      collection: 'roles',
+      where: { key: { equals: role.key } },
+      depth: 0,
+      limit: 1,
+    })
+    if (!docs[0]) throw new Error(`The role "${role.key}" does not exist. Restart the server.`)
+    await payload.update({
+      collection: 'roles',
+      id: docs[0].id,
+      data: {
+        label: role.label,
+        description: role.description,
+        capabilities: [...role.capabilities],
+      },
+    })
+    roles.set(role.key, docs[0].id)
+  }
+  // Roles are kept in memory for a few seconds. The grants below should count at once.
+  perms.invalidateRoles(payload)
+
+  // One grant per workshop the instructor teaches: the Instructor role within that workshop.
+  // The grants of an earlier seed went with the accounts and workshops that `resetCore` deleted.
+  for (const title of teaches) {
+    const workshop = workshops.find((w) => w.title === title)
+    if (!workshop) throw new Error(`The instructor teaches "${title}", which is not a workshop.`)
+    await payload.create({
+      collection: 'permission-grants',
+      data: {
+        holder: { relationTo: 'users', value: instructor.id },
+        scope: { relationTo: 'workshops', value: workshop.id },
+        roles: [roles.get('instructor')!],
+      },
+    })
+  }
 
   const sessionOf = (workshopIndex: number, n = 0) => sessionsByWorkshop[workshopIndex][n]
 
@@ -232,5 +278,5 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
     },
   })
 
-  return { admin, viewer, members, workshops, sessions, bookings, plans }
+  return { admin, viewer, members, instructor, workshops, sessions, bookings, plans }
 }

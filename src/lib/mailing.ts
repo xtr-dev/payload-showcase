@@ -4,6 +4,7 @@ import type { Payload, Where } from 'payload'
 import type { Booking, Email, Session, User, Workshop } from '@/payload-types'
 
 import { formatDuration, formatTime, STUDIO_TIME_ZONE } from './format'
+import { workshopAsPublished } from './workshopVersion'
 
 /**
  * Site-side email API for Kiln & Co., built on `sendEmail` from @xtr-dev/payload-mailing.
@@ -86,12 +87,7 @@ const loadBooking = async (payload: Payload, booking: Booking | number): Promise
   const workshop =
     typeof doc.workshop === 'object' && doc.workshop
       ? doc.workshop
-      : await payload.findByID({
-          collection: 'workshops',
-          id: relId(doc.workshop ?? session.workshop)!,
-          depth: 0,
-          draft: true,
-        })
+      : await workshopAsPublished(payload, relId(doc.workshop ?? session.workshop)!)
   return { booking: doc, member, session, workshop }
 }
 

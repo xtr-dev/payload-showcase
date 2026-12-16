@@ -1,6 +1,7 @@
 import {
   APIError,
   ValidationError,
+  type Access,
   type CollectionBeforeChangeHook,
   type CollectionBeforeOperationHook,
   type CollectionConfig,
@@ -15,11 +16,13 @@ import {
   isAdmin,
   isAdminField,
   isAdminUser,
+  isStaffUser,
   mayOpenAdminPanel,
 } from '@/access'
 import { DEMO_DATA_FIELD } from '@/access/viewer'
 import { servedOverHttps } from '@/lib/siteOrigin'
 import type { User } from '@/payload-types'
+import { perms } from '@/permissions'
 
 /**
  * The demo accounts everybody shares: the seeded members and the read-only viewer. Their logins
@@ -127,6 +130,38 @@ const keepSharedDemoLogins: CollectionBeforeOperationHook = async ({ args, opera
   return args
 }
 
+/** Most accounts a member of staff is shown at once: the people who booked their workshops. */
+const MAX_ATTENDEES = 500
+
+/**
+ * A member of staff reads the accounts of the people whose bookings they read, so that a booking
+ * in the admin panel shows who made it. For an instructor those are the bookings of the
+ * workshops they hold `bookings:read` in. The list of bookings is read with the access of the
+ * member of staff, so this follows whatever the bookings collection allows them and nothing
+ * more: the shared instructor account gets the seeded members.
+ *
+ * Only staff pay for the extra query. A member and a visitor are answered by `adminOrSelf`.
+ */
+const attendeesOfOwnBookings: Access = async ({ req }) => {
+  const user = getUser(req)
+  if (!isStaffUser(user)) return false
+  const { docs } = await req.payload.find({
+    collection: 'bookings',
+    overrideAccess: false,
+    user,
+    depth: 0,
+    limit: MAX_ATTENDEES,
+    pagination: false,
+    select: { member: true },
+  })
+  const members = new Set<number>()
+  for (const booking of docs) {
+    const member = typeof booking.member === 'object' ? booking.member?.id : booking.member
+    if (member) members.add(member)
+  }
+  return members.size > 0 ? { id: { in: [...members] } } : false
+}
+
 export const Users: CollectionConfig = {
   slug: 'users',
   admin: {
@@ -142,13 +177,14 @@ export const Users: CollectionConfig = {
     cookies: { secure: servedOverHttps() },
   },
   access: {
-    // Admins and the read-only viewer may open the Payload admin panel; members use the site's
-    // account area. What the viewer may do there is decided in src/access/viewer.ts.
+    // Admins, staff and the read-only viewer may open the Payload admin panel; members use the
+    // site's account area. What staff may do there is decided by their roles and grants
+    // (src/permissions.ts), and what the viewer may do by src/access/viewer.ts.
     admin: ({ req }) => mayOpenAdminPanel(getUser(req)),
     // Public sign-up is allowed. The `role` field below can only be set by admins, so a
     // self-registered user always becomes a member.
     create: anyone,
-    read: adminOrSelf,
+    read: perms.anyOf(adminOrSelf, attendeesOfOwnBookings),
     update: adminOrSelf,
     delete: isAdmin,
   },
@@ -171,6 +207,9 @@ export const Users: CollectionConfig = {
         { label: 'Admin', value: 'admin' },
         // Opens the admin panel and reads the demo data there; changes nothing.
         { label: 'Viewer (read-only)', value: 'viewer' },
+        // Opens the admin panel. What a member of staff may do there comes from the Roles field
+        // and from grants per workshop (src/permissions.ts), not from this field.
+        { label: 'Staff', value: 'staff' },
         { label: 'Member', value: 'member' },
       ],
       saveToJWT: true,
