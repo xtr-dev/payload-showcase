@@ -389,6 +389,11 @@ or notification (`at 18:00`) is one hour off when a change of summer or winter t
 the build and the copy. And the three membership invoices stay about a month apart in days, so
 two of them can fall in the same calendar month.
 
+Mara's unpaid booking holds its seat for 30 minutes from its creation date. In a copy of the demo
+data that date is the build time moved by whole days, so it is usually older than that already,
+and the booking is released in the first minute after the container starts. Where the demo data
+is seeded when the server starts instead, the booking is released 30 minutes after the seed.
+
 A database that is kept is never changed this way, so its sessions do pass. After four days the
 container warns about that on every start. To reset the demo data, start the container once with
 `-e RESEED_ON_START=true` (this deletes the database and the uploads), or remove the volume. A
