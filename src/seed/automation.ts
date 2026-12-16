@@ -1,6 +1,7 @@
 import type { SeedWorkflow } from '@xtr-dev/payload-automation'
 import type { Payload } from 'payload'
 
+import { UNPAID_BOOKING_MINUTES } from '@/lib/bookingHold'
 import { STUDIO_TIME_ZONE } from '@/lib/format'
 import { richText } from '@/lib/richtext'
 
@@ -87,6 +88,12 @@ export const UNPAID_ORDER_MINUTES = 30
  * src/plugins/ecommerce.ts, which the plugin config registers).
  */
 const CANCEL_STALE_ORDERS_STEP = 'cancel-stale-orders'
+
+/**
+ * Slug of the custom step that releases unpaid bookings (ReleaseUnpaidBookingsStepTask in
+ * src/plugins/billing.ts, which the plugin config registers).
+ */
+const RELEASE_UNPAID_BOOKINGS_STEP = 'release-unpaid-bookings'
 
 /**
  * Slug of the custom step that mails the studio's admins (EmailAdminsStepTask in
@@ -628,11 +635,13 @@ export const automationWorkflows = ({
     slug: WORKFLOW_SLUGS.releaseUnpaidOrders,
     name: 'Release unpaid orders',
     description:
-      'A shop order holds its stock from the moment it is placed. Every minute a scheduled ' +
-      `trigger runs a custom step that cancels orders left unpaid for ${UNPAID_ORDER_MINUTES} ` +
-      'minutes; the ecommerce plugin then puts their items back on the shelf. The studio log ' +
-      'gets an entry when something was released, and a run that released nothing is not kept ' +
-      'in the run history.',
+      'A shop order holds its stock from the moment it is placed, and a workshop booking holds ' +
+      'its seat. Every minute a scheduled trigger runs two custom steps. One cancels orders ' +
+      `left unpaid for ${UNPAID_ORDER_MINUTES} minutes; the ecommerce plugin then puts their ` +
+      'items back on the shelf. The other cancels bookings left unpaid for ' +
+      `${UNPAID_BOOKING_MINUTES} minutes and gives their seats back. The studio log gets an ` +
+      'entry when something was released, and a run that released nothing is not kept in the ' +
+      'run history.',
     triggers: [
       {
         type: 'scheduled',
@@ -664,12 +673,38 @@ export const automationWorkflows = ({
           },
         },
       },
+      {
+        name: 'Release unpaid bookings',
+        slug: 'cancel-unpaid-bookings',
+        type: RELEASE_UNPAID_BOOKINGS_STEP,
+        input: { olderThanMinutes: UNPAID_BOOKING_MINUTES },
+      },
+      {
+        name: 'Write studio log for bookings',
+        slug: 'log-released-bookings',
+        type: 'create-document',
+        dependencies: ['cancel-unpaid-bookings'],
+        condition: 'steps.`cancel-unpaid-bookings`.output.cancelled > 0',
+        input: {
+          collectionSlug: 'studio-log',
+          data: {
+            title:
+              '{{"Released " & $string(steps.`cancel-unpaid-bookings`.output.cancelled) & ' +
+              '(steps.`cancel-unpaid-bookings`.output.cancelled = 1 ? " unpaid booking" : " unpaid bookings")}}',
+            message: `Unpaid for more than ${UNPAID_BOOKING_MINUTES} minutes, so the seats are back on sale.`,
+            source: 'booking',
+            severity: 'info',
+          },
+        },
+      },
     ],
     ...RUN_SETTINGS,
     // Most minutes there is nothing to release. Storing those runs would bury the ones that did
-    // something, so only a run that cancelled at least one order stays in the history. A failed
-    // run is always kept.
-    discardRunWhen: 'steps.`cancel-unpaid-orders`.output.cancelled = 0',
+    // something, so only a run that cancelled at least one order or booking stays in the
+    // history. A failed run is always kept.
+    discardRunWhen:
+      'steps.`cancel-unpaid-orders`.output.cancelled = 0 and ' +
+      'steps.`cancel-unpaid-bookings`.output.cancelled = 0',
   },
 ]
 

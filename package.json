@@ -36,6 +36,7 @@
     "@xtr-dev/payload-mailing": "^0.16.0",
     "@xtr-dev/payload-notifications": "^0.6.0",
     "@xtr-dev/payload-permissions": "^0.1.1",
+    "@xtr-dev/payload-tx": "^0.2.1",
     "croner": "^9.1.0",
     "cross-env": "^7.0.3",
     "dotenv": "16.4.7",

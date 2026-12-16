@@ -3,6 +3,7 @@
 import { useActionState } from 'react'
 
 import { Alert, Button, TextAreaField } from '@/components/ui'
+import { UNPAID_BOOKING_MINUTES } from '@/lib/bookingHold'
 
 import { reserveSeat, type BookingFormState } from './actions'
 
@@ -32,7 +33,8 @@ export const BookingForm = ({ sessionId, priceLabel }: BookingFlowProps) => {
         {pending ? 'Reserving…' : `Reserve seat · ${priceLabel}`}
       </Button>
       <p className="text-center text-sm text-ink-soft">
-        Your seat is held while you complete payment.
+        Your seat is held for {UNPAID_BOOKING_MINUTES} minutes while you complete payment. If it is
+        not paid by then, the seat goes back on sale.
       </p>
     </form>
   )

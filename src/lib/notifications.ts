@@ -227,6 +227,43 @@ export const notifyBookingStatus = async (
 }
 
 /**
+ * Tells the member that their unpaid booking was cancelled and its seat went back on sale,
+ * because it was not paid within `minutes` (see `releaseUnpaidBooking` in
+ * src/lib/unpaidBookings.ts). Sent at most once per booking. The account page also reads this
+ * notification to tell a released booking from one that was cancelled for another reason.
+ */
+export const notifyBookingReleased = async (
+  payload: Payload,
+  booking: Booking,
+  { minutes }: { minutes: number },
+): Promise<Notification | null> => {
+  const memberId = relIdOf(booking.member)
+  if (memberId === null) return null
+  const { totalDocs } = await payload.count({
+    collection: 'notifications',
+    where: {
+      and: [{ booking: { equals: booking.id } }, { event: { equals: 'booking-released' } }],
+    },
+  })
+  if (totalDocs > 0) return null
+
+  const session = await payload.findByID({
+    collection: 'sessions',
+    id: relIdOf(booking.session) ?? 0,
+    depth: 1,
+  })
+  const workshop = typeof session.workshop === 'object' ? session.workshop : null
+  const what = workshop?.title ?? 'your workshop'
+  return notifyMember(payload, memberId, {
+    channel: 'bookings',
+    booking: booking.id,
+    event: 'booking-released',
+    title: 'Seat released',
+    message: `Booking ${booking.reference} for ${what} on ${formatDate(session.startsAt)} was not paid within ${minutes} minutes, so the seat went back on sale. Nothing was charged. If seats are left, you can book again from the workshop page.`,
+  })
+}
+
+/**
  * Sends a broadcast to every member who follows `channel`, e.g. "Kiln firing schedule changed".
  * Broadcasts have no recipient; the plugin keeps each member's read state in `notification-reads`.
  */

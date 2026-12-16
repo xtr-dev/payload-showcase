@@ -7,6 +7,7 @@ import { retryBookingPayment } from '@/components/billing/actions'
 import { ReturnPoller } from '@/components/billing/ReturnPoller'
 import { Alert, Badge, Button, ButtonLink, Card, Container } from '@/components/ui'
 import { getCurrentUser } from '@/lib/auth'
+import { seatHeldUntil, UNPAID_BOOKING_MINUTES } from '@/lib/bookingHold'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
 import type { Payment } from '@/payload-types'
@@ -80,21 +81,46 @@ export default async function CheckoutReturnPage({
   const isOwner = !!user && relId(payment.member) === user.id
   const open = OPEN.includes(payment.status)
   const paid = ['succeeded', 'partially_refunded', 'refunded'].includes(payment.status)
-  const canRetry = !open && !paid && isOwner && booking?.status === 'pending'
+  // A booking can be paid again only while it holds its seat (see `retryBookingPayment`).
+  const canRetry =
+    !open &&
+    !paid &&
+    isOwner &&
+    booking?.status === 'pending' &&
+    seatHeldUntil(booking) > new Date()
   // A membership payment that was sent back in full started no membership, or ended the one it
   // started. That covers a refund by staff and a payment that went through after it had been
   // declined, which the site refunds by itself (`syncPurchase` in src/plugins/billing.ts).
   const planRefunded = !!plan && payment.status === 'refunded'
+  // A booking payment that arrived after the booking was cancelled, usually because it was not
+  // paid within UNPAID_BOOKING_MINUTES. The site sends it back by itself (`syncPurchase`).
+  const bookingGone = !!booking && booking.status === 'cancelled'
+  // Released for being unpaid, as opposed to cancelled by the studio: the member was notified.
+  const released =
+    bookingGone &&
+    (
+      await payload.count({
+        collection: 'notifications',
+        where: {
+          and: [{ booking: { equals: booking.id } }, { event: { equals: 'booking-released' } }],
+        },
+        overrideAccess: true,
+      })
+    ).totalDocs > 0
+  const lateRefunded = bookingGone && paid
+  const sentBack = planRefunded || (lateRefunded && payment.status === 'refunded')
 
   const heading = open
     ? 'Confirming your payment…'
-    : planRefunded
+    : sentBack
       ? 'Your payment was refunded'
-      : paid
-        ? booking
-          ? 'You’re booked in!'
-          : 'Welcome to the studio!'
-        : 'Your payment didn’t go through'
+      : lateRefunded
+        ? 'Your payment is being refunded'
+        : paid
+          ? booking
+            ? 'You’re booked in!'
+            : 'Welcome to the studio!'
+          : 'Your payment didn’t go through'
 
   return (
     <Container narrow className="py-14 lg:py-20">
@@ -114,8 +140,12 @@ export default async function CheckoutReturnPage({
               </p>
             )}
           </div>
-          <Badge tone={planRefunded ? 'neutral' : paid ? 'success' : open ? 'warning' : 'danger'}>
-            {planRefunded
+          <Badge
+            tone={
+              sentBack || lateRefunded ? 'neutral' : paid ? 'success' : open ? 'warning' : 'danger'
+            }
+          >
+            {sentBack
               ? 'Refunded'
               : paid
                 ? 'Paid'
@@ -158,7 +188,15 @@ export default async function CheckoutReturnPage({
             whenever you like.
           </Alert>
         )}
-        {paid && !planRefunded && (
+        {lateRefunded && (
+          <Alert tone="info" className="mt-6">
+            {released
+              ? 'The seat was released before this payment arrived, so the payment goes back to you.'
+              : 'The booking was cancelled before this payment arrived, so the payment goes back to you.'}{' '}
+            If seats are left, you can book the session again.
+          </Alert>
+        )}
+        {paid && !planRefunded && !lateRefunded && (
           <Alert tone="success" className="mt-6">
             {booking
               ? 'Your seat is confirmed. We’ll see you at the studio. Aprons are on us.'
@@ -169,10 +207,14 @@ export default async function CheckoutReturnPage({
           <Alert tone="warning" className="mt-6">
             Nothing was charged.{' '}
             {booking?.status === 'pending'
-              ? 'Your seat stays reserved while you try again.'
-              : plan
-                ? 'You can choose your plan again whenever you like.'
-                : ''}
+              ? `Your seat stays reserved until ${formatTime(seatHeldUntil(booking).toISOString())} while you try again. After that it goes back on sale.`
+              : released
+                ? `The booking was not paid within ${UNPAID_BOOKING_MINUTES} minutes, so the seat went back on sale.`
+                : bookingGone
+                  ? 'The booking was cancelled, so the seat is free for someone else.'
+                  : plan
+                    ? 'You can choose your plan again whenever you like.'
+                    : ''}
           </Alert>
         )}
 

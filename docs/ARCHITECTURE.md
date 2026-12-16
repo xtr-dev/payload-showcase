@@ -380,6 +380,14 @@ data. The automation seed therefore runs the studio digest once.
   `src/seed/onInit.ts` and at the end of the seed).
 - Booking: `/workshops/[slug]` → `/book/[sessionId]` → `reserveSeat` server action creates a
   pending booking → `beginBookingCheckout()` → redirect to the payment page.
+- Unpaid bookings: a pending booking holds its seat for `UNPAID_BOOKING_MINUTES` (30,
+  `src/lib/bookingHold.ts`). The "Release unpaid orders" workflow runs `releaseUnpaidBookings()`
+  (`src/lib/unpaidBookings.ts`) every minute: it cancels older pending bookings, gives their
+  seats back, cancels their open payments, voids their open invoices and notifies the member.
+  Bookings whose payment is `processing` are left alone. The release and the payments hook
+  each claim the booking with `claimUpdate` from `@xtr-dev/payload-tx`, so a payment confirmed
+  at the moment of release either keeps its seat or is refunded. A payment that
+  succeeds for a cancelled booking is refunded by `syncPurchase`.
 - Membership: `/membership/join/[plan]` → `joinMembership` → `beginMembershipCheckout()`.
 - Checkout (billing): `beginBookingCheckout()` / `beginMembershipCheckout()` create an open
   invoice (its lines in the `standard` VAT category, with `pricesIncludeTax`, so the plugin
@@ -581,8 +589,9 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   out once per order.
   Two workflows in `src/seed/automation.ts` use the shop: "Shop order paid" (studio log, low-stock
   warning to the admin) and "Release unpaid orders" (every minute, a custom step that cancels
-  orders left unpaid for 30 minutes so their stock goes back on sale; its `discardRunWhen` keeps
-  the minutes in which nothing was released out of the run history).
+  orders left unpaid for 30 minutes so their stock goes back on sale, and a second one that does
+  the same for workshop bookings and their seats; its `discardRunWhen` keeps the minutes in which
+  nothing was released out of the run history).
 - **Paying twice.** Every payment the site creates is for an `open` invoice: a shop order and a
   membership attempt get a new invoice, and a booking's retry reuses its invoice only while that
   is open. The billing

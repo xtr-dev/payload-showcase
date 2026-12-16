@@ -1,6 +1,7 @@
 import Link from 'next/link'
 
 import { Badge, ButtonLink, Card } from '@/components/ui'
+import { UNPAID_BOOKING_MINUTES } from '@/lib/bookingHold'
 import { formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
 import { checkoutProvider } from '@/plugins/billing'
@@ -11,7 +12,10 @@ import { ShowcaseSection, WiringNotes, WiringSteps } from '../ShowcaseSection'
 const linkClass = 'font-semibold text-clay underline-offset-4 hover:underline'
 
 const STEPS = [
-  ['Reserve', 'Booking a seat creates a pending booking that holds the seat.'],
+  [
+    'Reserve',
+    `Booking a seat creates a pending booking that holds the seat for ${UNPAID_BOOKING_MINUTES} minutes. A booking that is not paid by then is cancelled, and the seat goes back on sale.`,
+  ],
   [
     'Pay',
     'Checkout creates an open invoice and a payment. The plugin asks the provider for a checkout page and the visitor goes there.',

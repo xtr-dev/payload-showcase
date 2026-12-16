@@ -107,12 +107,14 @@ const notificationsCollection = (config: CollectionConfig): CollectionConfig => 
       admin: { position: 'sidebar', description: 'The booking this notification is about.' },
     },
     {
-      // Set by notifyBookingStatus so each booking event is announced at most once.
+      // Set by notifyBookingStatus and notifyBookingReleased so each booking event is announced
+      // at most once.
       name: 'event',
       type: 'select',
       options: [
         { label: 'Booking confirmed', value: 'booking-confirmed' },
         { label: 'Booking refunded', value: 'booking-refunded' },
+        { label: 'Seat released (not paid in time)', value: 'booking-released' },
       ],
       admin: { position: 'sidebar', readOnly: true },
     },
