@@ -77,6 +77,7 @@ export interface Config {
     invoices: Invoice;
     refunds: Refund;
     'billing-sequences': BillingSequence;
+    'billing-upgrade-steps': BillingUpgradeStep;
     'mail-outbox': MailOutbox;
     'email-templates': EmailTemplate;
     emails: Email;
@@ -120,6 +121,7 @@ export interface Config {
     invoices: InvoicesSelect<false> | InvoicesSelect<true>;
     refunds: RefundsSelect<false> | RefundsSelect<true>;
     'billing-sequences': BillingSequencesSelect<false> | BillingSequencesSelect<true>;
+    'billing-upgrade-steps': BillingUpgradeStepsSelect<false> | BillingUpgradeStepsSelect<true>;
     'mail-outbox': MailOutboxSelect<false> | MailOutboxSelect<true>;
     'email-templates': EmailTemplatesSelect<false> | EmailTemplatesSelect<true>;
     emails: EmailsSelect<false> | EmailsSelect<true>;
@@ -1102,6 +1104,53 @@ export interface BillingSequence {
    * The last number handed out in this series
    */
   value?: number | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "billing-upgrade-steps".
+ */
+export interface BillingUpgradeStep {
+  id: number;
+  /**
+   * The id of the upgrade step
+   */
+  step: string;
+  /**
+   * How many runs of the step ended without an error
+   */
+  runs?: number | null;
+  lastRunAt?: string | null;
+  /**
+   * The version of the plugin that ran the step
+   */
+  lastRunVersion?: string | null;
+  /**
+   * How many documents the last run changed
+   */
+  lastRunCount?: number | null;
+  /**
+   * What started the last run: migration, script, function, admin, auto-run or fresh-install
+   */
+  lastRunBy?: string | null;
+  /**
+   * The user who started the last run from the admin panel
+   */
+  lastRunUser?: string | null;
+  lastErrorAt?: string | null;
+  /**
+   * The message of the last run that failed; empty after a run that succeeded
+   */
+  lastError?: string | null;
+  /**
+   * When the run in progress last showed that it is alive, in milliseconds on the database server's clock
+   */
+  lockedAt?: number | null;
+  /**
+   * Names the run that holds the lock
+   */
+  lockedBy?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -2801,6 +2850,25 @@ export interface RefundsSelect<T extends boolean = true> {
 export interface BillingSequencesSelect<T extends boolean = true> {
   key?: T;
   value?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "billing-upgrade-steps_select".
+ */
+export interface BillingUpgradeStepsSelect<T extends boolean = true> {
+  step?: T;
+  runs?: T;
+  lastRunAt?: T;
+  lastRunVersion?: T;
+  lastRunCount?: T;
+  lastRunBy?: T;
+  lastRunUser?: T;
+  lastErrorAt?: T;
+  lastError?: T;
+  lockedAt?: T;
+  lockedBy?: T;
   updatedAt?: T;
   createdAt?: T;
 }

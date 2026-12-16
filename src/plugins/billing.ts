@@ -20,7 +20,7 @@ import type {
   TaskConfig,
 } from 'payload'
 
-import { getUser, isAdmin, isAdminField, isAdminUser } from '@/access'
+import { getUser, isAdmin, isAdminField, isAdminUser, isViewerUser } from '@/access'
 import { perms } from '@/permissions'
 import type { MembershipBefore } from '@/lib/checkout'
 import { UNPAID_BOOKING_MINUTES } from '@/lib/bookingHold'
@@ -110,6 +110,20 @@ const ownOrAdmin =
   }
 
 const writeAccess = { create: isAdmin, update: isAdmin, delete: isAdmin }
+
+/**
+ * Who may open Billing's upgrade steps page (`/admin/billing-upgrade-steps`), see its notice on
+ * the dashboard and call its endpoints. The plugin asks one function for seeing and for running.
+ *
+ * The admin sees the steps and runs them. The read-only viewer sees the list too: it holds no
+ * visitor's data, only which steps the plugin knows and when each last ran. The viewer never
+ * runs one: `closeForViewer` (src/access/viewer.ts) refuses it the run endpoint, which is what
+ * the page's Run button calls.
+ */
+const mayViewUpgradeSteps = ({ req }: { req: PayloadRequest }): boolean => {
+  const user = getUser(req)
+  return isAdminUser(user) || isViewerUser(user)
+}
 
 /**
  * The tax category of every invoice line on the site: 21% VAT. Prices on the site include VAT,
@@ -533,6 +547,7 @@ export const billing: Plugin[] = [
         },
       },
     },
+    upgradeSteps: { access: mayViewUpgradeSteps },
     hooks: {
       onRefundFailed: ({ refund, payload }) => {
         payload.logger.warn(`Refund ${refund.id} failed: ${refund.failureReason ?? 'unknown'}`)

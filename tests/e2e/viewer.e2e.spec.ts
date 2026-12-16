@@ -51,6 +51,8 @@ test.describe('the viewer in the admin panel', () => {
       [`/admin/collections/payments/${await firstId(page, 'payments')}`, /.+/],
       ['/admin/collections/invoices', 'Invoices'],
       ['/admin/collections/refunds', 'Refunds'],
+      // The plugin's upgrade steps: the list, and no step pending, so no Run button.
+      ['/admin/billing-upgrade-steps', 'Upgrade steps'],
       // notifications
       ['/admin/collections/notifications', 'Notifications'],
       [`/admin/collections/notifications/${await firstId(page, 'notifications')}`, /.+/],

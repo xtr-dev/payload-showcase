@@ -353,6 +353,8 @@ describe('endpoints', () => {
       'payload-preferences: get /:key',
       'payload-preferences: post /:key',
       'root: get /access',
+      // The status of billing's upgrade steps: "the upgrade steps" below.
+      'root: get /payload-billing/upgrade-steps',
       // The caller's own capabilities, from the permissions plugin. The viewer holds none.
       'root: get /permissions/me',
       'root: post /mailing/preview-template',
@@ -374,6 +376,25 @@ describe('endpoints', () => {
       },
     })
     expect((await rest(`/invoices/${later.id}/pdf`)).status).toBe(404)
+  })
+
+  it('shows the viewer the upgrade steps and runs none of them', async () => {
+    const status = await rest('/payload-billing/upgrade-steps')
+    expect(status.status).toBe(200)
+    const body = JSON.parse(status.body) as { pendingSteps: string[]; steps: { id: string }[] }
+    expect(body.steps.map((step) => step.id)).toContain('trim-invoice-numbers')
+    expect(body.pendingSteps).toEqual([])
+    for (const body of [{}, { ids: ['trim-invoice-numbers'] }]) {
+      const run = await rest('/payload-billing/upgrade-steps/run', { method: 'POST', body })
+      expect(run.status).toBe(403)
+      expect(run.body).toContain(VIEWER_READ_ONLY_MESSAGE)
+    }
+    // A run from the admin panel or its endpoint is recorded with `admin` as what started it.
+    const byAdmin = await payload.count({
+      collection: 'billing-upgrade-steps',
+      where: { lastRunBy: { equals: 'admin' } },
+    })
+    expect(byAdmin.totalDocs).toBe(0)
   })
 
   describe('the experiment results', () => {
@@ -443,6 +464,7 @@ describe('endpoints', () => {
         },
       ],
       ['/payload-billing/test/refund', { method: 'POST', body: {} }],
+      ['/payload-billing/upgrade-steps/run', { method: 'POST', body: {} }],
       // notifications
       [`/notifications/${notifications[0].id}/read`, { method: 'POST' }],
       [`/notifications/${notifications[0].id}/read`, { method: 'DELETE' }],

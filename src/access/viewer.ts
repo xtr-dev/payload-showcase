@@ -111,6 +111,10 @@ export const VIEWER_COLLECTIONS: Record<string, ViewerRule> = {
   // The billing plugin's invoice number counters. Closed to every API caller by the plugin;
   // nothing in the panel shows them.
   'billing-sequences': 'none',
+  // The billing plugin's record of its upgrade steps: when each ran, and the lock of a run.
+  // Hidden in the panel and closed to every API caller by the plugin. The viewer sees the steps
+  // through the plugin's status endpoint and page instead (see VIEWER_ENDPOINTS).
+  'billing-upgrade-steps': 'none',
   'payload-kv': 'none',
   'payload-migrations': 'none',
   // Which document is being edited by whom. The panel reads it to show "locked by"; the viewer
@@ -344,6 +348,11 @@ export const VIEWER_ENDPOINTS = new Set([
   // The PDF of an invoice. The billing plugin reads the invoice with the collection's read
   // access, which for the viewer is "seeded invoices only", and stores nothing.
   'invoices: get /:id/pdf',
+  // The status of the billing plugin's upgrade steps, which its admin page asks for. It lists
+  // the steps and when each last ran, and holds no visitor's data. The plugin asks
+  // `upgradeSteps.access` (src/plugins/billing.ts), which lets the viewer read. The run
+  // endpoint next to it is not listed, so the viewer runs no step.
+  'root: get /payload-billing/upgrade-steps',
   // The viewer's own panel preferences, see VIEWER_COLLECTIONS.
   'payload-preferences: get /:key',
   'payload-preferences: post /:key',

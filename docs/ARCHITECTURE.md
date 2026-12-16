@@ -62,7 +62,8 @@ the nullable `run_as` columns to workflows and workflow runs, ecommerce 0.4 adde
 `checkout_claimed_at` to carts, ecommerce 0.6 added `title` to `carts_items`, mailing 0.14
 dropped the `emails_rels` table when an email's `jobs` became a virtual field, billing 0.17 added
 the tables `billing_sequences`, `invoices_tax_breakdown` and `refunds_tax_breakdown` and columns
-on invoices, invoice lines, payments and refunds), or a change to
+on invoices, invoice lines, payments and refunds, billing 0.18 added the table
+`billing_upgrade_steps`), or a change to
 the site's own fields (the site settings lost their `contact` group, three columns), therefore needs no
 step here; a deployment that keeps its database
 has to change the schema itself before the new build serves requests, because `next start` does
@@ -109,7 +110,8 @@ the template or starts anyway. So after an upgrade that changes the schema the c
 what is missing instead of answering 500 on every page. See "Run with Docker" in the README.
 The tables that billing 0.17 added are such a difference: a volume kept from before it stops
 the container until it is reseeded (`ON_SCHEMA_CHANGE=reseed`) or the listed tables are added
-by hand.
+by hand. So is the `billing_upgrade_steps` table of billing 0.18, for a volume kept from before
+that version.
 `tests/int/docker-data.int.spec.ts` runs the script against small hand-made databases.
 
 A column added this way is empty in the rows that were already there. Where the site needs a
@@ -131,7 +133,10 @@ from a script with the server stopped, or from `onInit` where nobody can run a s
 takes the `onInit` route: a kept Docker volume is upgraded when the container starts, with nobody
 there to run a script, and the steps run before the first request is answered, as the trimmed
 invoice numbers need. None of the steps changes anything in a database that is already up to
-date.
+date. Since billing 0.18 the plugin records each run of a step, and its page in the admin panel
+(`/admin/billing-upgrade-steps`) lists the steps with their status and last run. The admin may
+run a pending step there. The viewer sees the list, and the run endpoint refuses it like every
+other write.
 
 The seed dates its data from the moment it runs, which in the image is the build. Each time
 `docker/prepare-data.mjs` copies the template, `docker/shift-dates.mjs` moves the dates in the
