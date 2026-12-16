@@ -363,17 +363,17 @@ describe('welcome email', () => {
     const user = await payload.create({
       collection: 'users',
       // `role` is admin-only, so it falls back to `member` for this public sign-up.
-      data: { name: 'Noor Jansen', email: 'noor@kiln.test', password: 'pw-123456', role: 'member' },
+      data: { name: 'Nora Jansen', email: 'nora@kiln.test', password: 'pw-123456', role: 'member' },
       overrideAccess: false,
     })
     const [welcome] = await emailsWhere({
       recipient: { equals: user.id },
       templateSlug: { equals: TEMPLATES.welcome },
     })
-    expect(welcome).toMatchObject({ status: 'pending', subject: 'Welcome to Kiln & Co., Noor' })
+    expect(welcome).toMatchObject({ status: 'pending', subject: 'Welcome to Kiln & Co., Nora' })
 
     await payload.jobs.run({ queue: MAIL_QUEUES.default })
     const [captured] = await outboxFor(user.email)
-    expect(captured.subject).toBe('Welcome to Kiln & Co., Noor')
+    expect(captured.subject).toBe('Welcome to Kiln & Co., Nora')
   })
 })

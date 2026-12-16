@@ -8,6 +8,10 @@ import type { PhotoKey } from './photos'
  * The viewer opens the admin panel and can change nothing there (src/access/viewer.ts). It is
  * the admin login a public demo gives out; the admin's own password then comes from
  * ADMIN_PASSWORD (src/lib/adminPassword.ts).
+ *
+ * The instructor is a member of staff with no role of her own. The seed gives her the Instructor
+ * role in the workshops she teaches (`teaches`, by title), one grant per workshop, and that is
+ * all she reaches in the admin panel (src/permissions.ts).
  */
 export const SEED_USERS = {
   admin: { name: 'Ilse Bakker', email: 'admin@kiln.test', password: 'kiln-admin', role: 'admin' },
@@ -21,6 +25,13 @@ export const SEED_USERS = {
     { name: 'Mara Visser', email: 'mara@kiln.test', password: 'kiln-member', role: 'member' },
     { name: 'Jonas de Wit', email: 'jonas@kiln.test', password: 'kiln-member', role: 'member' },
   ],
+  instructor: {
+    name: 'Noor Hendriks',
+    email: 'noor@kiln.test',
+    password: 'kiln-instructor',
+    role: 'staff',
+    teaches: ['Hand-Building: Pinch, Coil & Slab', 'Glaze Lab'],
+  },
 } as const
 
 export const PALETTE = {

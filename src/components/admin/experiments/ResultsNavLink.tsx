@@ -1,5 +1,6 @@
 'use client'
 
+import { useAuth } from '@payloadcms/ui'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -26,9 +27,14 @@ const subscribeToNothing = () => () => {}
  *
  * The link is rendered through a portal into an element this component owns, and only that
  * element is moved around the page, so React never finds its own nodes in another place.
+ *
+ * A member of staff gets no link: the view is for the admin and the read-only viewer and refuses
+ * everybody else, and the rest of the Experiments group is hidden from staff as well (see
+ * src/plugins/permissions.ts).
  */
 export const ResultsNavLink = () => {
   const pathname = usePathname()
+  const { user } = useAuth<{ role?: string }>()
   // False on the server and while hydrating, so the link is not drawn below the menu first.
   const mounted = useSyncExternalStore(
     subscribeToNothing,
@@ -59,6 +65,7 @@ export const ResultsNavLink = () => {
       <span ref={fallback} style={{ display: 'contents' }} />
       {mounted &&
         holder &&
+        user?.role !== 'staff' &&
         createPortal(
           <Link className="nav__link" href={HREF} id="nav-experiment-results" prefetch={false}>
             {active && <div className="nav__link-indicator" />}

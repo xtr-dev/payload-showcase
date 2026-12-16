@@ -26,7 +26,7 @@ export interface ShowcaseSectionProps {
 }
 
 /**
- * Shared frame for one plugin on the /showcase page, the same for all six so a reader learns it
+ * Shared frame for one plugin on the /showcase page, the same for all seven so a reader learns it
  * once: what the section shows, where to try it, the live demo, and "How it is wired" behind a
  * disclosure. Next to the package name it shows the installed version, linked to that version
  * on npm.

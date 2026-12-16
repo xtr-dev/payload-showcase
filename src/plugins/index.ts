@@ -10,6 +10,7 @@ import { errorDetails } from './errorDetails'
 import { featureFlags } from './featureFlags'
 import { mailing } from './mailing'
 import { notifications } from './notifications'
+import { permissions } from './permissions'
 
 /**
  * Runs the site's start-up work (src/seed/onInit.ts) after every plugin's own.
@@ -34,7 +35,8 @@ const siteOnInit: Plugin = (config) => ({
  *
  * Order matters: Payload applies plugins in sequence, so later plugins see the collections that
  * earlier ones added. Automation comes last so its triggers can target collections from billing,
- * mailing, notifications and the shop. `demoDataMarker` comes after everything: it adds the demo
+ * mailing, notifications and the shop. Permissions names collections of billing and reads the
+ * finished list to decide what staff see in the navigation. `demoDataMarker` comes after everything: it adds the demo
  * data checkbox to collections of the site and of every plugin. `errorDetails` belongs to no
  * plugin: it keeps the field of a validation error in REST responses. `siteOnInit` is last for
  * the reason given above it.
@@ -46,6 +48,7 @@ export const plugins: Plugin[] = [
   ...featureFlags,
   ...ecommerce,
   ...automation,
+  ...permissions,
   demoDataMarker,
   errorDetails,
   siteOnInit,

@@ -11,6 +11,7 @@ import {
 } from 'payload'
 
 import { getUser, isAdminUser } from '@/access'
+import { perms } from '@/permissions'
 import { TEMPLATES } from '@/lib/mailing'
 import {
   cancelStaleOrders,
@@ -344,7 +345,9 @@ export const ecommerce: Plugin[] = [
   payloadEcommerce({
     userCollection: 'users',
     mediaCollection: 'media',
-    isAdmin: ({ req }) => isAdminUser(getUser(req)),
+    // The studio admin, and staff who hold `shop:manage` (the Shop role, src/permissions.ts).
+    // The plugin builds its own rules from this: a customer still reads their own orders.
+    isAdmin: async ({ req }) => isAdminUser(getUser(req)) || (await perms.has(req, 'shop:manage')),
     roundMoney: Math.round,
     // A cart line's `maxQuantity` is the stock left for it, up to the shop's own limit per line.
     maxQuantityCap: MAX_LINE_QUANTITY,

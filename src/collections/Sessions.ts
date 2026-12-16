@@ -1,6 +1,7 @@
 import type { CollectionConfig } from 'payload'
 
-import { getUser, isAdmin, isAdminUser } from '@/access'
+import { workshopAsPublished } from '@/lib/workshopVersion'
+import { perms } from '@/permissions'
 
 export const Sessions: CollectionConfig = {
   slug: 'sessions',
@@ -11,14 +12,15 @@ export const Sessions: CollectionConfig = {
     group: 'Studio',
   },
   access: {
-    // The public can read sessions of published workshops; admins can read all of them.
-    read: ({ req }) => {
-      if (isAdminUser(getUser(req))) return true
-      return { 'workshop._status': { equals: 'published' } }
-    },
-    create: isAdmin,
-    update: isAdmin,
-    delete: isAdmin,
+    // Planning sessions takes `sessions:create`, `sessions:update` and `sessions:delete`. A
+    // session is in the scope of its workshop, so a grant for one workshop reaches its sessions.
+    ...perms.crud('sessions'),
+    // The public reads the sessions of published workshops. A holder of `sessions:read` also
+    // reads those of a workshop that is still a draft.
+    read: perms.anyOf(
+      () => ({ 'workshop._status': { equals: 'published' } }),
+      perms.can('sessions:read'),
+    ),
   },
   defaultSort: 'startsAt',
   hooks: {
@@ -27,13 +29,7 @@ export const Sessions: CollectionConfig = {
         const workshopId =
           typeof data.workshop === 'object' && data.workshop ? data.workshop.id : data.workshop
         if (!workshopId) return data
-        const workshop = await req.payload.findByID({
-          collection: 'workshops',
-          id: workshopId,
-          depth: 0,
-          draft: true,
-          req,
-        })
+        const workshop = await workshopAsPublished(req.payload, workshopId, req)
         // New sessions start with every seat available.
         if (operation === 'create' && (data.seatsLeft === undefined || data.seatsLeft === null)) {
           data.seatsLeft = workshop.capacity

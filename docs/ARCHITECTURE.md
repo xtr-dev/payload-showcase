@@ -28,11 +28,12 @@ tests/
 
 ## Data model
 
-- **users**: auth. `role` is `admin`, `viewer` or `member`; only admins can set it, so
-  self-registration always yields a member. Membership fields (`membershipPlan`,
-  `membershipStatus`, `membershipRenewsAt`) are admin/server-only. Admins and the viewer can open
-  `/admin`; see [The read-only viewer](#the-read-only-viewer) for what the viewer can do there.
-  The seeded members and the viewer are shared by every visitor of the demo, so nobody but an
+- **users**: auth. `role` is `admin`, `staff`, `viewer` or `member`; only admins can set it, so
+  self-registration always yields a member. What a member of staff may do comes from
+  payload-permissions; see [Staff and permissions](#staff-and-permissions). Membership fields (`membershipPlan`,
+  `membershipStatus`, `membershipRenewsAt`) are admin/server-only. Admins, staff and the viewer
+  can open `/admin`; see [The read-only viewer](#the-read-only-viewer) for what the viewer can do there.
+  The seeded members, the instructor and the viewer are shared by every visitor of the demo, so nobody but an
   admin can change their name, email or password, "forgot password" is refused for them, and
   failed logins do not lock them (`src/collections/Users.ts`).
 - **workshops**: drafts enabled. The public reads published ones only. `price` is in cents (EUR).
@@ -152,18 +153,19 @@ when a seeded email still links to localhost.
 
 ## Per-plugin extension points
 
-Each of the six plugins has its own files, so work on two plugins does not meet in one file.
+Each of the seven plugins has its own files, so work on two plugins does not meet in one file.
 **Only edit the files for your plugin.** If you need a change in a shared file, keep it minimal
 and mention it in your PR.
 
-| Plugin        | Config                         | Seed                                                       | Tests                                                                                       | Showcase                                           | Site touchpoints (owned)                                                                                                 |
-| ------------- | ------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| billing       | `src/plugins/billing.ts`       | `src/seed/billing.ts`                                      | `tests/int/billing.int.spec.ts`, `tests/e2e/billing.e2e.spec.ts`                            | `src/app/(frontend)/showcase/sections/Billing.tsx` | `src/lib/checkout.ts`, `src/components/billing/*`, `checkout/return`, `account/invoices`, `account/sections/Billing.tsx` |
-| mailing       | `src/plugins/mailing.ts`       | `src/seed/mailing.ts`                                      | `tests/{int,e2e}/mailing.*`                                                                 | `…/sections/Mailing.tsx`                           | `src/app/(frontend)/account/sections/settings/Newsletter.tsx`                                                            |
-| notifications | `src/plugins/notifications.ts` | `src/seed/notifications.ts`                                | `tests/{int,e2e}/notifications.*`                                                           | `…/sections/Notifications.tsx`                     | `account/sections/Notifications.tsx`, `account/sections/settings/Push.tsx`, `src/components/layout/NotificationBell.tsx` |
-| feature-flags | `src/plugins/featureFlags.ts`  | `src/seed/featureFlags.ts`, `src/seed/experimentEvents.ts` | `tests/{int,e2e}/featureFlags.*`, `tests/int/experiment-*`, `tests/e2e/experimentResults.*` | `…/sections/FeatureFlags.tsx`                      | `src/lib/flags.ts`, `src/components/booking/BookingFlowV2.tsx`, `src/analytics/*`, `src/components/admin/experiments/*`  |
-| automation    | `src/plugins/automation.ts`    | `src/seed/automation.ts`                                   | `tests/{int,e2e}/automation.*`                                                              | `…/sections/Automation.tsx`                        | (workflows live in the seed)                                                                                             |
-| ecommerce     | `src/plugins/ecommerce.ts`     | `src/seed/ecommerce.ts`                                    | `tests/{int,e2e}/ecommerce.*`                                                               | `…/sections/Ecommerce.tsx`                         | `src/lib/shop.ts`, `src/components/shop/*`, `src/app/(frontend)/shop/*`, `account/sections/Orders.tsx`                   |
+| Plugin        | Config                                             | Seed                                                       | Tests                                                                                       | Showcase                                           | Site touchpoints (owned)                                                                                                 |
+| ------------- | -------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| billing       | `src/plugins/billing.ts`                           | `src/seed/billing.ts`                                      | `tests/int/billing.int.spec.ts`, `tests/e2e/billing.e2e.spec.ts`                            | `src/app/(frontend)/showcase/sections/Billing.tsx` | `src/lib/checkout.ts`, `src/components/billing/*`, `checkout/return`, `account/invoices`, `account/sections/Billing.tsx` |
+| mailing       | `src/plugins/mailing.ts`                           | `src/seed/mailing.ts`                                      | `tests/{int,e2e}/mailing.*`                                                                 | `…/sections/Mailing.tsx`                           | `src/app/(frontend)/account/sections/settings/Newsletter.tsx`                                                            |
+| notifications | `src/plugins/notifications.ts`                     | `src/seed/notifications.ts`                                | `tests/{int,e2e}/notifications.*`                                                           | `…/sections/Notifications.tsx`                     | `account/sections/Notifications.tsx`, `account/sections/settings/Push.tsx`, `src/components/layout/NotificationBell.tsx` |
+| feature-flags | `src/plugins/featureFlags.ts`                      | `src/seed/featureFlags.ts`, `src/seed/experimentEvents.ts` | `tests/{int,e2e}/featureFlags.*`, `tests/int/experiment-*`, `tests/e2e/experimentResults.*` | `…/sections/FeatureFlags.tsx`                      | `src/lib/flags.ts`, `src/components/booking/BookingFlowV2.tsx`, `src/analytics/*`, `src/components/admin/experiments/*`  |
+| automation    | `src/plugins/automation.ts`                        | `src/seed/automation.ts`                                   | `tests/{int,e2e}/automation.*`                                                              | `…/sections/Automation.tsx`                        | (workflows live in the seed)                                                                                             |
+| ecommerce     | `src/plugins/ecommerce.ts`                         | `src/seed/ecommerce.ts`                                    | `tests/{int,e2e}/ecommerce.*`                                                               | `…/sections/Ecommerce.tsx`                         | `src/lib/shop.ts`, `src/components/shop/*`, `src/app/(frontend)/shop/*`, `account/sections/Orders.tsx`                   |
+| permissions   | `src/permissions.ts`, `src/plugins/permissions.ts` | `src/seed/core.ts` (roles, the instructor and her grants)  | `tests/int/staff.int.spec.ts`, `tests/e2e/permissions.e2e.spec.ts`                          | `…/sections/Permissions.tsx`                       | the access of `src/collections/{Workshops,Sessions,Bookings,Users}.ts`, `src/lib/workshopVersion.ts`                     |
 
 ### Conventions
 
@@ -189,14 +191,14 @@ and mention it in your PR.
   users, workshops, sessions, bookings and plans in `ctx`. It must work on an empty database and
   clear its own collections when `reset` is true.
 - **Showcase.** Each plugin has a section on `/showcase`, inside the `ShowcaseSection` frame,
-  which gives all six the same parts: a heading block (package, version, a summary of two or
+  which gives all seven the same parts: a heading block (package, version, a summary of two or
   three lines, one line on what the signed-in account gets, links to pages to try and to the
   docs, the plugin's source and this site's config file), the live demo as the frame's children,
   and the `wiring` notes and code in a "How it is wired" disclosure that is closed by default.
   Keep the summary short and put explanation in `wiring`; what the plugin's README already says
   belongs behind the docs link. The section's `id` is its anchor (`/showcase#billing`), with
   `#billing-demo` and `#billing-wiring` inside it; other pages and the seed link to these, so
-  keep them. `showcase/plugins.ts` lists the six plugins once, for the overview cards at the top
+  keep them. `showcase/plugins.ts` lists the seven plugins once, for the overview cards at the top
   of the page, the sticky section bar and the frame. `showcase/audience.ts` says who is looking
   (visitor, member, read-only viewer or admin). The disclosures are `<details>` elements
   (`showcase/Disclosure.tsx`), so they work without JavaScript. The frame shows the plugin's
@@ -317,6 +319,52 @@ A public demo cannot give out its admin login, so it gives out the `viewer` role
 
 The run history would be empty for the viewer, because runs made after the seed are not demo
 data. The automation seed therefore runs the studio digest once.
+
+## Staff and permissions
+
+@xtr-dev/payload-permissions decides what a user with the role `staff` may do. The site's own
+`role` field stays, and still says who is the admin, the viewer or a member.
+
+- **Capabilities** are defined in `src/permissions.ts`, with the roles the seed keeps
+  (`STAFF_ROLES`). A workshop is a scope: a session and a booking belong to the scope of their
+  workshop, so a grant for one workshop reaches its sessions and bookings.
+- **The plugin** is added in `src/plugins/permissions.ts`. The admin passes every check through
+  the `superAdmin` option. The same file hides from staff the collections they hold nothing in.
+  That is for the menu only: the access functions decide what a request gets.
+- **Access.** `Workshops`, `Sessions` and `Bookings` take their access from `perms.crud` and
+  `perms.can`, joined with the public rules that were there (published workshops, a member's own
+  bookings). Payments and refunds add `payments:read` and `refunds:read` to their read access,
+  and the shop's `isAdmin` also accepts `shop:manage`. Everything else keeps the site's own
+  `isAdmin` check: media, plans, the globals, mailing, automation, feature flags, the writes of
+  billing, and users.
+- **Publishing.** `workshops:publish` is a capability the site checks itself, in the `update`
+  access and in a `beforeOperation` hook of `Workshops`. Without it only a draft save passes; a
+  publish, an unpublish, a bulk update and a version restore are refused. The price, the titles
+  and the emails of a booking come from the published workshop (`src/lib/workshopVersion.ts`),
+  so a draft changes nothing a visitor pays or reads.
+- **The shared instructor account.** It reads the seeded bookings only (`demoData`, see
+  `onlyDemoDataForSharedAccounts`), and from the users collection the accounts of the people
+  whose bookings it reads. Staff create no booking. It cannot publish, give a role or a grant, or
+  change its own name, email or password, so nothing it does reaches the public site or another
+  visitor.
+- **The viewer** reads the roles and the seeded grants, and the plugin's `/api/permissions/me`.
+- **The query guard.** The plugin refuses a query that filters or sorts a collection on a field
+  of a related document the user may not read in full. A request with such a `where` answers 400
+  where it answered an empty list before. The site's own pages make no such query.
+- **Cost.** A visitor who is not signed in pays nothing, and the admin passes before any query.
+  For everybody else a request reads the user's grants once (one query on `permission-grants`),
+  when Payload authenticates the user, and every check of the request uses that answer. A
+  member's list of workshops went from 3 database reads to 4, and their bookings with relations
+  from 7 to 8. The instructor's bookings list takes 9 reads: the same 8 and one for the
+  bookings behind the read access of users. That access passes the request on to its query,
+  so the query shares the grants the request has read. Keep that in any access function that
+  queries with the Local API.
+- **`req.user`.** Payload's default `auth.depth` stays, so `req.user.membershipPlan` is filled
+  in as before. The plugin adds `roles`, `capabilities` and a computed `permissions` field to
+  the user. The plugin's DESIGN.md describes two cases in which Payload never answers a read of
+  the user. Both need a document that the user relates to and that relates back to the same
+  user. A user here relates to a membership plan and to roles, and neither points back. Keep it
+  so, or set `maxDepth: 0` on the field that points back.
 
 ## Frontend
 

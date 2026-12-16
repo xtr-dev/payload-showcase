@@ -47,7 +47,7 @@ export default async function AccountPage({
           </h1>
         </div>
         <div className="flex gap-2">
-          {user.role === 'admin' && (
+          {(user.role === 'admin' || user.role === 'staff') && (
             <ButtonLink href="/admin" variant="outline" size="sm">
               Admin panel
             </ButtonLink>

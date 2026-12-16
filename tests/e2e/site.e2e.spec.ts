@@ -5,7 +5,15 @@ import path from 'path'
 import { showcaseVersion, UNRELEASED } from '../../scripts/showcase-version.mjs'
 import { registerMember, signIn, signInWithPicker, USERS } from '../helpers/e2e'
 
-const PLUGINS = ['billing', 'mailing', 'notifications', 'feature-flags', 'automation', 'ecommerce']
+const PLUGINS = [
+  'billing',
+  'mailing',
+  'notifications',
+  'feature-flags',
+  'automation',
+  'ecommerce',
+  'permissions',
+]
 
 test.describe('home', () => {
   test('renders the hero, featured workshops and testimonials', async ({ page, baseURL }) => {
@@ -455,7 +463,7 @@ test.describe('showcase', () => {
     })
     const open = await widths()
     expect(open.page).toBeLessThanOrEqual(open.screen)
-    // The section bar holds six links, more than fit: it scrolls inside itself.
+    // The section bar holds seven links, more than fit: it scrolls inside itself.
     const bar = page.getByRole('navigation', { name: 'Plugin sections' })
     await bar.locator('a[href="#ecommerce"]').click()
     await expect(

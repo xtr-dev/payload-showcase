@@ -1,5 +1,5 @@
 /**
- * The six plugins the showcase presents, in page order. The overview cards, the section
+ * The seven plugins the showcase presents, in page order. The overview cards, the section
  * navigation and the frame around each section all read this list, so a plugin has one name, one
  * anchor and one set of links everywhere on the page.
  */
@@ -45,6 +45,13 @@ export const PLUGINS = [
     pkg: '@xtr-dev/payload-ecommerce',
     config: 'src/plugins/ecommerce.ts',
     line: 'The studio shop: products with variants and stock, a cart, discount codes, checkout and orders.',
+  },
+  {
+    id: 'permissions',
+    label: 'Permissions',
+    pkg: '@xtr-dev/payload-permissions',
+    config: 'src/plugins/permissions.ts',
+    line: 'Roles for studio staff, edited in the admin panel. An instructor reaches the workshops she teaches and their bookings, and no others.',
   },
 ] as const
 

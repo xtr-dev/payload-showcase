@@ -5,6 +5,7 @@ import type { Booking, Invoice, MembershipPlan, Payment, User } from '@/payload-
 
 import { formatDate } from './format'
 import { siteOrigin } from './siteOrigin'
+import { workshopAsPublished } from './workshopVersion'
 
 /**
  * Checkout entry points used by the booking and membership pages, built on
@@ -146,12 +147,7 @@ export const beginBookingCheckout = async ({
   const workshop =
     typeof booking.workshop === 'object' && booking.workshop
       ? booking.workshop
-      : await payload.findByID({
-          collection: 'workshops',
-          id: relId(session.workshop)!,
-          depth: 0,
-          draft: true,
-        })
+      : await workshopAsPublished(payload, relId(session.workshop)!)
   const description = `${workshop.title}, ${formatDate(session.startsAt)} (${booking.reference})`
 
   // A free seat needs no payment (payments must be at least one cent).

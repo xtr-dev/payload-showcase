@@ -410,7 +410,7 @@ describe('the viewer and visitors’ data', () => {
   it('sees the demo data: the seeded accounts, bookings, payments and sent mail', async () => {
     const count = async (collection: CollectionSlug) =>
       (await payload.count({ collection, user: viewer, overrideAccess: false })).totalDocs
-    expect(await count('users')).toBe(2 + SEED_USERS.members.length)
+    expect(await count('users')).toBe(3 + SEED_USERS.members.length)
     expect(await count('bookings')).toBe(ctx.bookings.length)
     for (const collection of ['payments', 'invoices', 'emails', 'notifications', 'workflow-runs']) {
       expect(await count(collection as CollectionSlug), collection).toBeGreaterThan(0)
@@ -491,8 +491,16 @@ describe('the viewer and visitors’ data', () => {
     for (const search of searches) {
       const res = await rest(viewerJwt, search)
       expectNoSecrets(res.body, search)
-      expect(res.status, search).toBe(200)
-      expect((JSON.parse(res.body) as { totalDocs: number }).totalDocs, search).toBe(0)
+      // A search by a field of a related document (`user.email`) is refused outright: the viewer
+      // reads only part of the related collection, and the permissions plugin answers no query
+      // that filters through a collection the caller reads in part. The other searches run and
+      // find nothing.
+      const throughRelationship =
+        /where\[\w+\.\w+\]/.test(search) && !search.includes('shippingAddress')
+      expect(res.status, search).toBe(throughRelationship ? 400 : 200)
+      if (!throughRelationship) {
+        expect((JSON.parse(res.body) as { totalDocs: number }).totalDocs, search).toBe(0)
+      }
     }
     // The public studio log is the one fully readable collection that points at a booking.
     // Payload refuses a query on a field the user may not read, and the viewer may not read it.
@@ -572,7 +580,7 @@ describe('the viewer and visitors’ data', () => {
     const users = JSON.parse(await graphql(queries[0])) as {
       data: { Users: { totalDocs: number } }
     }
-    expect(users.data.Users.totalDocs).toBe(2 + SEED_USERS.members.length)
+    expect(users.data.Users.totalDocs).toBe(3 + SEED_USERS.members.length)
     const one = JSON.parse(await graphql(queries[1])) as { data: { Users: { totalDocs: number } } }
     expect(one.data.Users.totalDocs).toBe(0)
   })
@@ -607,7 +615,7 @@ describe('seeding a database again', () => {
 
     await seed(payload)
     const users = await marked('users')
-    expect(users).toHaveLength(2 + SEED_USERS.members.length)
+    expect(users).toHaveLength(3 + SEED_USERS.members.length)
     expect(users.every((value) => value === true)).toBe(true)
     for (const collection of ['bookings', 'payments'] as const) {
       const values = await marked(collection)

@@ -18,6 +18,7 @@ import type {
 } from 'payload'
 
 import { getUser, isAdmin, isAdminField, isAdminUser } from '@/access'
+import { perms } from '@/permissions'
 import type { MembershipBefore } from '@/lib/checkout'
 import { STUDIO_TIME_ZONE } from '@/lib/format'
 import type { Booking, Payment, User } from '@/payload-types'
@@ -414,9 +415,22 @@ export const billing: Plugin[] = [
     // refunds left pending or still processing at the provider.
     refundJobs: { queue: BILLING_QUEUE },
     collections: {
-      payments: { access: { read: ownOrAdmin('member'), ...writeAccess }, extend: extendPayments },
+      // Staff who hold `payments:read` or `refunds:read` (the Shop role) read all of them, next
+      // to the member who reads their own.
+      payments: {
+        access: {
+          read: perms.anyOf(ownOrAdmin('member'), perms.can('payments:read')),
+          ...writeAccess,
+        },
+        extend: extendPayments,
+      },
       invoices: { access: { read: ownOrAdmin('customer'), ...writeAccess } },
-      refunds: { access: { read: ownOrAdmin('payment.member'), ...writeAccess } },
+      refunds: {
+        access: {
+          read: perms.anyOf(ownOrAdmin('payment.member'), perms.can('refunds:read')),
+          ...writeAccess,
+        },
+      },
     },
     hooks: {
       onRefundFailed: ({ refund, payload }) => {

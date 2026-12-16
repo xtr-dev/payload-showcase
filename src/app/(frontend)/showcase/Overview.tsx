@@ -31,11 +31,13 @@ const tryLink = (id: PluginId, audience: Audience): [label: string, href: string
       return ['See the workflow runs', '/showcase/automation']
     case 'ecommerce':
       return ['Visit the shop', '/shop']
+    case 'permissions':
+      return ['Sign in as an instructor', '/login?account=noor%40kiln.test']
   }
 }
 
 /**
- * All six plugins in one screen: a card per plugin with what it does on this site, its installed
+ * All seven plugins in one screen: a card per plugin with what it does on this site, its installed
  * version, one thing to try, and its docs and source. The plugin's name links to its section
  * further down the page.
  */

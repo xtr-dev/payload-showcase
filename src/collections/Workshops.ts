@@ -1,7 +1,12 @@
-import type { CollectionConfig } from 'payload'
+import {
+  APIError,
+  type Access,
+  type CollectionBeforeOperationHook,
+  type CollectionConfig,
+} from 'payload'
 
-import { isAdmin, publishedOrAdmin } from '@/access'
 import { formatSlug } from '@/hooks/slugify'
+import { perms } from '@/permissions'
 
 export const WORKSHOP_LEVELS = [
   { label: 'First time on the wheel', value: 'beginner' },
@@ -15,6 +20,71 @@ export const WORKSHOP_FORMATS = [
   { label: 'Multi-week course', value: 'course' },
 ] as const
 
+/** What everybody reads, signed in or not: the published workshops. */
+const published: Access = () => ({ _status: { equals: 'published' } })
+
+/**
+ * A change to a workshop that reaches the public page needs `workshops:publish`. Without that
+ * capability a holder of `workshops:update` saves drafts: Payload keeps a draft next to the
+ * published workshop, and the site keeps showing the published one until somebody publishes.
+ *
+ * The admin panel asks the update access below with `_status: 'published'` to decide whether to
+ * show the Publish button, which is why the access function looks at the status. The hook is the
+ * rule itself. It also covers what the access function cannot see: an update that names no
+ * status and is not a draft save writes to the published workshop, unpublishing is such an
+ * update, and so is restoring an old version. Server code that overrides access is not checked.
+ */
+const onlyDraftsWithoutPublish: CollectionBeforeOperationHook = async ({
+  args,
+  operation,
+  req,
+}) => {
+  if (operation !== 'update' && operation !== 'restoreVersion') return args
+  const { data, draft, id, overrideAccess } = args as {
+    data?: { _status?: unknown }
+    draft?: boolean
+    id?: number | string
+    overrideAccess?: boolean
+  }
+  // The Local API sets this to true unless the caller says otherwise. REST and GraphQL leave it
+  // out, and Payload then checks access.
+  if (overrideAccess) return args
+  if (draft === true && data?._status !== 'published') return args
+  // A restore names a version, and the workshop is that version's parent.
+  let workshop = id
+  if (operation === 'restoreVersion' && id !== undefined) {
+    const version = await req.payload
+      .findVersionByID({
+        collection: 'workshops',
+        id: String(id),
+        depth: 0,
+        disableErrors: true,
+        req,
+      })
+      .catch(() => null)
+    // No such version: Payload answers that itself.
+    if (!version) return args
+    workshop = version.parent
+  }
+  // One workshop by id is judged in that workshop. An update of many at once (a `where`) needs
+  // the capability everywhere, since it is not known here which workshops it will reach.
+  const here = workshop === undefined ? undefined : { scope: { workshop } }
+  // Somebody who may not update the workshop at all is refused by the access function, with
+  // Payload's own message.
+  const mayUpdate = await perms.has(req, 'workshops:update', here ?? { anyScope: true })
+  if (!mayUpdate) return args
+  if (!(await perms.has(req, 'workshops:publish', here))) {
+    throw new APIError(
+      'You can save changes to this workshop as a draft. Publishing them needs the capability workshops:publish.',
+      403,
+    )
+  }
+  return args
+}
+
+const update = perms.can('workshops:update')
+const updateAndPublish = perms.allOf(update, perms.can('workshops:publish'))
+
 export const Workshops: CollectionConfig = {
   slug: 'workshops',
   admin: {
@@ -24,11 +94,16 @@ export const Workshops: CollectionConfig = {
   },
   versions: { drafts: true },
   access: {
-    read: publishedOrAdmin,
-    create: isAdmin,
-    update: isAdmin,
-    delete: isAdmin,
+    ...perms.crud('workshops'),
+    // The public reads published workshops. A holder of `workshops:read` also reads drafts: all
+    // of them with a role held everywhere, and those of their own workshops with a grant.
+    read: perms.anyOf(published, perms.can('workshops:read')),
+    update: (args) =>
+      (args.data as { _status?: unknown } | undefined)?._status === 'published'
+        ? updateAndPublish(args)
+        : update(args),
   },
+  hooks: { beforeOperation: [onlyDraftsWithoutPublish] },
   defaultSort: 'title',
   fields: [
     { name: 'title', type: 'text', required: true },

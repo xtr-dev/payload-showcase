@@ -1,7 +1,10 @@
 import { APIError, type CollectionConfig } from 'payload'
 
-import { getUser, isAdmin, isAdminField, isAdminUser, isLoggedIn } from '@/access'
+import { getUser, isAdminField, isAdminUser, isStaffUser } from '@/access'
+import { onlyDemoDataForSharedAccounts } from '@/access/viewer'
+import { workshopAsPublished } from '@/lib/workshopVersion'
 import type { Booking } from '@/payload-types'
+import { perms } from '@/permissions'
 
 /** Statuses in which a booking occupies a seat in its session. */
 export const SEAT_HOLDING_STATUSES: ReadonlyArray<Booking['status']> = ['pending', 'paid']
@@ -25,18 +28,29 @@ export const Bookings: CollectionConfig = {
     group: 'Studio',
   },
   access: {
-    // Admins see every booking; members only see their own; the public sees none.
-    read: ({ req }) => {
+    // A member reads their own bookings. A holder of `bookings:read` reads all of them with a
+    // role held everywhere, and those of their own workshops with a grant: a booking is in the
+    // scope of its workshop. The public reads none.
+    read: perms.anyOf(
+      ({ req }) => {
+        const user = getUser(req)
+        return user ? { member: { equals: user.id } } : false
+      },
+      // A demo account that visitors share reads the seeded bookings only, never what another
+      // visitor booked.
+      perms.allOf(perms.can('bookings:read'), onlyDemoDataForSharedAccounts),
+    ),
+    // A member books for themselves. Staff do not book: the panel would offer them a booking
+    // form, and what the shared instructor account booked would stand in its list for every
+    // visitor who signs in with it.
+    create: ({ req }) => {
       const user = getUser(req)
-      if (!user) return false
-      if (isAdminUser(user)) return true
-      return { member: { equals: user.id } }
+      return Boolean(user) && !isStaffUser(user)
     },
-    create: isLoggedIn,
-    // Status changes happen through admins or server-side code (billing webhooks, hooks)
-    // that runs with overrideAccess.
-    update: isAdmin,
-    delete: isAdmin,
+    // Status changes happen through holders of `bookings:update` or server-side code (billing
+    // webhooks, hooks) that runs with overrideAccess.
+    update: perms.can('bookings:update'),
+    delete: perms.can('bookings:delete'),
   },
   hooks: {
     beforeChange: [
@@ -81,13 +95,7 @@ export const Bookings: CollectionConfig = {
             throw new APIError('You already have a seat in this session.', 409)
           }
 
-          const workshop = await req.payload.findByID({
-            collection: 'workshops',
-            id: relId(session.workshop)!,
-            depth: 0,
-            draft: true,
-            req,
-          })
+          const workshop = await workshopAsPublished(req.payload, relId(session.workshop)!, req)
           data.workshop = workshop.id
           // The price is always taken from the workshop, never from the request.
           if (!isAdminUser(user) || data.amount === undefined || data.amount === null) {
