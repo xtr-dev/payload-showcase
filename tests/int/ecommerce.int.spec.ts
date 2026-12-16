@@ -1761,7 +1761,13 @@ describe('Shop (payload-ecommerce)', () => {
       expect(runs).toHaveLength(runsBefore + 1)
       expect(String(runs[0].id)).toBe(String(busy[0].runId))
       expect(runs[0].status).toBe('completed')
-      expect(runs[0].stepResults?.map((step) => step.status)).toEqual(['succeeded', 'succeeded'])
+      // The bookings step runs too, and finds nothing to release.
+      expect(runs[0].stepResults?.map((step) => [step.slug, step.status])).toEqual([
+        ['cancel-unpaid-orders', 'succeeded'],
+        ['write-studio-log', 'succeeded'],
+        ['cancel-unpaid-bookings', 'succeeded'],
+        ['log-released-bookings', 'skipped'],
+      ])
       expect((await reload(order)).status).toBe('cancelled')
       const { docs: log } = await payload.find({
         collection: 'studio-log',

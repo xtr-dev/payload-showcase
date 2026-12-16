@@ -102,8 +102,11 @@ const recordPayment = async (
  *
  * - Every paid booking gets its invoice and succeeded payment. Jonas's card was declined once
  *   before his payment went through.
- * - Mara's pending booking gets an open invoice and a pending payment she can still pay from
- *   her account (through the test provider).
+ * - Mara's pending booking gets an open invoice and a pending payment she can pay from her
+ *   account (through the test provider) while it holds its seat, 30 minutes from the seed. After
+ *   that the "Release unpaid orders" workflow releases it like any other unpaid booking. In the
+ *   Docker image the seed's dates are moved by whole days (docker/shift-dates.mjs), so there it
+ *   is released in the first minute after the container starts.
  * - Mara's membership has three months of paid invoices, one with a partial refund (the studio
  *   was closed for a week while the kiln was repaired).
  *

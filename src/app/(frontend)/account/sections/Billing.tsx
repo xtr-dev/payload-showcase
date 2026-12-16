@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { retryBookingPayment } from '@/components/billing/actions'
 import { INVOICE_STATUS } from '@/components/billing/invoiceStatus'
 import { Badge, Button, ButtonLink, Card, type BadgeTone } from '@/components/ui'
+import { seatHeldUntil } from '@/lib/bookingHold'
 import { paymentLink } from '@/lib/checkout'
 import { formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
@@ -50,6 +51,8 @@ export const BillingSection = async ({ user }: { user: User }) => {
     const id = relId(r.payment)
     if (id) refunded.set(id, (refunded.get(id) ?? 0) + r.amount)
   }
+  // A booking can be retried only while it holds its seat (src/lib/bookingHold.ts).
+  const now = new Date()
   // Only the newest payment of a booking can still be paid or retried.
   const latestForBooking = new Map<number, number>()
   for (const p of payments) {
@@ -72,7 +75,10 @@ export const BillingSection = async ({ user }: { user: User }) => {
             const latest = booking ? latestForBooking.get(booking.id) === p.id : true
             const payable = latest && p.status === 'pending' && booking?.status !== 'cancelled'
             const retry =
-              latest && booking?.status === 'pending' && ['failed', 'canceled'].includes(p.status)
+              latest &&
+              booking?.status === 'pending' &&
+              seatHeldUntil(booking) > now &&
+              ['failed', 'canceled'].includes(p.status)
             const back = refunded.get(p.id)
             return (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-4">

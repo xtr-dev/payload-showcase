@@ -9,6 +9,7 @@ import {
   getStudioLog,
   kilnAlertCurlExample,
 } from '@/lib/automation'
+import { UNPAID_BOOKING_MINUTES } from '@/lib/bookingHold'
 import { formatDate, formatTime } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
 import {
@@ -63,9 +64,9 @@ export const AutomationShowcase = async () => {
                 read-only in the admin panel.
               </>,
               'The workflows use five kinds of trigger: a collection hook, a global hook, a webhook behind a hashed secret, a cron schedule in the studio’s timezone and a manual trigger. A trigger can carry a JSONata condition, as the booking hook does: it fires only when a booking moves to paid.',
-              'A step can depend on other steps, carry a condition and use the output of earlier steps. Two step types are the site’s own: one sends email, the other cancels unpaid shop orders.',
+              'A step can depend on other steps, carry a condition and use the output of earlier steps. Three step types are the site’s own: one sends email, one cancels unpaid shop orders and one releases unpaid workshop bookings.',
               'Each workflow declares its error handling and a run timeout in code. The HTTP call that pages the kiln technician also declares retries: it is tried up to three times before the run fails.',
-              `The step that cancels shop orders left unpaid for ${UNPAID_ORDER_MINUTES} minutes runs every minute. A run that cancelled nothing is discarded, so it leaves nothing in the run history. Every other run is kept with the result of each step.`,
+              `The steps that cancel shop orders left unpaid for ${UNPAID_ORDER_MINUTES} minutes and workshop bookings left unpaid for ${UNPAID_BOOKING_MINUTES} minutes run every minute. A run that cancelled nothing is discarded, so it leaves nothing in the run history. Every other run is kept with the result of each step.`,
               'A field policy lets workflows see four fields of a shop order and nothing else. The order’s secret access token and the customer’s details never reach a run, a step or an expression.',
               'The seeded workflows act with full access. A workflow that an admin builds in the admin panel acts with that admin’s own access.',
               'A manual trigger can only be started from server code. The admin panel has no run button, so the “Run the studio digest now” button that admins get on this page calls the plugin’s server API.',

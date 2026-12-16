@@ -8,19 +8,24 @@ import {
 import { mollieProvider } from '@xtr-dev/payload-billing/mollie'
 import { defineInvoicePdf } from '@xtr-dev/payload-billing/pdf'
 import { stripeProvider } from '@xtr-dev/payload-billing/stripe'
+import { claimUpdate, deferUntilCommitted } from '@xtr-dev/payload-tx'
 import type {
   Access,
   CollectionAfterChangeHook,
   CollectionConfig,
   Endpoint,
   JobsConfig,
+  PayloadRequest,
   Plugin,
+  TaskConfig,
 } from 'payload'
 
 import { getUser, isAdmin, isAdminField, isAdminUser } from '@/access'
 import { perms } from '@/permissions'
 import type { MembershipBefore } from '@/lib/checkout'
+import { UNPAID_BOOKING_MINUTES } from '@/lib/bookingHold'
 import { STUDIO_TIME_ZONE } from '@/lib/format'
+import { releaseUnpaidBookings } from '@/lib/unpaidBookings'
 import type { Booking, Payment, User } from '@/payload-types'
 
 import { addFields, extendCollection } from './utils'
@@ -49,6 +54,9 @@ import { addFields, extendCollection } from './utils'
  *   changes drive the booking (`pending → paid → refunded`, which also frees the seat through
  *   the Bookings hooks) and the member's membership (`pending → active → cancelled`; a
  *   declined or cancelled payment voids its invoice and takes the member out of `pending`).
+ * - A booking left unpaid for UNPAID_BOOKING_MINUTES is cancelled, and its seat freed, by the
+ *   `ReleaseUnpaidBookingsStepTask` below, a step of the "Release unpaid orders" workflow. A
+ *   payment that arrives for a booking that is cancelled by then is refunded.
  */
 
 const env = {
@@ -134,6 +142,36 @@ const membershipBefore = (payment: Payment): MembershipBefore => {
 }
 
 /**
+ * Refunds a payment that arrived for a booking that was already cancelled, like the ecommerce
+ * plugin does for a cancelled shop order. `refundPayment` must not run inside an open
+ * transaction (it commits a reservation before it calls the provider), so on a database with
+ * transactions it waits until the request has committed. This site's SQLite database has none,
+ * and there it runs at once. The idempotency key makes a provider that reports the payment twice
+ * get the same refund.
+ */
+const refundLatePayment = async (
+  req: PayloadRequest,
+  paymentId: number,
+  description: string,
+): Promise<void> => {
+  req.payload.logger.warn(`Payment ${paymentId} arrived for a cancelled booking; refunding it`)
+  const work = async () => {
+    try {
+      await refundPayment(req.payload, {
+        paymentId,
+        reason: 'other',
+        description,
+        idempotencyKey: `late-payment-${paymentId}`,
+      })
+    } catch (error) {
+      req.payload.logger.error({ err: error, msg: `Refund of late payment ${paymentId} failed` })
+    }
+  }
+  const deferral = await deferUntilCommitted(req.payload, req, work)
+  if (deferral.status === 'no-transaction') await work()
+}
+
+/**
  * Applies a payment's status change to what it paid for. Runs inside the request that changed
  * the payment (test provider callback, provider webhook, refund), so the booking update and the
  * seat release share its transaction.
@@ -158,7 +196,38 @@ const syncPurchase: CollectionAfterChangeHook<Payment> = async ({
       req,
     })
     let next: Booking['status'] | undefined
-    if (doc.status === 'succeeded' && booking.status === 'pending') next = 'paid'
+    let cancelled = booking.status === 'cancelled'
+    if (doc.status === 'succeeded' && booking.status === 'pending') {
+      // Claim the booking before marking it paid: the release of unpaid bookings may be
+      // cancelling it at this moment (src/lib/unpaidBookings.ts explains both sides).
+      const claimed = await claimUpdate(req.payload, {
+        collection: 'bookings',
+        id: bookingId,
+        onlyIf: { status: 'pending' },
+        set: { status: 'pending' },
+        req,
+      })
+      if (claimed) next = 'paid'
+      else {
+        const now = await req.payload.findByID({
+          collection: 'bookings',
+          id: bookingId,
+          depth: 0,
+          req,
+        })
+        cancelled = now.status === 'cancelled'
+      }
+    }
+    if (doc.status === 'succeeded' && cancelled) {
+      // The booking was cancelled before this payment arrived (left unpaid for too long, or
+      // cancelled by the studio), and its seat may be someone else's by now. The booking stays
+      // cancelled and the money goes back.
+      await refundLatePayment(
+        req,
+        doc.id,
+        `Booking ${booking.reference} was cancelled before its payment arrived`,
+      )
+    }
     // A partial refund (e.g. a goodwill discount) keeps the seat; a full refund gives it back.
     if (doc.status === 'refunded' && booking.status === 'paid') next = 'refunded'
     if (next) {
@@ -387,6 +456,38 @@ const billingJobs: Plugin = (config) => {
         (otherShouldAutoRun ? await otherShouldAutoRun(payload) : true),
     },
   }
+}
+
+/**
+ * A custom payload-automation step: releases workshop bookings that have waited longer than
+ * `olderThanMinutes` for their payment (see `releaseUnpaidBookings` in
+ * src/lib/unpaidBookings.ts). The "Release unpaid orders" workflow in src/seed/automation.ts runs
+ * it every minute; src/plugins/automation.ts registers it next to the plugin's built-in steps.
+ * Like the order step, its output holds references only, no member data.
+ */
+export const RELEASE_UNPAID_BOOKINGS_STEP = 'release-unpaid-bookings' as const
+
+export const ReleaseUnpaidBookingsStepTask: TaskConfig<typeof RELEASE_UNPAID_BOOKINGS_STEP> = {
+  slug: RELEASE_UNPAID_BOOKINGS_STEP,
+  inputSchema: [
+    {
+      name: 'olderThanMinutes',
+      type: 'number',
+      min: 1,
+      admin: { description: 'Release pending bookings made more than this many minutes ago.' },
+    },
+  ],
+  outputSchema: [
+    { name: 'cancelled', type: 'number' },
+    { name: 'references', type: 'json' },
+  ],
+  handler: async ({ input, req }) => {
+    const minutes = Number(input?.olderThanMinutes)
+    const references = await releaseUnpaidBookings(req.payload, {
+      olderThanMinutes: Number.isFinite(minutes) && minutes >= 1 ? minutes : UNPAID_BOOKING_MINUTES,
+    })
+    return { output: { cancelled: references.length, references }, state: 'succeeded' }
+  },
 }
 
 export const billing: Plugin[] = [

@@ -37,7 +37,11 @@ afterEach(() => {
 describe('the plugin versions on /showcase', () => {
   it('are the installed ones: every @xtr-dev plugin, at the version in the lockfile', () => {
     const versions = installedPluginVersions(process.cwd())
-    expect(Object.keys(versions)).toEqual(PLUGINS.map((name) => `@xtr-dev/payload-${name}`))
+    // payload-tx is a library the site uses directly (src/lib/unpaidBookings.ts), not a plugin
+    // with a section of its own; its version is listed all the same.
+    expect(Object.keys(versions)).toEqual(
+      [...PLUGINS, 'tx'].map((name) => `@xtr-dev/payload-${name}`),
+    )
     for (const [name, version] of Object.entries(versions)) {
       expect(version, name).toMatch(/^\d+\.\d+\.\d+/)
       expect(version, name).toBe(lockedVersion(name))

@@ -137,7 +137,11 @@ describe('wiring', () => {
     // that polls for unpaid orders discards runs.
     expect(docs.every((w) => w.errorHandling === 'stop' && w.timeout === 60_000)).toBe(true)
     expect(docs.filter((w) => w.discardRunWhen).map((w) => [w.slug, w.discardRunWhen])).toEqual([
-      [WORKFLOW_SLUGS.releaseUnpaidOrders, 'steps.`cancel-unpaid-orders`.output.cancelled = 0'],
+      [
+        WORKFLOW_SLUGS.releaseUnpaidOrders,
+        'steps.`cancel-unpaid-orders`.output.cancelled = 0 and ' +
+          'steps.`cancel-unpaid-bookings`.output.cancelled = 0',
+      ],
     ])
 
     const tasks = payload.config.jobs.tasks?.map((task) => task.slug) ?? []

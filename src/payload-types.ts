@@ -178,6 +178,7 @@ export interface Config {
       'delete-document': TaskDeleteDocument;
       'send-email': TaskSendEmail;
       'cancel-stale-orders': TaskCancelStaleOrders;
+      'release-unpaid-bookings': TaskReleaseUnpaidBookings;
       'email-studio-admins': TaskEmailStudioAdmins;
       'automation-scheduled-triggers': TaskAutomationScheduledTriggers;
       inline: {
@@ -1379,6 +1380,7 @@ export interface PayloadJob {
           | 'delete-document'
           | 'send-email'
           | 'cancel-stale-orders'
+          | 'release-unpaid-bookings'
           | 'email-studio-admins'
           | 'automation-scheduled-triggers';
         taskID: string;
@@ -1426,6 +1428,7 @@ export interface PayloadJob {
         | 'delete-document'
         | 'send-email'
         | 'cancel-stale-orders'
+        | 'release-unpaid-bookings'
         | 'email-studio-admins'
         | 'automation-scheduled-triggers'
       )
@@ -1696,6 +1699,7 @@ export interface AutomationStep {
     | 'delete-document'
     | 'send-email'
     | 'cancel-stale-orders'
+    | 'release-unpaid-bookings'
     | 'email-studio-admins';
   /**
    * Step configuration in JSON format. A string value is evaluated as a JSONata expression when the whole string is wrapped in {{ }}, for example "{{trigger.doc.id}}". Any other string is passed through as written.
@@ -2027,7 +2031,7 @@ export interface Notification {
    * The booking this notification is about.
    */
   booking?: (number | null) | Booking;
-  event?: ('booking-confirmed' | 'booking-refunded' | 'order-shipped') | null;
+  event?: ('booking-confirmed' | 'booking-refunded' | 'booking-released' | 'order-shipped') | null;
   /**
    * The shop order this notification is about.
    */
@@ -4054,6 +4058,30 @@ export interface TaskCancelStaleOrders {
   output: {
     cancelled?: number | null;
     orderNumbers?:
+      | {
+          [k: string]: unknown;
+        }
+      | unknown[]
+      | string
+      | number
+      | boolean
+      | null;
+  };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskRelease-unpaid-bookings".
+ */
+export interface TaskReleaseUnpaidBookings {
+  input: {
+    /**
+     * Release pending bookings made more than this many minutes ago.
+     */
+    olderThanMinutes?: number | null;
+  };
+  output: {
+    cancelled?: number | null;
+    references?:
       | {
           [k: string]: unknown;
         }

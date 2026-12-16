@@ -20,6 +20,7 @@ import {
   EMAIL_ADMINS_STEP,
 } from '@/seed/automation'
 
+import { ReleaseUnpaidBookingsStepTask } from './billing'
 import { CancelStaleOrdersStepTask } from './ecommerce'
 
 /**
@@ -39,10 +40,12 @@ import { CancelStaleOrdersStepTask } from './ecommerce'
  *   `EmailAdminsStepTask`.
  * - "Shop order paid": an orders afterChange hook; logs the order and, when a product in it is
  *   down to its low-stock threshold, warns the admin in their inbox.
- * - "Release unpaid orders": a scheduled trigger every minute with a custom step
- *   (`CancelStaleOrdersStepTask` from src/plugins/ecommerce.ts) that cancels shop orders left
- *   unpaid for 30 minutes, so their stock goes back on sale. Runs that released nothing are
- *   discarded (`discardRunWhen`), so the run history only shows the ones that did.
+ * - "Release unpaid orders": a scheduled trigger every minute with two custom steps.
+ *   `CancelStaleOrdersStepTask` (src/plugins/ecommerce.ts) cancels shop orders left unpaid for
+ *   30 minutes, so their stock goes back on sale, and `ReleaseUnpaidBookingsStepTask`
+ *   (src/plugins/billing.ts) cancels workshop bookings left unpaid for 30 minutes, so their seat
+ *   goes back on sale. Runs that released nothing are discarded (`discardRunWhen`), so the run
+ *   history only shows the ones that did.
  *
  * Retries, error handling, run timeouts and `discardRunWhen` are declared in the seed definitions
  * and kept in line with them by the plugin on every boot. The plugin stores seeded workflows as
@@ -374,7 +377,8 @@ export const EmailAdminsStepTask: TaskConfig<typeof EMAIL_ADMINS_STEP> = {
  * a manual, webhook or scheduled trigger, and the output of custom steps and of the HTTP request
  * step. On this site those carry no document and no address: the digest's manual trigger gets
  * the id of the admin who asked for it, the kiln webhook the controller's reading, the HTTP step
- * the pager's answer, the custom step that cancels unpaid orders returns order numbers only and
+ * the pager's answer, the custom steps that release unpaid orders and bookings return order
+ * numbers and booking references only, and
  * the one that mails the admins returns how many it mailed. A
  * custom step that returns documents must clean them itself with the plugin's
  * `applyFieldPolicy`.
@@ -416,6 +420,7 @@ export const automation: Plugin[] = [
       DeleteDocumentStepTask,
       SendEmailStepTask,
       CancelStaleOrdersStepTask,
+      ReleaseUnpaidBookingsStepTask,
       EmailAdminsStepTask,
     ],
     seedWorkflows: automationWorkflows({ webhookSecret }),

@@ -152,8 +152,9 @@ log, a public timeline on `/showcase`.
 6. **Shop order paid.** Writes the order to the studio log and, when a product in it is down to
    its low-stock threshold, warns the admin in their inbox.
 7. **Release unpaid orders.** Every minute a custom step cancels shop orders that were left
-   unpaid for 30 minutes, so their stock goes back on sale. A run that released nothing is not
-   kept in the run history.
+   unpaid for 30 minutes, so their stock goes back on sale. A second step does the same for
+   workshop bookings, so their seats go back on sale. A run that released nothing is not kept in
+   the run history.
 
 The run history is public on `/showcase/automation`, without the data of each run. In the admin
 panel an admin sees every run in full and builds workflows of their own.
@@ -194,7 +195,7 @@ demo. `pnpm seed` refuses to run when `NODE_ENV=production`.
 | Role   | Name          | Email              | Password          | In the demo data                                                                                                |
 | ------ | ------------- | ------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------- |
 | Staff  | Noor Hendriks | `noor@kiln.test`   | `kiln-instructor` | The Instructor role in two workshops. Opens the admin panel at `/admin` for those workshops and their bookings. |
-| Member | Mara Visser   | `mara@kiln.test`   | `kiln-member`     | An active Studio Member membership, two bookings (one still to pay), unread notifications, the newsletter.      |
+| Member | Mara Visser   | `mara@kiln.test`   | `kiln-member`     | An active Studio Member membership, two bookings (one of them unpaid), unread notifications, the newsletter.    |
 | Member | Jonas de Wit  | `jonas@kiln.test`  | `kiln-member`     | One paid booking, after a card payment that was declined. No membership.                                        |
 | Viewer | Pim Jansen    | `viewer@kiln.test` | `kiln-viewer`     | Read-only access to the admin panel at `/admin`.                                                                |
 | Admin  | Ilse Bakker   | `admin@kiln.test`  | `kiln-admin`      | Full access to the admin panel. [Running a public demo](#running-a-public-demo) replaces this password.         |

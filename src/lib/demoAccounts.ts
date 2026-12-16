@@ -38,7 +38,7 @@ const ABOUT: Record<string, string> = {
   [SEED_USERS.instructor.email]:
     'Teaches two workshops. Signs in to the Payload admin panel, where she edits those two as drafts and sees their bookings, and no other workshop’s.',
   [SEED_USERS.members[0].email]:
-    'Has an active Studio Member membership, two bookings (one still to pay), unread notifications and a newsletter subscription.',
+    'Has an active Studio Member membership, two bookings (one of them unpaid), unread notifications and a newsletter subscription.',
   [SEED_USERS.members[1].email]:
     'Has one paid booking and no membership. His first card payment was declined.',
 }
