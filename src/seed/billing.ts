@@ -103,10 +103,16 @@ const recordPayment = async (
  * - Every paid booking gets its invoice and succeeded payment. Jonas's card was declined once
  *   before his payment went through.
  * - Mara's pending booking gets an open invoice and a pending payment she can pay from her
- *   account (through the test provider) while it holds its seat, 30 minutes from the seed. After
- *   that the "Release unpaid orders" workflow releases it like any other unpaid booking. In the
- *   Docker image the seed's dates are moved by whole days (docker/shift-dates.mjs), so there it
- *   is released in the first minute after the container starts.
+ *   account (through the test provider) while it holds its seat. After that the "Release unpaid
+ *   orders" workflow releases it like any other unpaid booking. The 30 minutes count from the
+ *   booking's creation date:
+ *   - When this seed runs (`pnpm seed`, the e2e server, or a server that reseeds when it
+ *     starts, as the public demo does), that is the moment of the seed, so the booking is
+ *     released 30 minutes after it.
+ *   - When the Docker container fills an empty volume from the image's template, the dates are
+ *     those of the build moved forward by whole days (docker/shift-dates.mjs). The booking is
+ *     then usually more than 30 minutes old already and is released in the first minute after
+ *     the container starts.
  * - Mara's membership has three months of paid invoices, one with a partial refund (the studio
  *   was closed for a week while the kiln was repaired).
  *
