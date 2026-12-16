@@ -148,7 +148,9 @@ const attendeesOfOwnBookings: Access = async ({ req }) => {
   const { docs } = await req.payload.find({
     collection: 'bookings',
     overrideAccess: false,
-    user,
+    // The request is passed on, so the query runs as its user and shares what the request
+    // has read already: the permissions plugin reads a user's grants once per request.
+    req,
     depth: 0,
     limit: MAX_ATTENDEES,
     pagination: false,
