@@ -35,9 +35,15 @@ COPY . .
 #
 # PAYLOAD_SECRET here only lets Payload start for the seed. Nothing in the seeded database is
 # derived from it (passwords are salted hashes), and the running container requires its own.
+#
+# PAYLOAD_TX_SILENCE_NO_TRANSACTIONS_WARNING silences payload-tx's warning that writes spanning
+# several documents are not atomic on SQLite. The seed runs once, in a single process, on a fresh
+# database, and a failed seed fails the build, so no half-written data can ship. The variable is set
+# on this command only and not with ENV, so the running container still prints the warning.
 RUN mkdir /seed \
     && NODE_ENV=development \
        PAYLOAD_SECRET=image-build-seed-only \
+       PAYLOAD_TX_SILENCE_NO_TRANSACTIONS_WARNING=true \
        DATABASE_URL=file:/seed/kiln.db \
        MEDIA_DIR=/seed/media \
        pnpm seed \
