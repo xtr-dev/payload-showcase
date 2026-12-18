@@ -14,7 +14,7 @@ import {
   getCartView,
   quoteCart,
   SHIPPING_COUNTRIES,
-  toCartSession,
+  cartOwnerFor,
 } from '@/lib/shop'
 
 export const metadata: Metadata = { title: 'Checkout', robots: { index: false } }
@@ -31,11 +31,11 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Sea
   const typedCode = typeof code === 'string' ? code.trim().slice(0, 40) : ''
 
   const payload = await getPayloadClient()
-  const sessionId = toCartSession(await getVisitorId())
-  const cart = sessionId ? await getCartView(payload, sessionId) : null
+  const user = await getCurrentUser()
+  const owner = cartOwnerFor(user, await getVisitorId())
+  const cart = owner ? await getCartView(payload, owner) : null
   if (!cart || cart.lines.length === 0 || cart.blocked) redirect('/shop/cart')
 
-  const user = await getCurrentUser()
   const quote = await quoteCart(payload, cart, { couponCode: typedCode, user })
   // A code that does not apply (any more) is sorted out on the cart page, which explains why.
   if (quote.couponError) redirect(`/shop/cart?code=${encodeURIComponent(typedCode)}`)

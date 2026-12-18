@@ -10,14 +10,14 @@ import { getCurrentUser } from '@/lib/auth'
 import { getVisitorId, isEnabled } from '@/lib/flags'
 import { formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
-import { FREE_SHIPPING_FROM, getCartView, quoteCart, toCartSession } from '@/lib/shop'
+import { cartOwnerFor, FREE_SHIPPING_FROM, getCartView, quoteCart } from '@/lib/shop'
 
 export const metadata: Metadata = { title: 'Your cart', robots: { index: false } }
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
 /**
- * The visitor's cart, found by their `kiln_vid` cookie. A coupon code is tried out with
+ * The visitor's cart: a signed-in member's own, or a guest's, found by their `kiln_vid` cookie. A coupon code is tried out with
  * `?code=…`: the page shows what it would do, and checkout applies it to the order. The proxy
  * remembers the code in a cookie and adds it back to the address when the visitor returns
  * (`rememberCoupon` in src/proxy.ts).
@@ -28,8 +28,9 @@ export default async function CartPage({ searchParams }: { searchParams: SearchP
   const typedCode = typeof code === 'string' ? code.trim().slice(0, 40) : ''
 
   const payload = await getPayloadClient()
-  const sessionId = toCartSession(await getVisitorId())
-  const cart = sessionId ? await getCartView(payload, sessionId) : null
+  const user = await getCurrentUser()
+  const owner = cartOwnerFor(user, await getVisitorId())
+  const cart = owner ? await getCartView(payload, owner) : null
 
   if (!cart || cart.lines.length === 0) {
     return (
@@ -44,7 +45,6 @@ export default async function CartPage({ searchParams }: { searchParams: SearchP
     )
   }
 
-  const user = await getCurrentUser()
   const quote = await quoteCart(payload, cart, { couponCode: typedCode, user })
   const untilFree = FREE_SHIPPING_FROM - cart.subtotal
 

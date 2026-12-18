@@ -1,8 +1,10 @@
 import { payloadEcommerce, type CollectionExtender } from '@xtr-dev/payload-ecommerce'
 import { ecommerceBilling } from '@xtr-dev/payload-ecommerce/billing'
 import {
+  parseCookies,
   ValidationError,
   type CollectionAfterChangeHook,
+  type CollectionAfterLoginHook,
   type Field,
   type FieldHook,
   type Payload,
@@ -10,16 +12,19 @@ import {
   type TaskConfig,
 } from 'payload'
 
-import { getUser, isAdminUser } from '@/access'
+import { getUser, isAdminUser, isViewerUser } from '@/access'
 import { perms } from '@/permissions'
+import { VISITOR_COOKIE } from '@/lib/experiments'
 import { TEMPLATES } from '@/lib/mailing'
 import {
   cancelStaleOrders,
   MAX_LINE_QUANTITY,
+  mergeGuestCart,
   notifyOrderShipped,
   sendOrderConfirmation,
   sendOrderShipped,
   STALE_ORDER_MINUTES,
+  toCartSession,
 } from '@/lib/shop'
 import type { Order, Payment } from '@/payload-types'
 
@@ -310,6 +315,32 @@ const linkMessagesToOrders: Plugin[] = [
 ]
 
 /**
+ * Merges the guest cart of the browser a member signs in with into their account's cart (see
+ * `mergeGuestCart`). It runs on every sign-in: the site's login form, the account picker and
+ * the admin panel. The read-only viewer is skipped, because it cannot change a cart and is
+ * shared by everyone who tries the demo. A merge that fails is logged and does not stop the
+ * sign-in; the guest cart then stays with the browser.
+ */
+const mergeCartOnLogin: CollectionAfterLoginHook = async ({ req, user }) => {
+  if (isViewerUser(user)) return
+  const sessionId = toCartSession(parseCookies(req.headers).get(VISITOR_COOKIE))
+  if (!sessionId) return
+  try {
+    await mergeGuestCart(req.payload, sessionId, user.id as number)
+  } catch (error) {
+    req.payload.logger.error({ err: error }, 'The guest cart could not be merged on sign-in')
+  }
+}
+
+const accountCarts = extendCollection('users', (collection) => ({
+  ...collection,
+  hooks: {
+    ...collection.hooks,
+    afterLogin: [...(collection.hooks?.afterLogin ?? []), mergeCartOnLogin],
+  },
+}))
+
+/**
  * A custom payload-automation step: cancels shop orders that have waited longer than
  * `olderThanMinutes` for their payment (see `cancelStaleOrders`). The "Release unpaid orders"
  * workflow in src/seed/automation.ts runs it on a schedule; src/plugins/automation.ts registers
@@ -368,5 +399,6 @@ export const ecommerce: Plugin[] = [
   // above, so no `access` option is needed.
   ecommerceBilling(),
   extendPayments,
+  accountCarts,
   ...linkMessagesToOrders,
 ]

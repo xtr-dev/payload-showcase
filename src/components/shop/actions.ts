@@ -18,7 +18,8 @@ import {
   restoreCartFromOrder,
   setCartLineQuantity,
   ShopError,
-  toCartSession,
+  cartOwnerFor,
+  type CartOwner,
   type CheckoutField,
   type CheckoutValues,
 } from '@/lib/shop'
@@ -31,15 +32,15 @@ export interface CartFormState {
 }
 
 /**
- * The cart every action works on is the one stored under the visitor's own `kiln_vid` cookie
- * (httpOnly, set by src/proxy.ts). No action accepts a cart id, so a visitor cannot reach
- * another visitor's cart.
+ * The cart every action works on is the signed-in member's own, or for a guest the one stored
+ * under the visitor's own `kiln_vid` cookie (httpOnly, set by src/proxy.ts). No action accepts a
+ * cart id, so a visitor cannot reach another visitor's cart.
  */
-const cartSession = async (): Promise<string> => {
+const cartOwner = async (): Promise<CartOwner> => {
   if (!(await isEnabled('shop'))) notFound()
-  const sessionId = toCartSession(await getVisitorId())
-  if (!sessionId) throw new ShopError('Your cart needs cookies. Allow them and reload the page.')
-  return sessionId
+  const owner = cartOwnerFor(await getCurrentUser(), await getVisitorId())
+  if (!owner) throw new ShopError('Your cart needs cookies. Allow them and reload the page.')
+  return owner
 }
 
 const message = (error: unknown): string =>
@@ -55,8 +56,8 @@ export async function addToCartAction(
 ): Promise<CartFormState> {
   if (await refuseViewer()) return { error: VIEWER_REFUSAL }
   try {
-    const sessionId = await cartSession()
-    await addToCart(await getPayloadClient(), sessionId, {
+    const owner = await cartOwner()
+    await addToCart(await getPayloadClient(), owner, {
       productId: formData.get('productId'),
       variant: formData.get('variant'),
       quantity: formData.get('quantity'),
@@ -76,8 +77,8 @@ export async function updateCartLineAction(
 ): Promise<CartFormState> {
   if (await refuseViewer()) return { error: VIEWER_REFUSAL }
   try {
-    const sessionId = await cartSession()
-    await setCartLineQuantity(await getPayloadClient(), sessionId, {
+    const owner = await cartOwner()
+    await setCartLineQuantity(await getPayloadClient(), owner, {
       productId: formData.get('productId'),
       variant: formData.get('variant'),
       quantity: formData.get('intent') === 'remove' ? 0 : formData.get('quantity'),
@@ -100,8 +101,8 @@ export async function chooseCartLineVariantAction(
 ): Promise<CartFormState> {
   if (await refuseViewer()) return { error: VIEWER_REFUSAL }
   try {
-    const sessionId = await cartSession()
-    await chooseCartLineVariant(await getPayloadClient(), sessionId, {
+    const owner = await cartOwner()
+    await chooseCartLineVariant(await getPayloadClient(), owner, {
       productId: formData.get('productId'),
       variant: formData.get('variant'),
     })
@@ -153,10 +154,10 @@ export async function placeOrderAction(
   }
   let redirectTo: string
   try {
-    const sessionId = await cartSession()
+    const owner = await cartOwner()
     const user = await getCurrentUser()
     const payload = await getPayloadClient()
-    const placed = await placeOrder(payload, sessionId, user, {
+    const placed = await placeOrder(payload, owner, user, {
       ...values,
       couponCode: formData.get('couponCode'),
     })
@@ -189,7 +190,7 @@ export async function placeOrderAction(
  */
 export async function restoreCartAction(formData: FormData): Promise<void> {
   if (await refuseViewer()) redirect('/admin')
-  const sessionId = await cartSession()
+  const owner = await cartOwner()
   const payload = await getPayloadClient()
   const orderNumber = formData.get('orderNumber')
   const order = await getOrderForVisitor(payload, orderNumber, {
@@ -202,7 +203,7 @@ export async function restoreCartAction(formData: FormData): Promise<void> {
     user: await getCurrentUser(),
   })
   if (!order) notFound()
-  await restoreCartFromOrder(payload, sessionId, order).catch((error) => {
+  await restoreCartFromOrder(payload, owner, order).catch((error) => {
     if (!(error instanceof ShopError)) throw error
   })
   // The order's discount code comes back with its items. The cart page checks it again and

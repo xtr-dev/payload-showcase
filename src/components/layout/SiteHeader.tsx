@@ -3,7 +3,7 @@ import { ButtonLink } from '@/components/ui'
 import { getCurrentUser } from '@/lib/auth'
 import { getVisitorId, isEnabled } from '@/lib/flags'
 import { getPayloadClient } from '@/lib/payload'
-import { getCartCount, toCartSession } from '@/lib/shop'
+import { cartOwnerFor, getCartCount } from '@/lib/shop'
 
 import { Logo } from './Logo'
 import { NavLink } from './NavLink'
@@ -18,9 +18,9 @@ export const SiteHeader = async () => {
     getVisitorId(),
   ])
   const settings = await payload.findGlobal({ slug: 'site-settings', depth: 0 })
-  // The cart belongs to the browser (the visitor cookie), signed in or not.
-  const cartSession = shop ? toCartSession(visitorId) : null
-  const cartCount = cartSession ? await getCartCount(payload, cartSession) : 0
+  // A member's cart belongs to the account; a guest's to the browser (the visitor cookie).
+  const cartOwner = shop ? cartOwnerFor(user, visitorId) : null
+  const cartCount = cartOwner ? await getCartCount(payload, cartOwner) : 0
   const cartLink = cartCount > 0 ? { href: '/shop/cart', label: `Cart (${cartCount})` } : null
 
   // The read-only viewer has no studio account; its button leads to the admin panel instead.

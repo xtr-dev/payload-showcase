@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
-import { adminApi, registerMember, signInToAdmin } from '../helpers/e2e'
+import { adminApi, registerMember, signInToAdmin, signInWithForm } from '../helpers/e2e'
 
 /**
  * End-to-end tests for the @xtr-dev/payload-ecommerce integration: the shop's catalogue, cart and
@@ -230,6 +230,38 @@ test.describe('Shop (payload-ecommerce)', () => {
     await addToCart(page, {})
 
     const other = await (await browser.newContext()).newPage()
+    await other.goto('/shop/cart')
+    await expect(other.getByRole('heading', { level: 1 })).toHaveText('Your cart is empty')
+    await other.context().close()
+  })
+
+  test('a member’s cart follows the account, and a guest cart joins it on sign-in', async ({
+    page,
+    browser,
+  }) => {
+    // Browser A: a guest cart, then a new account. Signing up signs in, which merges the cart.
+    await page.goto('/shop/trimming-tool-set')
+    await addToCart(page, {})
+    const email = await registerMember(page, 'Carla Cart')
+    await page.goto('/shop/cart')
+    await expect(page.getByTestId('cart-lines').locator(':scope > li')).toHaveCount(1)
+
+    // Browser B: another guest cart, then the same member signs in there.
+    const other = await (await browser.newContext()).newPage()
+    await other.goto('/shop/breakfast-bowl')
+    await addToCart(other, {})
+    await signInWithForm(other, { email, password: 'e2e-password' }, '/shop/cart')
+    await expect(other.getByTestId('cart-lines').locator(':scope > li')).toHaveCount(2)
+    await expect(other.getByRole('link', { name: 'Cart (2)' }).first()).toBeVisible()
+
+    // Browser A shows the same cart.
+    await page.goto('/shop/cart')
+    await expect(page.getByTestId('cart-lines').locator(':scope > li')).toHaveCount(2)
+
+    // After signing out, browser B has an empty guest cart: the next person sees nothing.
+    await other.goto('/account')
+    await other.getByRole('button', { name: 'Sign out' }).click()
+    await other.waitForURL((url) => url.pathname === '/')
     await other.goto('/shop/cart')
     await expect(other.getByRole('heading', { level: 1 })).toHaveText('Your cart is empty')
     await other.context().close()
