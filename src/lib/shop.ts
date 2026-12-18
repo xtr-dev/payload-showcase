@@ -1096,7 +1096,9 @@ export const placeOrder = async (
 /**
  * Puts the lines of a cancelled order back into this session's cart, for a customer whose payment
  * did not go through. Lines that are no longer for sale or in stock are skipped; the number of
- * lines that made it is returned.
+ * lines that made it is returned. Restoring brings each line up to the order's quantity instead
+ * of adding it again, so a customer who clicks the button twice (from the order page opened a
+ * second time) still has the order once.
  */
 export const restoreCartFromOrder = async (
   payload: Payload,
@@ -1108,13 +1110,21 @@ export const restoreCartFromOrder = async (
 ): Promise<number> => {
   if (order.status !== 'cancelled') throw new ShopError('This order can’t be changed any more.')
   let restored = 0
+  const { lines } = await getCartView(payload, sessionId)
   for (const item of order.items) {
+    const productId = relId(item.product)
+    const variant = item.variant ?? null
+    const inCart = lines.find((line) => line.product.id === productId && line.variant === variant)
     try {
-      await addToCart(payload, sessionId, {
-        productId: relId(item.product),
-        variant: item.variant,
-        quantity: item.quantity,
-      })
+      if (!inCart) {
+        await addToCart(payload, sessionId, { productId, variant, quantity: item.quantity })
+      } else if (inCart.quantity < item.quantity) {
+        await setCartLineQuantity(payload, sessionId, {
+          productId,
+          variant,
+          quantity: item.quantity,
+        })
+      }
       restored += 1
     } catch (error) {
       if (!(error instanceof ShopError)) throw error
