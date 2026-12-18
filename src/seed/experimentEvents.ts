@@ -202,7 +202,10 @@ export const seededExperimentEvents = (now: Date): SeededExperimentEvent[] => {
  * The rows are written with a few multi-row inserts straight to the SQLite table. Creating some
  * 3,000 documents one by one through Payload would take the seed, and every test file that
  * seeds, several seconds longer; the collection has no hooks that the inserts would skip. The
- * demo data marker is not set here: the seed marks everything it made when it is done.
+ * rows are inserted with the demo data marker set. The seed marks everything else it made when
+ * it is done (`markDemoData` in src/access/viewer.ts), and leaves rows that are marked already
+ * alone: the database adapter updates them one by one, which took some 30 seconds for these
+ * rows and made tests that seed time out on a busy machine.
  */
 export const seedExperimentEvents = async (payload: Payload, now = new Date()): Promise<number> => {
   const db = payload.db as unknown as {
@@ -220,10 +223,10 @@ export const seedExperimentEvents = async (payload: Payload, now = new Date()): 
       .slice(start, start + BATCH)
       .map(
         (event) =>
-          sql`(${event.experiment}, ${event.variant}, ${event.type}, ${event.visitorId}, ${event.createdAt}, ${event.createdAt})`,
+          sql`(${event.experiment}, ${event.variant}, ${event.type}, ${event.visitorId}, 1, ${event.createdAt}, ${event.createdAt})`,
       )
     await db.drizzle.all(
-      sql`INSERT INTO experiment_events (experiment, variant, type, visitor_id, created_at, updated_at) VALUES ${sql.join(rows, sql`, `)}`,
+      sql`INSERT INTO experiment_events (experiment, variant, type, visitor_id, demo_data, created_at, updated_at) VALUES ${sql.join(rows, sql`, `)}`,
     )
   }
   return events.length
