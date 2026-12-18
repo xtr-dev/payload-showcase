@@ -235,6 +235,32 @@ test.describe('Shop (payload-ecommerce)', () => {
     await other.context().close()
   })
 
+  test('an applied discount code stays when the visitor browses on', async ({ page }) => {
+    await page.goto('/shop/trimming-tool-set')
+    await addToCart(page, {})
+    await page.goto('/shop/cart')
+    await page.getByLabel('Discount code').fill('FREESHIP')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(page.getByTestId('coupon-applied')).toBeVisible()
+
+    // Keep browsing, then come back to the cart, or open checkout directly.
+    await page.goto('/shop')
+    await page.goto('/shop/cart')
+    await expect(page.getByTestId('coupon-applied')).toContainText('FREESHIP')
+    await page.goto('/shop/checkout')
+    await page.waitForURL('**/shop/checkout?code=FREESHIP')
+    // The tool set is below the free-shipping amount, so only the code makes shipping free.
+    await expect(page.getByTestId('order-summary')).toContainText('ShippingFree')
+
+    // Clearing the field forgets the code.
+    await page.goto('/shop/cart')
+    await page.getByLabel('Discount code').fill('')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(page.getByTestId('coupon-applied')).toHaveCount(0)
+    await page.goto('/shop/cart')
+    await expect(page.getByTestId('coupon-applied')).toHaveCount(0)
+  })
+
   test('a guest checks out with a discount code, pays and sees the confirmation', async ({
     page,
     browser,
@@ -571,6 +597,23 @@ test.describe('Shop (payload-ecommerce)', () => {
       'arrived after the order was cancelled',
     )
     await expect(page.getByTestId('order-result')).not.toContainText('Nothing was charged')
+  })
+
+  test('putting a declined order back in the cart brings its discount code back', async ({
+    page,
+  }) => {
+    await page.goto('/shop/trimming-tool-set')
+    await addToCart(page, {})
+    await page.goto('/shop/cart?code=FREESHIP')
+    await page.getByRole('link', { name: 'Checkout' }).click()
+    await fillDelivery(page, 'declined-code@kiln.test')
+    await page.getByRole('button', { name: /^Pay / }).click()
+    await payOnTestProvider(page, 'declined-payment')
+    await expect(page.getByTestId('order-heading')).toHaveText('Your payment didn’t go through')
+
+    await page.getByRole('button', { name: 'Put it back in my cart' }).click()
+    await page.waitForURL('**/shop/cart?code=FREESHIP')
+    await expect(page.getByTestId('coupon-applied')).toContainText('FREESHIP')
   })
 
   test('an admin refunds an order from its edit view, which restocks it', async ({
