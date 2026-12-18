@@ -5,6 +5,7 @@ import { cookies } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 
 import { getCurrentUser, refuseViewer, VIEWER_REFUSAL } from '@/lib/auth'
+import { COUPON_COOKIE, COUPON_COOKIE_MAX_AGE } from '@/lib/couponCookie'
 import { getVisitorId, isEnabled } from '@/lib/flags'
 import { ORDER_GRANT_COOKIE, orderGrantCookie, verifyOrderGrant } from '@/lib/orderLinks'
 import { getPayloadClient } from '@/lib/payload'
@@ -160,6 +161,8 @@ export async function placeOrderAction(
       couponCode: formData.get('couponCode'),
     })
     redirectTo = placed.redirectTo
+    // The code was used on this order: the next cart starts without it.
+    ;(await cookies()).delete(COUPON_COOKIE)
     if (placed.order.orderNumber) {
       ;(await cookies()).set(
         orderGrantCookie(payload.secret, placed.order.orderNumber, {
@@ -202,6 +205,23 @@ export async function restoreCartAction(formData: FormData): Promise<void> {
   await restoreCartFromOrder(payload, sessionId, order).catch((error) => {
     if (!(error instanceof ShopError)) throw error
   })
+  // The order's discount code comes back with its items. The cart page checks it again and
+  // explains when it no longer applies.
+  const couponId = order.coupon
+  const coupon = couponId
+    ? await payload.findByID({ collection: 'coupons', id: couponId, depth: 0, disableErrors: true })
+    : null
+  if (coupon?.code) {
+    ;(await cookies()).set(COUPON_COOKIE, coupon.code, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: servedOverHttps(),
+      path: '/',
+      maxAge: COUPON_COOKIE_MAX_AGE,
+    })
+    refresh()
+    redirect(`/shop/cart?code=${encodeURIComponent(coupon.code)}`)
+  }
   refresh()
   redirect('/shop/cart')
 }

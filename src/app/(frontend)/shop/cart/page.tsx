@@ -18,7 +18,9 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
 /**
  * The visitor's cart, found by their `kiln_vid` cookie. A coupon code is tried out with
- * `?code=…`: the page shows what it would do, and checkout applies it to the order.
+ * `?code=…`: the page shows what it would do, and checkout applies it to the order. The proxy
+ * remembers the code in a cookie and adds it back to the address when the visitor returns
+ * (`rememberCoupon` in src/proxy.ts).
  */
 export default async function CartPage({ searchParams }: { searchParams: SearchParams }) {
   if (!(await isEnabled('shop'))) notFound()
