@@ -36,9 +36,11 @@ export type ShopOrder = OrderResult<Order>
  * The studio shop's storefront logic, built on @xtr-dev/payload-ecommerce.
  *
  * The plugin's helpers bypass access control, because a guest cart belongs to nobody the API can
- * identify. Everything here therefore takes the visitor's cart session id (the httpOnly `kiln_vid`
- * cookie, see src/proxy.ts) and only ever loads the cart stored under it: a cart id, a price or a
- * total never comes from the browser. Product ids from the browser are read with the public access
+ * identify. Everything here therefore takes the cart's owner (see `CartOwner`): the signed-in
+ * member, or for a guest the visitor's cart session id (the httpOnly `kiln_vid` cookie, see
+ * src/proxy.ts). Only the cart of that owner is ever loaded: a cart id, a price or a total never
+ * comes from the browser. A member's cart follows the account to every browser, and the guest
+ * cart of the browser they sign in with is merged into it (`mergeGuestCart`). Product ids from the browser are read with the public access
  * rule, so only active products can be added.
  *
  * Checkout (`placeOrder`) creates the order from that cart with the plugin, which prices the lines
@@ -78,6 +80,32 @@ export const toCartSession = (value: string | null | undefined): string | null =
   typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
     ? value.toLowerCase()
     : null
+
+/**
+ * Whose cart to use: a guest's cart session id (see `toCartSession`), or the signed-in member.
+ */
+export type CartOwner = string | { userId: number }
+
+/**
+ * The cart owner of a request: the member when someone is signed in, and otherwise the browser's
+ * visitor cookie. Null when there is neither, so there is no cart to read or change.
+ */
+export const cartOwnerFor = (
+  user: Pick<User, 'id'> | null | undefined,
+  visitorCookie: string | null | undefined,
+): CartOwner | null => (user ? { userId: user.id } : toCartSession(visitorCookie))
+
+/** The owner in the form the plugin's cart helpers take. */
+const pluginOwner = (owner: CartOwner): { userId?: number; sessionId?: string } =>
+  typeof owner === 'string' ? { sessionId: owner } : { userId: owner.userId }
+
+/** The owner's current cart as the plugin shows it, or null when there is none. */
+const findCart = (payload: Payload, owner: CartOwner) => {
+  const { cart: carts } = getEcommerce(payload)
+  return typeof owner === 'string'
+    ? carts.getCart(undefined, owner)
+    : carts.getCart(owner.userId, undefined)
+}
 
 /** A whole number from form input, or null when it is anything else (decimals, text, empty). */
 const toInteger = (value: unknown): number | null => {
@@ -219,16 +247,15 @@ export interface CartView {
 const EMPTY_CART: CartView = { id: null, lines: [], subtotal: 0, count: 0, blocked: false }
 
 /**
- * The cart of this session with everything a page needs to show it, built from the plugin's cart
+ * The cart of this owner with everything a page needs to show it, built from the plugin's cart
  * result. The plugin prices the lines from the products as they are now and says per line how
  * many units can be ordered (`maxQuantity`), so no stock number is read here. A line whose
  * product was archived or set back to draft stays in the cart under the title it was added
  * with, marked as a problem the customer solves by removing it. A line without a glaze for a
  * product that has glazes is marked too, and carries the glazes to choose from.
  */
-export const getCartView = async (payload: Payload, sessionId: string): Promise<CartView> => {
-  const { cart: carts } = getEcommerce(payload)
-  const cart = await carts.getCart(undefined, sessionId)
+export const getCartView = async (payload: Payload, owner: CartOwner): Promise<CartView> => {
+  const cart = await findCart(payload, owner)
   if (!cart) return EMPTY_CART
 
   const lines = cart.items.map((item): CartLine => {
@@ -294,13 +321,15 @@ export const moveCartSession = async (
   })
 }
 
-/** Units in this session's cart, for the header. Reads the cart without loading its products. */
-export const getCartCount = async (payload: Payload, sessionId: string): Promise<number> => {
+/** Units in this owner's cart, for the header. Reads the cart without loading its products. */
+export const getCartCount = async (payload: Payload, owner: CartOwner): Promise<number> => {
   const { docs } = await payload.find({
     collection: 'carts',
     where: {
       and: [
-        { sessionId: { equals: sessionId } },
+        typeof owner === 'string'
+          ? { sessionId: { equals: owner } }
+          : { user: { equals: owner.userId } },
         { expiresAt: { greater_than: new Date().toISOString() } },
       ],
     },
@@ -309,6 +338,51 @@ export const getCartCount = async (payload: Payload, sessionId: string): Promise
     depth: 0,
   })
   return (docs[0]?.items ?? []).reduce((sum, item) => sum + item.quantity, 0)
+}
+
+/**
+ * Merges the guest cart of a browser into the cart of the member who signs in with it, so the
+ * member keeps what they added before signing in and the browser holds no guest cart afterwards.
+ *
+ * When the member has no cart yet, the guest cart becomes theirs as it is. Otherwise each guest
+ * line is added to the member's cart; a line both carts have gets the sum, up to
+ * `MAX_LINE_QUANTITY`. A line the shop refuses now (the product went off sale, or the glaze is
+ * gone) is left out. The guest cart is deleted at the end.
+ */
+export const mergeGuestCart = async (
+  payload: Payload,
+  sessionId: string,
+  userId: number,
+): Promise<void> => {
+  const { cart: carts } = getEcommerce(payload)
+  const guest = await carts.getCart(undefined, sessionId, { fullDocument: true })
+  if (!guest) return
+  // A guest cart can name a member from a checkout before carts followed the account; it is
+  // still the browser's cart, so it is merged like any other.
+  const member = await carts.getCart(userId, undefined, { fullDocument: true })
+  if (!member) {
+    await payload.update({
+      collection: 'carts',
+      id: guest.id,
+      data: { user: userId, sessionId: null },
+    })
+    return
+  }
+  for (const item of guest.items ?? []) {
+    const productId = relId(item.product)
+    if (typeof productId !== 'number') continue
+    const variant = item.variant || null
+    const inCart =
+      member.items?.find((line) => isSameCartLine(line, productId, variant))?.quantity ?? 0
+    const quantity = Math.min(item.quantity, MAX_LINE_QUANTITY - inCart)
+    if (quantity <= 0) continue
+    await carts
+      .addToCart({ productId, quantity, variant: variant ?? undefined, userId })
+      .catch((error: unknown) => {
+        if (!getOrderRejection(error)) throw error
+      })
+  }
+  await payload.delete({ collection: 'carts', id: guest.id })
 }
 
 export interface CartLineInput {
@@ -389,10 +463,10 @@ const rethrowCartRefusal =
     throw error
   }
 
-/** Adds units of a product to this session's cart, creating the cart when there is none. */
+/** Adds units of a product to this owner's cart, creating the cart when there is none. */
 export const addToCart = async (
   payload: Payload,
-  sessionId: string,
+  owner: CartOwner,
   input: CartLineInput,
 ): Promise<void> => {
   const quantity = toInteger(input.quantity)
@@ -402,7 +476,7 @@ export const addToCart = async (
   const { product, variant } = await resolveLine(payload, input)
 
   const { cart: carts } = getEcommerce(payload)
-  const cart = await carts.getCart(undefined, sessionId)
+  const cart = await findCart(payload, owner)
   const inCart =
     cart?.items.find((item) => isSameCartLine(item, product.id, variant))?.quantity ?? 0
   await assertOrderable(payload, product, variant, inCart + quantity)
@@ -412,18 +486,18 @@ export const addToCart = async (
       productId: product.id,
       quantity,
       variant: variant ?? undefined,
-      sessionId,
+      ...pluginOwner(owner),
     })
     .catch(rethrowCartRefusal(product))
 }
 
 /**
- * Sets the quantity of one line of this session's cart; 0 removes the line. The line has to be in
+ * Sets the quantity of one line of this owner's cart; 0 removes the line. The line has to be in
  * the visitor's own cart already, so this cannot be used to add products.
  */
 export const setCartLineQuantity = async (
   payload: Payload,
-  sessionId: string,
+  owner: CartOwner,
   input: CartLineInput,
 ): Promise<void> => {
   const quantity = toInteger(input.quantity)
@@ -432,16 +506,16 @@ export const setCartLineQuantity = async (
   const variant = typeof input.variant === 'string' && input.variant ? input.variant : null
 
   const { cart: carts } = getEcommerce(payload)
-  const cart = await carts.getCart(undefined, sessionId)
+  const cart = await findCart(payload, owner)
   const line = cart?.items.find((item) => isSameCartLine(item, productId, variant))
   if (!cart || !line || !productId) throw new ShopError('That item is not in your cart.')
 
-  // The cart was found by this session's id; `owner` makes the plugin check that again on the
+  // The cart was found by its owner; passing the owner makes the plugin check that again on the
   // write, so a cart id can never act on another visitor's cart.
-  const owner = { sessionId }
+  const checked = pluginOwner(owner)
   if (quantity === 0) {
     await carts
-      .removeFromCart({ cartId: cart.id, owner, productId, variant })
+      .removeFromCart({ cartId: cart.id, owner: checked, productId, variant })
       .catch(rethrowCartRefusal())
     return
   }
@@ -449,7 +523,7 @@ export const setCartLineQuantity = async (
   const { product } = await resolveLine(payload, { productId, variant, quantity })
   await assertOrderable(payload, product, variant, quantity)
   await carts
-    .updateCartItem({ cartId: cart.id, owner, productId, quantity, variant })
+    .updateCartItem({ cartId: cart.id, owner: checked, productId, quantity, variant })
     .catch(rethrowCartRefusal(product))
 }
 
@@ -461,24 +535,24 @@ export const setCartLineQuantity = async (
  */
 export const chooseCartLineVariant = async (
   payload: Payload,
-  sessionId: string,
+  owner: CartOwner,
   input: Pick<CartLineInput, 'productId' | 'variant'>,
 ): Promise<void> => {
   const productId = toInteger(input.productId)
   const variant = typeof input.variant === 'string' && input.variant ? input.variant : null
   const { cart: carts } = getEcommerce(payload)
-  const cart = await carts.getCart(undefined, sessionId)
+  const cart = await findCart(payload, owner)
   const line = cart?.items.find((item) => isSameCartLine(item, productId, null))
   if (!cart || !line || !productId) throw new ShopError('That item is not in your cart.')
   if (!variant) throw new ShopError('Choose a glaze first.')
 
-  await addToCart(payload, sessionId, {
+  await addToCart(payload, owner, {
     productId,
     variant,
     quantity: Math.min(line.quantity, MAX_LINE_QUANTITY),
   })
   await carts
-    .removeFromCart({ cartId: cart.id, owner: { sessionId }, productId, variant: null })
+    .removeFromCart({ cartId: cart.id, owner: pluginOwner(owner), productId, variant: null })
     .catch(rethrowCartRefusal())
 }
 
@@ -1006,7 +1080,7 @@ export const orderRefusal = (
 }
 
 /**
- * Checkout: turns this session's cart into an order and starts its payment.
+ * Checkout: turns this owner's cart into an order and starts its payment.
  *
  * The browser supplies an address, an email (guests only) and optionally a coupon code; nothing
  * else. The cart is the one stored under the session, the lines are priced by the plugin from the
@@ -1016,12 +1090,12 @@ export const orderRefusal = (
  */
 export const placeOrder = async (
   payload: Payload,
-  sessionId: string,
+  owner: CartOwner,
   user: Pick<User, 'id' | 'email'> | null | undefined,
   raw: Record<string, unknown>,
 ): Promise<{ order: ShopOrder; redirectTo: string }> => {
   const form = validateCheckout(raw, user)
-  const cart = await getCartView(payload, sessionId)
+  const cart = await getCartView(payload, owner)
   if (!cart.id || cart.lines.length === 0) throw new ShopError('Your cart is empty.')
   if (cart.blocked) {
     throw new ShopError('Some items in your cart can’t be ordered any more. Check your cart.')
@@ -1032,8 +1106,9 @@ export const placeOrder = async (
   if (quote.couponError)
     throw new ShopError(`Your discount code wasn’t applied. ${quote.couponError}`)
 
-  // The plugin copies the cart's user to the order. The cart belongs to the browser, so it is set
-  // on every checkout: to the member who is signed in now, or to nobody.
+  // The plugin copies the cart's user to the order. A member's cart already names them, and a
+  // guest cart names nobody; it is set on every checkout anyway, so the order always belongs to
+  // the member who is signed in now, or to nobody.
   await payload.update({
     collection: 'carts',
     id: cart.id,
@@ -1045,8 +1120,9 @@ export const placeOrder = async (
   try {
     order = await orders.createOrderFromCart({
       cartId: cart.id,
-      // The cart was loaded by this session's id; the plugin checks the same before it orders.
-      owner: { sessionId },
+      // The cart was loaded by its owner; the plugin checks the same before it orders. A member's
+      // cart names them as its user just above.
+      owner: pluginOwner(owner),
       orderData: {
         customerEmail: form.email,
         shippingAddress: {
@@ -1094,7 +1170,7 @@ export const placeOrder = async (
 }
 
 /**
- * Puts the lines of a cancelled order back into this session's cart, for a customer whose payment
+ * Puts the lines of a cancelled order back into this owner's cart, for a customer whose payment
  * did not go through. Lines that are no longer for sale or in stock are skipped; the number of
  * lines that made it is returned. Restoring brings each line up to the order's quantity instead
  * of adding it again, so a customer who clicks the button twice (from the order page opened a
@@ -1102,7 +1178,7 @@ export const placeOrder = async (
  */
 export const restoreCartFromOrder = async (
   payload: Payload,
-  sessionId: string,
+  owner: CartOwner,
   order: {
     status: Order['status']
     items: { product: number | { id: number }; variant?: string | null; quantity: number }[]
@@ -1110,16 +1186,16 @@ export const restoreCartFromOrder = async (
 ): Promise<number> => {
   if (order.status !== 'cancelled') throw new ShopError('This order can’t be changed any more.')
   let restored = 0
-  const { lines } = await getCartView(payload, sessionId)
+  const { lines } = await getCartView(payload, owner)
   for (const item of order.items) {
     const productId = relId(item.product)
     const variant = item.variant ?? null
     const inCart = lines.find((line) => line.product.id === productId && line.variant === variant)
     try {
       if (!inCart) {
-        await addToCart(payload, sessionId, { productId, variant, quantity: item.quantity })
+        await addToCart(payload, owner, { productId, variant, quantity: item.quantity })
       } else if (inCart.quantity < item.quantity) {
-        await setCartLineQuantity(payload, sessionId, {
+        await setCartLineQuantity(payload, owner, {
           productId,
           variant,
           quantity: item.quantity,

@@ -166,6 +166,9 @@ panel an admin sees every run in full and builds workflows of their own.
   and orders.
 - The shop needs no login. A guest gets back to their order through the link in the order
   emails; a member also finds it in My studio.
+- A guest's cart belongs to the browser. A member's cart belongs to the account, so it is the
+  same in every browser they sign in with. When a guest signs in, the cart they had is added to
+  their account's cart. After signing out, the browser starts with an empty cart.
 - Discount codes to try: `WELCOME10` (10% off), `FREESHIP` (free shipping) and `STUDIO5` (€5 off
   from €40, once per signed-in member).
 - An admin refunds an order with a button in the order's sidebar in the admin panel. The stock
@@ -296,7 +299,7 @@ Set `NEXT_PUBLIC_SERVER_URL` to the address visitors use, for example
 `https://kiln.example.com`. When that address starts with `https://`:
 
 - Every cookie the site sets is `Secure`, so a browser sends it over https only. That covers
-  the login (`payload-token`), the visitor id the cart is stored under (`kiln_vid`), the hero
+  the login (`payload-token`), the visitor id a guest's cart is stored under (`kiln_vid`), the hero
   preview from `/showcase` and the cookie that opens a guest's order page. All four are `HttpOnly` with
   `SameSite=Lax` whatever the address is.
 - The pages of the site and of the admin panel send `Strict-Transport-Security: max-age=86400`.

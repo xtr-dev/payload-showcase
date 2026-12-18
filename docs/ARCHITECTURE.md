@@ -448,9 +448,17 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   `upgradeKeptData` (`src/lib/keptData.ts`) runs the plugin's `backfillProductDescriptionText`
   from Payload's `onInit` at every start, which writes only the products that lack it.
 - **Cart.** The plugin's helpers bypass access control, because a guest cart belongs to nobody the
-  API can identify. So the cart is always the one stored under the visitor's httpOnly `kiln_vid`
-  cookie (set by `src/proxy.ts`): no action or page accepts a cart id, and every write passes the
-  session as the plugin's `owner`, so the plugin checks it again. "Reset my assignment" on
+  API can identify. So the cart is always the one of its owner (`CartOwner`, picked by
+  `cartOwnerFor`). For a signed-in member that is the account, so their cart is the same in every
+  browser. For a guest it is the cart stored under the visitor's httpOnly `kiln_vid` cookie (set
+  by `src/proxy.ts`). No action or page accepts a cart id, and every write passes the owner as the
+  plugin's `owner`, so the plugin checks it again.
+- **Signing in.** An `afterLogin` hook on users (`src/plugins/ecommerce.ts`) calls
+  `mergeGuestCart`. When the member has no cart, the browser's guest cart becomes theirs.
+  Otherwise each guest line is added to the member's cart, up to 10 per line, and the guest cart
+  is deleted. Lines the shop refuses now are left out. So after signing out the browser has no
+  cart left, and the next person on a shared computer does not see it. The read-only viewer is
+  skipped. "Reset my assignment" on
   `/showcase` replaces that cookie, so `resetAssignment` (`src/components/flags/actions.ts`)
   moves the cart to the new id first. Product ids from the browser
   are read with the public access rule, quantities are whole numbers from 1 to 10 per line, and
@@ -485,7 +493,7 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   The cart actions word the plugin's refusal of a cart change the same way. Any other error is
   logged and the customer gets a general message.
 - **Checkout.** `/shop/checkout` → `placeOrder`: validates the address (and a guest's email), sets
-  the cart's `user` to the signed-in member or nobody, and calls `createOrderFromCart`, which
+  the cart's `user` to the signed-in member or nobody (a member's cart already names them), and calls `createOrderFromCart`, which
   prices the lines, applies the coupon and takes the stock. `beginOrderCheckout` then creates an
   open invoice and a payment with an `order` relationship and sends the visitor to the provider.
   The invoice lists the order's lines at their normal prices plus shipping; a coupon's discount is
