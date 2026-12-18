@@ -1,7 +1,14 @@
 import { notificationsPlugin, type WebPushConfig } from '@xtr-dev/payload-notifications'
-import type { CollectionAfterChangeHook, CollectionConfig, Payload, Plugin } from 'payload'
+import {
+  APIError,
+  type CollectionAfterChangeHook,
+  type CollectionBeforeChangeHook,
+  type CollectionConfig,
+  type Payload,
+  type Plugin,
+} from 'payload'
 
-import { CHANNELS, notifyBookingStatus, vapidKeys } from '@/lib/notifications'
+import { CHANNELS, notifyBookingStatus, OPTIONAL_CHANNEL_IDS, vapidKeys } from '@/lib/notifications'
 import type { Booking, ChannelSubscription } from '@/payload-types'
 
 import { extendCollection } from './utils'
@@ -169,6 +176,29 @@ const inGroup = (config: CollectionConfig): CollectionConfig => ({
   admin: { ...config.admin, group: 'Notifications' },
 })
 
+/**
+ * Refuses an opt-out of a channel the site keeps always on (Bookings, Orders). The plugin lets
+ * a member switch off any channel through `DELETE /api/channel-subscriptions/me/:channel`; the
+ * account settings show these channels as checked and disabled, so a stored opt-out would make
+ * the page and the stored state disagree and stop push messages for that channel.
+ */
+const keepRequiredChannels: CollectionBeforeChangeHook<ChannelSubscription> = ({ data }) => {
+  const channel = data.channel as ChannelSubscription['channel'] | undefined
+  if (data.subscribed === false && channel && !OPTIONAL_CHANNEL_IDS.includes(channel)) {
+    const name = CHANNELS.find((c) => c.id === channel)?.name ?? channel
+    throw new APIError(`${name} is always on and cannot be switched off.`, 400, null, true)
+  }
+  return data
+}
+
+const channelSubscriptions = (config: CollectionConfig): CollectionConfig => ({
+  ...inGroup(config),
+  hooks: {
+    ...config.hooks,
+    beforeChange: [...(config.hooks?.beforeChange ?? []), keepRequiredChannels],
+  },
+})
+
 export const notifications: Plugin[] = [
   notificationsPlugin({
     channels: CHANNELS.map(({ id, name, description }) => ({ id, name, description })),
@@ -177,7 +207,7 @@ export const notifications: Plugin[] = [
       notifications: notificationsCollection,
       pushSubscriptions: inGroup,
       notificationReads: inGroup,
-      channelSubscriptions: inGroup,
+      channelSubscriptions,
     },
   }),
   extendBookings,
