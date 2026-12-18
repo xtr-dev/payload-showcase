@@ -77,13 +77,15 @@ const recordPayment = async (
     },
     context,
   })
-  // A succeeded payment marks its invoice paid (plugin hook); pin the dates to the past.
+  // A succeeded payment marks its invoice paid (plugin hook); pin the dates to the past. The
+  // invoice of a failed payment is void, as checkout leaves it (`syncPurchase` in
+  // src/plugins/billing.ts): trying again is a new invoice, so nobody will pay this one.
   await payload.update({
     collection: 'invoices',
     id: invoice.id,
     data: {
       payment: payment.id,
-      ...(args.status === 'succeeded' ? { status: 'paid', paidAt: args.at } : {}),
+      ...(args.status === 'succeeded' ? { status: 'paid', paidAt: args.at } : { status: 'void' }),
     },
     context,
   })

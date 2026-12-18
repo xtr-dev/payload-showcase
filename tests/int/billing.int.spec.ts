@@ -696,6 +696,12 @@ describe('Billing (payload-billing)', () => {
         sort: 'createdAt',
       })
       expect(jonasPayments.docs.map((p) => p.status)).toEqual(['failed', 'succeeded'])
+      // The invoice of the declined attempt is void, as checkout leaves it: nobody will pay it.
+      const invoiceOf = async (payment: Payment) =>
+        (await payload.findByID({ collection: 'invoices', id: relId(payment.invoice) as number }))
+          .status
+      expect(await invoiceOf(jonasPayments.docs[0])).toBe('void')
+      expect(await invoiceOf(jonasPayments.docs[1])).toBe('paid')
     })
   })
 })
