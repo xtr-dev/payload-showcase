@@ -264,6 +264,16 @@ test.describe('Shop (payload-ecommerce)', () => {
     await other.waitForURL((url) => url.pathname === '/')
     await other.goto('/shop/cart')
     await expect(other.getByRole('heading', { level: 1 })).toHaveText('Your cart is empty')
+
+    // A guest who then adds something in browser B gets a cart of their own; the member's cart
+    // in browser A is unchanged.
+    await other.goto('/shop/trimming-tool-set')
+    await addToCart(other, {})
+    await other.goto('/shop/cart')
+    await expect(other.getByTestId('cart-lines').locator(':scope > li')).toHaveCount(1)
+    await page.goto('/shop/cart')
+    await expect(page.getByTestId('cart-lines').locator(':scope > li')).toHaveCount(2)
+    await expect(page.getByRole('link', { name: 'Cart (2)' }).first()).toBeVisible()
     await other.context().close()
   })
 

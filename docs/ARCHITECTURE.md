@@ -458,7 +458,13 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   Otherwise each guest line is added to the member's cart, up to 10 per line, and the guest cart
   is deleted. Lines the shop refuses now are left out. So after signing out the browser has no
   cart left, and the next person on a shared computer does not see it. The read-only viewer is
-  skipped. "Reset my assignment" on
+  skipped.
+- **A member's cart never sits on the cookie.** Checkout before carts followed the account wrote
+  the member into the browser's cart, so a kept database can have carts that name both.
+  `detachAccountCarts` clears the cookie from such carts: at every start (`upgradeKeptData`), on
+  sign-in before the merge, and in an `afterLogout` hook. Otherwise the next guest of that
+  browser would get the member's cart, and another member signing in there would get it merged
+  into theirs. "Reset my assignment" on
   `/showcase` replaces that cookie, so `resetAssignment` (`src/components/flags/actions.ts`)
   moves the cart to the new id first. Product ids from the browser
   are read with the public access rule, quantities are whole numbers from 1 to 10 per line, and
