@@ -275,6 +275,32 @@ describe('Notifications (payload-notifications)', () => {
     expect(jonasRows.totalDocs).toBe(0)
   })
 
+  it('refuses to switch off a channel the site keeps always on', async () => {
+    for (const channel of ['bookings', 'orders']) {
+      // The endpoint handler throws the hook's error; Payload's REST layer answers it with its
+      // status, 400.
+      const status = await channelEndpoint(jonas, 'delete', channel).then(
+        (res) => res.status,
+        (error: { status?: number }) => error.status,
+      )
+      expect(status).toBe(400)
+      // An admin cannot store the opt-out either.
+      await expect(
+        payload.create({
+          collection: 'channel-subscriptions',
+          data: { user: jonas.id, channel: channel as 'bookings', subscribed: false },
+        }),
+      ).rejects.toThrow(/always on/)
+    }
+    const listed = await channelEndpoint(jonas, 'get')
+    expect(listed.body.channels).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'bookings', subscribed: true }),
+        expect.objectContaining({ id: 'orders', subscribed: true }),
+      ]),
+    )
+  })
+
   it('notifies the member once when a booking is paid, and when it is refunded', async () => {
     const booked = new Set(
       ctx.bookings.filter((b) => relId(b.member) === jonas.id).map((b) => relId(b.session)),
