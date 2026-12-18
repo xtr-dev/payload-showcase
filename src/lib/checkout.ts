@@ -195,6 +195,11 @@ export const beginMembershipCheckout = async ({
   plan: MembershipPlan
   user: User
 }): Promise<CheckoutResult> => {
+  // Paying for the plan the member already has would charge a month and add nothing: the
+  // join page shows "This is your plan" instead of a payment button, so send them back there.
+  if (user.membershipStatus === 'active' && relId(user.membershipPlan) === plan.id) {
+    return { redirectTo: `/membership/join/${plan.slug}` }
+  }
   // An active member switching plans keeps their current plan until the new one is paid.
   if (user.membershipStatus !== 'active') {
     await payload.update({

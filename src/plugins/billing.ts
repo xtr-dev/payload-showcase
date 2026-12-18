@@ -310,13 +310,26 @@ const syncPurchase: CollectionAfterChangeHook<Payment> = async ({
         'a membership payment that had failed',
       )
     } else if (doc.status === 'succeeded') {
+      // A member who switches plans while a paid month is still running keeps that time: the
+      // new month starts where the paid one ends instead of today.
+      const member = await req.payload.findByID({
+        collection: 'users',
+        id: memberId,
+        depth: 0,
+        req,
+      })
+      const paidUntil =
+        member.membershipStatus === 'active' && member.membershipRenewsAt
+          ? new Date(member.membershipRenewsAt)
+          : null
+      const start = paidUntil && paidUntil.getTime() > Date.now() ? paidUntil : new Date()
       await req.payload.update({
         collection: 'users',
         id: memberId,
         data: {
           membershipPlan: planId,
           membershipStatus: 'active',
-          membershipRenewsAt: addMonths(new Date(), 1).toISOString(),
+          membershipRenewsAt: addMonths(start, 1).toISOString(),
         },
         req,
       })
