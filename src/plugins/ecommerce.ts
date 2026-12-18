@@ -5,6 +5,7 @@ import {
   ValidationError,
   type CollectionAfterChangeHook,
   type CollectionAfterLoginHook,
+  type CollectionAfterLogoutHook,
   type Field,
   type FieldHook,
   type Payload,
@@ -19,6 +20,7 @@ import { TEMPLATES } from '@/lib/mailing'
 import {
   cancelStaleOrders,
   MAX_LINE_QUANTITY,
+  detachAccountCarts,
   mergeGuestCart,
   notifyOrderShipped,
   sendOrderConfirmation,
@@ -332,11 +334,27 @@ const mergeCartOnLogin: CollectionAfterLoginHook = async ({ req, user }) => {
   }
 }
 
+/**
+ * Takes the member's carts off the visitor cookie of the browser they sign out of (see
+ * `detachAccountCarts`), so the next guest of that browser starts with an empty cart of their
+ * own. A failure is logged and does not stop the sign-out.
+ */
+const detachCartOnLogout: CollectionAfterLogoutHook = async ({ req }) => {
+  const sessionId = toCartSession(parseCookies(req.headers).get(VISITOR_COOKIE))
+  if (!sessionId) return
+  try {
+    await detachAccountCarts(req.payload, sessionId)
+  } catch (error) {
+    req.payload.logger.error({ err: error }, 'The cart could not be detached on sign-out')
+  }
+}
+
 const accountCarts = extendCollection('users', (collection) => ({
   ...collection,
   hooks: {
     ...collection.hooks,
     afterLogin: [...(collection.hooks?.afterLogin ?? []), mergeCartOnLogin],
+    afterLogout: [...(collection.hooks?.afterLogout ?? []), detachCartOnLogout],
   },
 }))
 

@@ -328,7 +328,7 @@ export const getCartCount = async (payload: Payload, owner: CartOwner): Promise<
     where: {
       and: [
         typeof owner === 'string'
-          ? { sessionId: { equals: owner } }
+          ? { sessionId: { equals: owner }, user: { exists: false } }
           : { user: { equals: owner.userId } },
         { expiresAt: { greater_than: new Date().toISOString() } },
       ],
@@ -338,6 +338,30 @@ export const getCartCount = async (payload: Payload, owner: CartOwner): Promise<
     depth: 0,
   })
   return (docs[0]?.items ?? []).reduce((sum, item) => sum + item.quantity, 0)
+}
+
+/**
+ * Takes the carts that belong to a member off a browser's visitor cookie, so a guest using that
+ * browser later can never reach them. A member's cart is found through the account, so it does
+ * not need the cookie. Checkout before carts followed the account wrote the signed-in member into
+ * the browser's cart, which left carts naming both; nothing writes such a cart any more.
+ *
+ * With a session id only that browser's carts are changed; without one, every such cart is (see
+ * `upgradeKeptData`). Returns how many carts it changed.
+ */
+export const detachAccountCarts = async (payload: Payload, sessionId?: string): Promise<number> => {
+  const { docs } = await payload.update({
+    collection: 'carts',
+    where: {
+      and: [
+        { user: { exists: true } },
+        sessionId ? { sessionId: { equals: sessionId } } : { sessionId: { exists: true } },
+      ],
+    },
+    data: { sessionId: null },
+    depth: 0,
+  })
+  return docs.length
 }
 
 /**
@@ -355,10 +379,11 @@ export const mergeGuestCart = async (
   userId: number,
 ): Promise<void> => {
   const { cart: carts } = getEcommerce(payload)
+  // A cart of the browser that names a member is that member's, whoever signs in now: it stays
+  // with its member and is not merged.
+  await detachAccountCarts(payload, sessionId)
   const guest = await carts.getCart(undefined, sessionId, { fullDocument: true })
   if (!guest) return
-  // A guest cart can name a member from a checkout before carts followed the account; it is
-  // still the browser's cart, so it is merged like any other.
   const member = await carts.getCart(userId, undefined, { fullDocument: true })
   if (!member) {
     await payload.update({

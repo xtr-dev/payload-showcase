@@ -81,6 +81,7 @@ describe('the seeded data after the plugin upgrades', () => {
       invoiceFigures: 0,
       invoiceNumbers: 0,
       paymentLinks: 0,
+      carts: 0,
     })
   })
 })
@@ -98,6 +99,7 @@ describe('a database kept from before the upgrades', () => {
       invoiceFigures: 1,
       invoiceNumbers: 1,
       paymentLinks: 0,
+      carts: 0,
     })
     const after = await payload.find({ collection: 'invoices', limit: 2, sort: 'id', depth: 0 })
     expect(after.docs[0].number).toBe(padded.number)
@@ -107,6 +109,7 @@ describe('a database kept from before the upgrades', () => {
       invoiceFigures: 0,
       invoiceNumbers: 0,
       paymentLinks: 0,
+      carts: 0,
     })
   })
 
@@ -164,6 +167,7 @@ describe('a database kept from before the upgrades', () => {
       invoiceFigures: 0,
       invoiceNumbers: 0,
       paymentLinks: 0,
+      carts: 0,
     })
   })
 })

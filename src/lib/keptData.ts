@@ -13,6 +13,7 @@ import { FORMER_TRACKING_LINE, trackingLineNodes } from '@/seed/mailing'
 import { PHOTOS } from '@/seed/photos'
 
 import { TEMPLATES } from './mailing'
+import { detachAccountCarts } from './shop'
 
 const relId = (value: unknown): number | undefined => {
   if (value && typeof value === 'object' && 'id' in value) return (value as { id: number }).id
@@ -297,6 +298,10 @@ export const removeStudioContactFromStoredMail = async (payload: Payload): Promi
  *   src/plugins/billing.ts), nothing is left behind. A payment that failed before that left
  *   its invoice open and the member pending for good. `repairFailedMembershipCheckouts` does
  *   for those what the hook does today.
+ * - **Member carts on a visitor cookie.** Checkout before carts followed the account wrote the
+ *   signed-in member into the browser's cart, so the cart named both. A later guest of that
+ *   browser would get the member's cart. `detachAccountCarts` takes such carts off the cookie;
+ *   the member still finds theirs through the account.
  * - **Invoices and payments (billing 0.17).** The plugin's three upgrade steps, in the order its
  *   upgrade guide runs them: `repairUnreadableInvoiceFigures` writes 0 into an invoice's tax or
  *   discount that 0.16 stored empty or as "not a number", `trimInvoiceNumbers` takes the white
@@ -328,6 +333,7 @@ export const upgradeKeptData = async (
   invoiceFigures: number
   invoiceNumbers: number
   paymentLinks: number
+  carts: number
 }> => {
   const changed = {
     products: 0,
@@ -340,6 +346,7 @@ export const upgradeKeptData = async (
     invoiceFigures: 0,
     invoiceNumbers: 0,
     paymentLinks: 0,
+    carts: 0,
   }
   try {
     changed.invoiceFigures = await repairUnreadableInvoiceFigures.run(payload)
@@ -429,6 +436,17 @@ export const upgradeKeptData = async (
       err: error,
       msg: 'Could not add the tracking link to the "order shipped" email template',
     })
+  }
+  try {
+    changed.carts = await detachAccountCarts(payload)
+    if (changed.carts > 0) {
+      payload.logger.info(
+        `Data from an earlier version: took ${changed.carts} member cart(s) off the visitor ` +
+          'cookie of the browser they were filled in.',
+      )
+    }
+  } catch (error) {
+    payload.logger.error({ err: error, msg: 'Could not take member carts off visitor cookies' })
   }
   if (changed.invoices > 0 || changed.members > 0) {
     payload.logger.info(
