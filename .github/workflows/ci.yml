@@ -70,7 +70,17 @@ jobs:
 
       - name: Install Playwright system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps chromium
+        # `install-deps` runs apt-get update over every apt source on the runner, including
+        # third-party mirrors that sometimes answer 403 for a moment (seen once on
+        # packages.microsoft.com; a rerun passed). Three tries, 20 seconds apart, before the job
+        # fails.
+        run: |
+          for attempt in 1 2 3; do
+            pnpm exec playwright install-deps chromium && exit 0
+            echo "install-deps failed (attempt $attempt of 3)"
+            sleep 20
+          done
+          exit 1
 
       - name: E2E tests
         # Reuses the build above; scripts/e2e-server.sh seeds a fresh database and runs `next start`.

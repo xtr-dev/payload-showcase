@@ -24,6 +24,11 @@ export default async function JoinPage({ params }: { params: Promise<{ plan: str
   if (!plan) notFound()
 
   const current = user.membershipStatus === 'active' || user.membershipStatus === 'pending'
+  // An active member on this plan has nothing to pay for here: checkout would charge a month.
+  const ownPlan =
+    user.membershipStatus === 'active' &&
+    (typeof user.membershipPlan === 'object' ? user.membershipPlan?.id : user.membershipPlan) ===
+      plan.id
 
   return (
     <Container narrow className="py-14 lg:py-20">
@@ -41,18 +46,31 @@ export default async function JoinPage({ params }: { params: Promise<{ plan: str
             <li key={p.id ?? p.perk}>{p.perk}</li>
           ))}
         </ul>
-        {current && (
+        {ownPlan ? (
           <Alert tone="info" className="mt-6">
-            You already have a membership ({user.membershipStatus}). Joining again switches your
-            plan.
+            This is your plan. It renews on{' '}
+            {user.membershipRenewsAt
+              ? new Date(user.membershipRenewsAt).toLocaleDateString('en-GB', { dateStyle: 'long' })
+              : 'its next date'}
+            , so there is nothing to pay now.
           </Alert>
+        ) : (
+          <>
+            {current && (
+              <Alert tone="info" className="mt-6">
+                You already have a membership ({user.membershipStatus}). Joining again switches your
+                plan. Any paid time you have left is kept: the new plan starts its month when that
+                time ends.
+              </Alert>
+            )}
+            <form action={joinMembership} className="mt-8">
+              <input type="hidden" name="plan" value={plan.slug} />
+              <Button type="submit" size="lg" className="w-full">
+                Continue to payment
+              </Button>
+            </form>
+          </>
         )}
-        <form action={joinMembership} className="mt-8">
-          <input type="hidden" name="plan" value={plan.slug} />
-          <Button type="submit" size="lg" className="w-full">
-            Continue to payment
-          </Button>
-        </form>
       </Card>
     </Container>
   )

@@ -29,6 +29,9 @@ const rememberCoupon = (request: NextRequest, https: boolean): NextResponse | nu
     url.searchParams.set('code', stored)
     return NextResponse.redirect(url)
   }
+  // A link prefetch is not a visit: the cart page prefetches its checkout link, which carries
+  // the code, and that request must not store the code again after the visitor cleared it.
+  if (request.headers.has('next-router-prefetch')) return null
   const code = normaliseCookieCode(searchParams.get('code'))
   if (code === stored) return null
   const response = NextResponse.next()

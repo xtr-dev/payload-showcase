@@ -1225,6 +1225,9 @@ describe('Shop (payload-ecommerce)', () => {
 
       expect(await restoreCartFromOrder(payload, session, cancelled)).toBe(1)
       expect(await getCartView(payload, session)).toMatchObject({ count: 1, subtotal: 3200 })
+      // A second click (the order page opened again) restores the order, it does not add to it.
+      expect(await restoreCartFromOrder(payload, session, cancelled)).toBe(1)
+      expect(await getCartView(payload, session)).toMatchObject({ count: 1, subtotal: 3200 })
       // Only a cancelled order can be put back.
       const paid = (
         await payload.find({

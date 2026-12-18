@@ -39,6 +39,14 @@ describe('the remembered discount code', () => {
     expect(response.cookies.get(COUPON_COOKIE)?.value).toBe('')
   })
 
+  it('does not store a code from a link prefetch', () => {
+    const request = new NextRequest('http://localhost:3000/shop/checkout?code=FREESHIP', {
+      headers: { 'next-router-prefetch': '1' },
+    })
+    request.cookies.set('kiln_vid', 'visitor')
+    expect(proxy(request).cookies.get(COUPON_COOKIE)).toBeUndefined()
+  })
+
   it('leaves other pages alone', () => {
     const response = visit('/shop', { [COUPON_COOKIE]: 'FREESHIP' })
     expect(response.headers.get('location')).toBeNull()

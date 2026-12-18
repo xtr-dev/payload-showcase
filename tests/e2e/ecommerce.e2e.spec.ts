@@ -569,6 +569,36 @@ test.describe('Shop (payload-ecommerce)', () => {
     await expect(page.getByTestId('cart-lines')).toContainText('Trimming tool set')
   })
 
+  test('a payment that arrives after the order was cancelled is refunded, and the order page says so', async ({
+    page,
+  }) => {
+    await page.goto('/shop/trimming-tool-set')
+    await addToCart(page, {})
+    await page.goto('/shop/checkout')
+    await fillDelivery(page, 'latepay@kiln.test')
+    await page.getByRole('button', { name: /^Pay / }).click()
+    await page.waitForURL(/\/api\/payload-billing\/test\/payment\/test_pay_/)
+    const checkoutUrl = page.url()
+    await payOnTestProvider(page, 'declined-payment')
+    await expect(page.getByTestId('order-heading')).toHaveText('Your payment didn’t go through')
+    const orderUrl = page.url()
+
+    // The provider's page is opened again and this time the payment goes through.
+    await page.goto(checkoutUrl)
+    await payOnTestProvider(page, 'instant-success')
+    // The refund may be sent by a job a moment later, so the page is reloaded until it shows.
+    await expect(async () => {
+      await page.goto(orderUrl)
+      await expect(page.getByTestId('order-heading')).toHaveText('Your payment was refunded', {
+        timeout: 1_000,
+      })
+    }).toPass({ timeout: 30_000 })
+    await expect(page.getByTestId('order-result')).toContainText(
+      'arrived after the order was cancelled',
+    )
+    await expect(page.getByTestId('order-result')).not.toContainText('Nothing was charged')
+  })
+
   test('putting a declined order back in the cart brings its discount code back', async ({
     page,
   }) => {

@@ -500,6 +500,40 @@ describe('Billing (payload-billing)', () => {
       expect(await membership(member)).toEqual({ plan: null, status: 'none' })
     })
 
+    it('starts no payment when a member joins the plan they already have', async () => {
+      const member = await newMember('Sameplan')
+      const [plan] = ctx.plans
+      await beginMembershipCheckout({ payload, plan, user: member })
+      await settle((await attempts(member))[0].payment, 'instant-success')
+      const active = await payload.findByID({ collection: 'users', id: member.id })
+      expect(active.membershipStatus).toBe('active')
+
+      const { redirectTo } = await beginMembershipCheckout({ payload, plan, user: active })
+      // Back to the join page, which says this is already their plan; nothing is charged.
+      expect(redirectTo).toBe(`/membership/join/${plan.slug}`)
+      expect(await attempts(member)).toHaveLength(1)
+      const after = await payload.findByID({ collection: 'users', id: member.id })
+      expect(after.membershipRenewsAt).toBe(active.membershipRenewsAt)
+    })
+
+    it('keeps the paid period when an active member switches plans', async () => {
+      const member = await newMember('Switcher')
+      const [first, second] = ctx.plans
+      await beginMembershipCheckout({ payload, plan: first, user: member })
+      await settle((await attempts(member))[0].payment, 'instant-success')
+      const active = await payload.findByID({ collection: 'users', id: member.id })
+      const paidUntil = new Date(active.membershipRenewsAt!)
+
+      await beginMembershipCheckout({ payload, plan: second, user: active })
+      await settle((await attempts(member))[1].payment, 'instant-success')
+      const switched = await payload.findByID({ collection: 'users', id: member.id, depth: 0 })
+      expect(relId(switched.membershipPlan)).toBe(second.id)
+      // The new month starts where the paid one ends, so no paid time is lost.
+      const expected = new Date(paidUntil)
+      expected.setMonth(expected.getMonth() + 1)
+      expect(new Date(switched.membershipRenewsAt!).getTime()).toBe(expected.getTime())
+    })
+
     it('refunds a membership payment that is paid after it was declined', async () => {
       const member = await newMember('Latepay')
       const [plan] = ctx.plans
@@ -662,6 +696,12 @@ describe('Billing (payload-billing)', () => {
         sort: 'createdAt',
       })
       expect(jonasPayments.docs.map((p) => p.status)).toEqual(['failed', 'succeeded'])
+      // The invoice of the declined attempt is void, as checkout leaves it: nobody will pay it.
+      const invoiceOf = async (payment: Payment) =>
+        (await payload.findByID({ collection: 'invoices', id: relId(payment.invoice) as number }))
+          .status
+      expect(await invoiceOf(jonasPayments.docs[0])).toBe('void')
+      expect(await invoiceOf(jonasPayments.docs[1])).toBe('paid')
     })
   })
 })

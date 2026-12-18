@@ -90,6 +90,10 @@ export default async function OrderPage({
     payment = await findPayment(order.id)
   }
 
+  // A payment that went through after the order was cancelled (the provider's page was still
+  // open, or the provider reported late) is refunded at once by the ecommerce plugin. The order
+  // stays cancelled, but the customer saw a charge, so the page must not say nothing was charged.
+  const refundedLate = order.status === 'cancelled' && order.paymentStatus === 'refunded'
   const status = ORDER_STATUS[order.status]
   const open = order.status === 'pending'
   const address = order.shippingAddress
@@ -103,7 +107,7 @@ export default async function OrderPage({
       {open && <ReturnPoller />}
       <p className="text-sm font-semibold tracking-[0.14em] text-clay uppercase">Studio shop</p>
       <h1 className="mt-2 text-4xl text-ink sm:text-5xl" data-testid="order-heading">
-        {HEADINGS[order.status]}
+        {refundedLate ? 'Your payment was refunded' : HEADINGS[order.status]}
       </h1>
 
       <Card className="mt-8 p-6 sm:p-8" data-testid="order-result">
@@ -199,9 +203,15 @@ export default async function OrderPage({
             We’re wrapping it in far too much paper. You’ll hear from us when it ships.
           </Alert>
         )}
-        {order.status === 'cancelled' && (
+        {order.status === 'cancelled' && !refundedLate && (
           <Alert tone="warning" className="mt-6">
             Nothing was charged and the order was cancelled, so its items are back on the shelf.
+          </Alert>
+        )}
+        {refundedLate && (
+          <Alert tone="warning" className="mt-6">
+            Your payment arrived after the order was cancelled, so we refunded it in full. You may
+            see the charge and the refund on your statement. The items are back on the shelf.
           </Alert>
         )}
 
