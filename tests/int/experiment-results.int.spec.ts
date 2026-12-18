@@ -707,6 +707,25 @@ describe('the seeded history', () => {
     ])
   })
 
+  it('is stored marked as demo data, so the seed does not have to mark 3,000 rows one by one', async () => {
+    const where = { visitorId: { like: SEEDED_VISITOR_PREFIX } }
+    // Removed in SQL: through Payload, deleting 3,000 rows one by one takes half a minute.
+    const db = payload.db as unknown as {
+      drizzle: { run: (query: ReturnType<typeof sql>) => Promise<unknown> }
+    }
+    await db.drizzle.run(
+      sql`DELETE FROM experiment_events WHERE visitor_id LIKE ${`${SEEDED_VISITOR_PREFIX}%`}`,
+    )
+    // The regenerated events are the seed's again, apart from their ids, which no test reads.
+    expect(await seedExperimentEvents(payload)).toBe(SEEDED_EVENTS)
+    // Straight after the insert, without the seed's `markDemoData`.
+    const marked = await payload.count({
+      collection: EVENTS_SLUG,
+      where: { ...where, [DEMO_DATA_FIELD]: { equals: true } },
+    })
+    expect(marked.totalDocs).toBe(SEEDED_EVENTS)
+  })
+
   it('is not generated twice by a seed without reset', async () => {
     expect(await seedExperimentEvents(payload)).toBe(0)
     expect((await payload.count({ collection: EVENTS_SLUG })).totalDocs).toBe(

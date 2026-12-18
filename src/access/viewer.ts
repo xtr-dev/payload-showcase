@@ -244,10 +244,13 @@ export const markDemoData = async (
       })
       skip = (docs as StoredDocument[]).filter((doc) => before.has(identity(doc))).map((d) => d.id)
     }
+    // Rows that are marked already are left out: the adapter writes the rows of an update one
+    // by one, and the seed inserts its thousands of experiment events marked.
+    const unmarked: Where = { [DEMO_DATA_FIELD]: { not_equals: true } }
     await payload.db.updateMany({
       collection,
       data: { [DEMO_DATA_FIELD]: true },
-      where: skip.length > 0 ? { id: { not_in: skip } } : { id: { exists: true } },
+      where: skip.length > 0 ? { and: [unmarked, { id: { not_in: skip } }] } : unmarked,
       returning: false,
     })
   }
