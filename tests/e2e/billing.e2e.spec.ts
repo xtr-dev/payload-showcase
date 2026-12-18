@@ -235,6 +235,22 @@ test.describe('Billing (payload-billing)', () => {
     await expect(page.getByText('Test Payment Checkout')).toBeVisible()
   })
 
+  test('the admin sees the upgrade steps, with none left to run on a fresh seed', async ({
+    page,
+  }) => {
+    await signInToAdmin(page)
+    // A step with work left puts a notice on the dashboard; a fresh seed has none.
+    await expect(page.locator('[data-upgrade-steps-banner]')).toHaveCount(0)
+    await page.goto('/admin/billing-upgrade-steps')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Upgrade steps')
+    const rows = page.locator('table tbody tr')
+    // The four steps of billing 0.18 (docs/upgrade-steps.md of the plugin).
+    await expect(rows).toHaveCount(4)
+    await expect(page.locator('table')).toContainText('trim-invoice-numbers')
+    await expect(page.locator('table')).not.toContainText('Pending')
+    await expect(page.getByRole('button', { name: /^Run/ })).toHaveCount(0)
+  })
+
   test('shows the Billing showcase section live', async ({ page }) => {
     await page.goto('/showcase#billing')
     const section = page.locator('#billing')

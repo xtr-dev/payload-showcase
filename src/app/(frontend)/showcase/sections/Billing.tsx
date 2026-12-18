@@ -134,6 +134,7 @@ export const BillingShowcase = async () => {
               'Members see only their own payments and invoices.',
               'Invoices are numbered one after another per year (INV-2026-0001). Prices include 21% VAT, and the plugin works out the VAT in each invoice from them.',
               'An invoice in My studio has a PDF download. The plugin renders it for whoever may read the invoice.',
+              'A new version of the plugin can ask for a one-off change to stored data. Its admin page lists these upgrade steps with their status, and only the admin may run one.',
             ]}
           />
         </>
