@@ -156,8 +156,9 @@ const membershipBefore = (payment: Payment): MembershipBefore => {
 }
 
 /**
- * Refunds a payment that arrived for a booking that was already cancelled, like the ecommerce
- * plugin does for a cancelled shop order. `refundPayment` must not run inside an open
+ * Refunds a payment that arrived for a booking that was already cancelled, or for a membership
+ * payment that had already failed, like the ecommerce plugin does for a cancelled shop order.
+ * `what` names the case in the log line. `refundPayment` must not run inside an open
  * transaction (it commits a reservation before it calls the provider), so on a database with
  * transactions it waits until the request has committed. This site's SQLite database has none,
  * and there it runs at once. The idempotency key makes a provider that reports the payment twice
@@ -167,8 +168,9 @@ const refundLatePayment = async (
   req: PayloadRequest,
   paymentId: number,
   description: string,
+  what = 'a cancelled booking',
 ): Promise<void> => {
-  req.payload.logger.warn(`Payment ${paymentId} arrived for a cancelled booking; refunding it`)
+  req.payload.logger.warn(`Payment ${paymentId} arrived for ${what}; refunding it`)
   const work = async () => {
     try {
       await refundPayment(req.payload, {
@@ -299,19 +301,14 @@ const syncPurchase: CollectionAfterChangeHook<Payment> = async ({
       // The payment was declined or cancelled, its invoice was voided, and now it is paid after
       // all: the provider's page was still open, or the provider reported late. The member was
       // told that nothing was charged and may have joined with a new payment since, so this one
-      // starts no membership and the money goes back. Like the refund of a late shop payment
-      // (`syncOrder` in src/plugins/ecommerce.ts), this runs in the hook because the SQLite
-      // adapter has no open transaction here; a database with transactions would have to start
-      // the refund after the request commits.
-      req.payload.logger.warn(
-        `Membership payment ${doc.id} was paid after it had failed; refunding it`,
+      // starts no membership and the money goes back, after the request commits on a database
+      // with transactions (see `refundLatePayment`).
+      await refundLatePayment(
+        req,
+        doc.id,
+        'Paid after the payment had been declined or cancelled',
+        'a membership payment that had failed',
       )
-      await refundPayment(req.payload, {
-        paymentId: doc.id,
-        reason: 'other',
-        description: 'Paid after the payment had been declined or cancelled',
-        idempotencyKey: `late-payment-${doc.id}`,
-      })
     } else if (doc.status === 'succeeded') {
       await req.payload.update({
         collection: 'users',
