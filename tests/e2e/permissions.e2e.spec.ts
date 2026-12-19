@@ -63,9 +63,9 @@ test.describe('the instructor in the admin panel', () => {
     await expect(table).toContainText('Hand-Building: Pinch, Coil & Slab')
     await expect(table).toContainText('Glaze Lab')
     await expect(table).not.toContainText('Wheel Throwing for Beginners')
-    // The people who booked her workshops, by the title of their account.
-    await expect(table).toContainText('jonas@kiln.test')
-    await expect(table).toContainText('mara@kiln.test')
+    // The people who booked her workshops, by the title of their account, which is their name.
+    await expect(table).toContainText('Jonas de Wit')
+    await expect(table).toContainText('Mara Visser')
   })
 
   test('can save a draft of her own workshop and not publish it', async ({ page }) => {
