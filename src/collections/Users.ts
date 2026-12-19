@@ -167,7 +167,9 @@ const attendeesOfOwnBookings: Access = async ({ req }) => {
 export const Users: CollectionConfig = {
   slug: 'users',
   admin: {
-    useAsTitle: 'email',
+    // The name is required, so every user has one. The admin panel shows it in relationship
+    // fields and document headers, and the permissions plugin puts it in grant titles.
+    useAsTitle: 'name',
     defaultColumns: ['name', 'email', 'role', 'membershipStatus'],
     group: 'People',
   },
