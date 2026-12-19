@@ -2361,6 +2361,7 @@ export interface StudioLog {
  */
 export interface PermissionGrant {
   id: number;
+  title?: string | null;
   /**
    * Who holds the grant: a user, or a group whose members all hold it.
    */
@@ -3390,6 +3391,7 @@ export interface RolesSelect<T extends boolean = true> {
  * via the `definition` "permission-grants_select".
  */
 export interface PermissionGrantsSelect<T extends boolean = true> {
+  title?: T;
   holder?: T;
   scope?: T;
   roles?: T;

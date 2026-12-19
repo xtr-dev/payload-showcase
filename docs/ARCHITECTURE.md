@@ -119,7 +119,8 @@ kept volume and no step has to fill them: the site uses no saved payment methods
 
 A column added this way is empty in the rows that were already there. Where the site needs a
 value in it, `upgradeKeptData` (`src/lib/keptData.ts`) fills it when the server starts: the
-search text of products (ecommerce 0.7), and it removes the return token that billing before
+search text of products (ecommerce 0.7) and the title of permission grants (permissions 0.2,
+`titleStoredGrants`, which saves each grant without one so the plugin writes it), and it removes the return token that billing before
 0.14 stored in a payment's `providerData`. It also takes the line with the studio's address
 and contact email out of the footer of stored mail, which the email layout printed until the
 site stopped giving the studio an address (`removeStudioContactFromStoredMail`); the demo
@@ -356,6 +357,8 @@ data. The automation seed therefore runs the studio digest once.
   change its own name, email or password, so nothing it does reaches the public site or another
   visitor.
 - **The viewer** reads the roles and the seeded grants, and the plugin's `/api/permissions/me`.
+  A grant shows as "<holder> in <scope>" in the admin panel: permissions 0.2 stores that
+  title on every save of the grant.
 - **The query guard.** The plugin refuses a query that filters or sorts a collection on a field
   of a related document the user may not read in full. A request with such a `where` answers 400
   where it answered an empty list before. The site's own pages make no such query.

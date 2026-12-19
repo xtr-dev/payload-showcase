@@ -4,12 +4,12 @@ allowBuilds:
   unrs-resolver: true
   better-sqlite3: true
 minimumReleaseAgeExclude:
-  - '@xtr-dev/payload-automation@0.13.0'
+  - '@xtr-dev/payload-automation@0.14.1'
   - '@xtr-dev/payload-billing@0.20.0'
-  - '@xtr-dev/payload-ecommerce@0.13.0'
+  - '@xtr-dev/payload-ecommerce@0.14.0'
   - '@xtr-dev/payload-feature-flags@0.8.0'
   - '@xtr-dev/payload-mailing@0.16.0'
   - '@xtr-dev/payload-notifications@0.6.0'
-  - '@xtr-dev/payload-permissions@0.1.1'
+  - '@xtr-dev/payload-permissions@0.2.0'
   # Installed with the plugins above: automation, billing, ecommerce and mailing ask for ^0.2.0.
   - '@xtr-dev/payload-tx@0.2.1'
