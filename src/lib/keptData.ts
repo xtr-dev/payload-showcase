@@ -265,21 +265,56 @@ export const removeStudioContactFromStoredMail = async (payload: Payload): Promi
 }
 
 /**
- * Gives a title to the permission grants stored before permissions 0.2, the way the plugin's
- * upgrade guide does: each grant without one is saved once with no data, and the plugin's
- * `beforeChange` hook writes `title` ("<holder> in <scope>"), which the admin panel shows in
- * place of the grant's id. The save changes nothing else about the grant. Trashed grants are
- * included. Returns how many grants were saved, so a second run returns 0.
+ * Brings the stored titles of permission grants up to date. The plugin writes a grant's `title`
+ * ("<holder> in <scope>") in its `beforeChange` hook, so a grant gets a new title only when it
+ * is saved. Two kinds of stored grant are saved once, with no data:
+ *
+ * - a grant without a title, stored before permissions 0.2, as the plugin's upgrade guide does;
+ * - a grant whose holder is a user and whose title still starts with that user's email address.
+ *   Users were titled by email until the users collection switched `useAsTitle` to `name`, and
+ *   the save gives such a grant "Noor Hendriks in Glaze Lab" in place of
+ *   "noor@kiln.test in Glaze Lab".
+ *
+ * The save changes nothing else about the grant. Trashed grants are included. A user whose name
+ * is their email address is skipped, because saving cannot change that title. Returns how many
+ * grants were saved, so a second run returns 0.
  */
 export const titleStoredGrants = async (payload: Payload): Promise<number> => {
-  const { docs } = await payload.find({
+  const { docs: grants } = await payload.find({
     collection: 'permission-grants',
     depth: 0,
     pagination: false,
     trash: true,
-    where: { title: { exists: false } },
   })
-  for (const grant of docs) {
+  const userIds = [
+    ...new Set(
+      grants
+        .filter((grant) => grant.holder?.relationTo === 'users')
+        .map((grant) => relationId(grant.holder.value)),
+    ),
+  ]
+  const users = userIds.length
+    ? (
+        await payload.find({
+          collection: 'users',
+          depth: 0,
+          pagination: false,
+          overrideAccess: true,
+          where: { id: { in: userIds } },
+          select: { name: true, email: true },
+        })
+      ).docs
+    : []
+  const emailTitled = new Map(
+    users.filter((user) => user.name !== user.email).map((user) => [user.id, user.email]),
+  )
+  const stale = grants.filter((grant) => {
+    if (!grant.title) return true
+    if (grant.holder?.relationTo !== 'users') return false
+    const email = emailTitled.get(relationId(grant.holder.value))
+    return email !== undefined && grant.title.startsWith(`${email} in `)
+  })
+  for (const grant of stale) {
     await payload.update({
       collection: 'permission-grants',
       id: grant.id,
@@ -288,8 +323,11 @@ export const titleStoredGrants = async (payload: Payload): Promise<number> => {
       trash: true,
     })
   }
-  return docs.length
+  return stale.length
 }
+
+const relationId = (value: number | { id: number }): number =>
+  typeof value === 'object' ? value.id : value
 
 /**
  * Brings the rows of a database that an earlier version of the site filled up to what this
@@ -344,7 +382,8 @@ export const titleStoredGrants = async (payload: Payload): Promise<number> => {
  *   email then keeps saying what the editor wrote.
  * - **Grant titles (permissions 0.2).** Grants have a stored `title`, which the plugin writes on
  *   save. `titleStoredGrants` saves each grant that has none once, as the plugin's upgrade
- *   guide does; the Docker image has added the column by then.
+ *   guide does; the Docker image has added the column by then. It also saves once each grant
+ *   still titled by its holder's email address, from before users were titled by name.
  *
  * Returns how many rows each step changed. A failure is logged and does not stop the server:
  * the site works without any of the steps, with a weaker search and the old payment rows and
@@ -484,7 +523,7 @@ export const upgradeKeptData = async (
     changed.grants = await titleStoredGrants(payload)
     if (changed.grants > 0) {
       payload.logger.info(
-        `Data from an earlier version: gave ${changed.grants} permission grant(s) a title.`,
+        `Data from an earlier version: gave ${changed.grants} permission grant(s) a new title.`,
       )
     }
   } catch (error) {

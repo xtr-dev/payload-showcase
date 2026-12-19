@@ -388,4 +388,37 @@ describe('permission grants stored before permissions 0.2', () => {
     expect(upgraded.map((grant) => grant.title)).toEqual(seeded.map((grant) => grant.title))
     expect(await upgradeKeptData(payload)).toMatchObject({ grants: 0 })
   })
+
+  it('name their holder, also when stored while users were titled by email', async () => {
+    const noor = (
+      await payload.find({ collection: 'users', where: { email: { equals: 'noor@kiln.test' } } })
+    ).docs[0]!
+    const { docs: hers } = await payload.find({
+      collection: 'permission-grants',
+      depth: 0,
+      pagination: false,
+      where: { 'holder.value': { equals: noor.id } },
+    })
+    expect(hers.length).toBeGreaterThan(0)
+    expect(hers.every((grant) => grant.title?.startsWith(`${noor.name} in `))).toBe(true)
+
+    // Titles as they were stored while the users collection had `useAsTitle: 'email'`.
+    for (const grant of hers) {
+      const old = grant.title!.replace(noor.name, noor.email)
+      await sql('UPDATE permission_grants SET title = ? WHERE id = ?', [old, grant.id])
+    }
+
+    expect(await upgradeKeptData(payload)).toMatchObject({ grants: hers.length })
+    const { docs: renamed } = await payload.find({
+      collection: 'permission-grants',
+      depth: 0,
+      pagination: false,
+      where: { 'holder.value': { equals: noor.id } },
+    })
+    expect(renamed.map((grant) => grant.title).sort()).toEqual(
+      hers.map((grant) => grant.title).sort(),
+    )
+    expect(renamed[0]!.title).toMatch(/^Noor Hendriks in /)
+    expect(await upgradeKeptData(payload)).toMatchObject({ grants: 0 })
+  })
 })
