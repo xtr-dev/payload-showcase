@@ -82,6 +82,7 @@ describe('the seeded data after the plugin upgrades', () => {
       invoiceNumbers: 0,
       paymentLinks: 0,
       carts: 0,
+      grants: 0,
     })
   })
 })
@@ -100,6 +101,7 @@ describe('a database kept from before the upgrades', () => {
       invoiceNumbers: 1,
       paymentLinks: 0,
       carts: 0,
+      grants: 0,
     })
     const after = await payload.find({ collection: 'invoices', limit: 2, sort: 'id', depth: 0 })
     expect(after.docs[0].number).toBe(padded.number)
@@ -110,6 +112,7 @@ describe('a database kept from before the upgrades', () => {
       invoiceNumbers: 0,
       paymentLinks: 0,
       carts: 0,
+      grants: 0,
     })
   })
 
@@ -168,6 +171,7 @@ describe('a database kept from before the upgrades', () => {
       invoiceNumbers: 0,
       paymentLinks: 0,
       carts: 0,
+      grants: 0,
     })
   })
 })
@@ -357,5 +361,31 @@ describe('the "order shipped" email template of a database kept from before the 
 
     expect(await upgradeKeptData(payload)).toMatchObject({ templates: 0 })
     expect((await shippedTemplate()).content).toEqual(edited)
+  })
+})
+
+describe('permission grants stored before permissions 0.2', () => {
+  it('get the title the plugin writes, and a second start changes nothing', async () => {
+    const { docs: seeded } = await payload.find({
+      collection: 'permission-grants',
+      depth: 0,
+      pagination: false,
+      sort: 'id',
+    })
+    expect(seeded.length).toBeGreaterThan(0)
+    expect(seeded.every((grant) => grant.title?.includes(' in '))).toBe(true)
+
+    // Permissions 0.1 had no `title`; the Docker image adds the column, empty.
+    await sql('UPDATE permission_grants SET title = NULL')
+
+    expect(await upgradeKeptData(payload)).toMatchObject({ grants: seeded.length })
+    const { docs: upgraded } = await payload.find({
+      collection: 'permission-grants',
+      depth: 0,
+      pagination: false,
+      sort: 'id',
+    })
+    expect(upgraded.map((grant) => grant.title)).toEqual(seeded.map((grant) => grant.title))
+    expect(await upgradeKeptData(payload)).toMatchObject({ grants: 0 })
   })
 })

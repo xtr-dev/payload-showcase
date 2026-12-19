@@ -265,6 +265,33 @@ export const removeStudioContactFromStoredMail = async (payload: Payload): Promi
 }
 
 /**
+ * Gives a title to the permission grants stored before permissions 0.2, the way the plugin's
+ * upgrade guide does: each grant without one is saved once with no data, and the plugin's
+ * `beforeChange` hook writes `title` ("<holder> in <scope>"), which the admin panel shows in
+ * place of the grant's id. The save changes nothing else about the grant. Trashed grants are
+ * included. Returns how many grants were saved, so a second run returns 0.
+ */
+export const titleStoredGrants = async (payload: Payload): Promise<number> => {
+  const { docs } = await payload.find({
+    collection: 'permission-grants',
+    depth: 0,
+    pagination: false,
+    trash: true,
+    where: { title: { exists: false } },
+  })
+  for (const grant of docs) {
+    await payload.update({
+      collection: 'permission-grants',
+      id: grant.id,
+      data: {},
+      depth: 0,
+      trash: true,
+    })
+  }
+  return docs.length
+}
+
+/**
  * Brings the rows of a database that an earlier version of the site filled up to what this
  * version expects. It runs at every start (src/seed/onInit.ts) and only matters for a database
  * that was kept across an upgrade: a freshly seeded one already has all of it, and then no step
@@ -315,6 +342,9 @@ export const removeStudioContactFromStoredMail = async (payload: Payload): Promi
  *   number as text. Where the stored template still has exactly that line, it becomes the line
  *   that links the number to the carrier's page. A line an editor changed is left alone; the
  *   email then keeps saying what the editor wrote.
+ * - **Grant titles (permissions 0.2).** Grants have a stored `title`, which the plugin writes on
+ *   save. `titleStoredGrants` saves each grant that has none once, as the plugin's upgrade
+ *   guide does; the Docker image has added the column by then.
  *
  * Returns how many rows each step changed. A failure is logged and does not stop the server:
  * the site works without any of the steps, with a weaker search and the old payment rows and
@@ -334,6 +364,7 @@ export const upgradeKeptData = async (
   invoiceNumbers: number
   paymentLinks: number
   carts: number
+  grants: number
 }> => {
   const changed = {
     products: 0,
@@ -347,6 +378,7 @@ export const upgradeKeptData = async (
     invoiceNumbers: 0,
     paymentLinks: 0,
     carts: 0,
+    grants: 0,
   }
   try {
     changed.invoiceFigures = await repairUnreadableInvoiceFigures.run(payload)
@@ -447,6 +479,16 @@ export const upgradeKeptData = async (
     }
   } catch (error) {
     payload.logger.error({ err: error, msg: 'Could not take member carts off visitor cookies' })
+  }
+  try {
+    changed.grants = await titleStoredGrants(payload)
+    if (changed.grants > 0) {
+      payload.logger.info(
+        `Data from an earlier version: gave ${changed.grants} permission grant(s) a title.`,
+      )
+    }
+  } catch (error) {
+    payload.logger.error({ err: error, msg: 'Could not give the stored permission grants a title' })
   }
   if (changed.invoices > 0 || changed.members > 0) {
     payload.logger.info(
