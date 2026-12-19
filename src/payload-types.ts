@@ -508,6 +508,20 @@ export interface Payment {
     | boolean
     | null;
   /**
+   * Saved payment method: set by your code, and by the provider when a first payment succeeds
+   */
+  recurring?: {
+    mode?: ('first' | 'renewal') | null;
+    /**
+     * The customer at the provider
+     */
+    customerId?: string | null;
+    /**
+     * The mandate or saved payment method at the provider
+     */
+    mandateId?: string | null;
+  };
+  /**
    * Raw data from the payment provider
    */
   providerData?:
@@ -625,7 +639,7 @@ export interface Invoice {
     description: string;
     quantity: number;
     /**
-     * Amount in cents
+     * Amount in cents. Negative for a credit line
      */
     unitAmount: number;
     /**
@@ -2730,6 +2744,13 @@ export interface PaymentsSelect<T extends boolean = true> {
   invoice?: T;
   linkCounter?: T;
   metadata?: T;
+  recurring?:
+    | T
+    | {
+        mode?: T;
+        customerId?: T;
+        mandateId?: T;
+      };
   providerData?: T;
   refunds?: T;
   version?: T;

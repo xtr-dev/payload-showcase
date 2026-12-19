@@ -444,10 +444,12 @@ const resolveLine = async (
 /**
  * Refuses a quantity the cart could never be ordered with.
  *
- * Stock is only looked at for a line the product can have: one of its glazes, or no glaze when
- * it has none. For any other line the plugin would report the product's own stock number, which
- * says nothing about the line (a product with glazes keeps its stock per glaze), and the visitor
- * would read "sold out" where the plugin's refusal of the line itself is the real answer.
+ * Stock is only looked at for a line the plugin would take (`products.checkLine` returns no
+ * refusal): one of the product's glazes, or no glaze when it has none. For any other line the
+ * plugin would report the product's own stock number, which says nothing about the line (a
+ * product with glazes keeps its stock per glaze), and the visitor would read "sold out" where the
+ * plugin's refusal of the line itself is the real answer. That refusal comes from the write that
+ * follows, which turns it into the message for the visitor.
  */
 const assertOrderable = async (
   payload: Payload,
@@ -458,9 +460,8 @@ const assertOrderable = async (
   if (quantity > MAX_LINE_QUANTITY) {
     throw new ShopError(`You can order up to ${MAX_LINE_QUANTITY} of one item.`)
   }
-  const glazes = (product.variants ?? []).map((v) => v.name)
-  if (glazes.length ? !variant || !glazes.includes(variant) : variant) return
   const { products } = getEcommerce(payload)
+  if (await products.checkLine(product.id, variant ?? undefined)) return
   const stock = await products.checkInventory(product.id, quantity, variant ?? undefined)
   if (!stock.available) {
     throw new ShopError(
