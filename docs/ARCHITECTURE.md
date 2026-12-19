@@ -112,6 +112,9 @@ The tables that billing 0.17 added are such a difference: a volume kept from bef
 the container until it is reseeded (`ON_SCHEMA_CHANGE=reseed`) or the listed tables are added
 by hand. So is the `billing_upgrade_steps` table of billing 0.18, for a volume kept from before
 that version.
+The three columns of billing 0.20 for saved payment methods (`payments.recurring_mode`,
+`recurring_customer_id` and `recurring_mandate_id`) are optional, so the script adds them to a
+kept volume and no step has to fill them: the site uses no saved payment methods.
 `tests/int/docker-data.int.spec.ts` runs the script against small hand-made databases.
 
 A column added this way is empty in the rows that were already there. Where the site needs a
