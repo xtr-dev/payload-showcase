@@ -105,7 +105,12 @@ describe('Notifications (payload-notifications)', () => {
     const broadcasts = all.docs.filter((n) => n.audience === 'broadcast')
     expect(broadcasts.map((n) => n.title)).toContain('Kiln firing schedule changed')
     expect(broadcasts.every((n) => relId(n.recipient) === null)).toBe(true)
-    for (const member of ctx.members) {
+    // Every member who has a booking: the personal notifications are about bookings.
+    const withBookings = ctx.members.filter((m) =>
+      ctx.bookings.some((b) => relId(b.member) === m.id),
+    )
+    expect(withBookings.length).toBeGreaterThan(0)
+    for (const member of withBookings) {
       expect(all.docs.some((n) => relId(n.recipient) === member.id && n.audience === 'user')).toBe(
         true,
       )

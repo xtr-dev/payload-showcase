@@ -18,6 +18,7 @@ const PLUGINS = [
   'mailing',
   'notifications',
   'permissions',
+  'subscriptions',
 ]
 
 /** The version pnpm-lock.yaml resolved for a direct dependency of the site. */

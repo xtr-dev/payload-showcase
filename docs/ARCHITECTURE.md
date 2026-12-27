@@ -30,8 +30,9 @@ tests/
 
 - **users**: auth. `role` is `admin`, `staff`, `viewer` or `member`; only admins can set it, so
   self-registration always yields a member. What a member of staff may do comes from
-  payload-permissions; see [Staff and permissions](#staff-and-permissions). Membership fields (`membershipPlan`,
-  `membershipStatus`, `membershipRenewsAt`) are admin/server-only. Admins, staff and the viewer
+  payload-permissions; see [Staff and permissions](#staff-and-permissions). The membership fields (`membershipPlan`,
+  `membershipStatus`, `membershipRenewsAt`) are admin/server-only, and belong to the payments
+  from before memberships were subscriptions: a membership is a subscription. Admins, staff and the viewer
   can open `/admin`; see [The read-only viewer](#the-read-only-viewer) for what the viewer can do there.
   The seeded members, the instructor and the viewer are shared by every visitor of the demo, so nobody but an
   admin can change their name, email or password, "forgot password" is refused for them, and
@@ -46,6 +47,9 @@ tests/
   `seatsLeft` in sync (pending/paid hold a seat). Members read only their own; updates are
   admin-only, so plugins change status with `overrideAccess` (the default for the Local API).
 - **membership-plans**: public read.
+- **prices**, **subscriptions**: added by payload-subscriptions (see [Memberships](#memberships)).
+  Each plan has one monthly price. Members read their own subscriptions; nobody writes them
+  through the API.
 - **products**, **categories**, **carts**, **coupons**, **orders**: added by payload-ecommerce (see
   "Shop" below). Amounts are integer cents including 21% VAT, like everywhere else on the site.
 - Globals: **home**, **site-settings**. The site settings hold the site name, the tagline, the
@@ -169,6 +173,7 @@ and mention it in your PR.
 | Plugin        | Config                                             | Seed                                                       | Tests                                                                                       | Showcase                                           | Site touchpoints (owned)                                                                                                 |
 | ------------- | -------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | billing       | `src/plugins/billing.ts`                           | `src/seed/billing.ts`                                      | `tests/int/billing.int.spec.ts`, `tests/e2e/billing.e2e.spec.ts`                            | `src/app/(frontend)/showcase/sections/Billing.tsx` | `src/lib/checkout.ts`, `src/components/billing/*`, `checkout/return`, `account/invoices`, `account/sections/Billing.tsx` |
+| subscriptions | `src/plugins/subscriptions.ts`                     | `src/seed/subscriptions.ts`                                | `tests/int/subscriptions.int.spec.ts`                                                       | (none yet)                                         | `src/lib/membership.ts`, `src/components/membership/*`, `account/sections/Membership.tsx`                                |
 | mailing       | `src/plugins/mailing.ts`                           | `src/seed/mailing.ts`                                      | `tests/{int,e2e}/mailing.*`                                                                 | `…/sections/Mailing.tsx`                           | `src/app/(frontend)/account/sections/settings/Newsletter.tsx`                                                            |
 | notifications | `src/plugins/notifications.ts`                     | `src/seed/notifications.ts`                                | `tests/{int,e2e}/notifications.*`                                                           | `…/sections/Notifications.tsx`                     | `account/sections/Notifications.tsx`, `account/sections/settings/Push.tsx`, `src/components/layout/NotificationBell.tsx` |
 | feature-flags | `src/plugins/featureFlags.ts`                      | `src/seed/featureFlags.ts`, `src/seed/experimentEvents.ts` | `tests/{int,e2e}/featureFlags.*`, `tests/int/experiment-*`, `tests/e2e/experimentResults.*` | `…/sections/FeatureFlags.tsx`                      | `src/lib/flags.ts`, `src/components/booking/BookingFlowV2.tsx`, `src/analytics/*`, `src/components/admin/experiments/*`  |
@@ -377,6 +382,45 @@ data. The automation seed therefore runs the studio digest once.
   user. A user here relates to a membership plan and to roles, and neither points back. Keep it
   so, or set `maxDepth: 0` on the field that points back.
 
+## Memberships
+
+A studio membership is a monthly subscription of @xtr-dev/payload-subscriptions.
+
+- **Plans and prices.** The plugin's `prices` collection has one price per membership plan
+  (`product` is the plan), in cents with VAT included. `src/seed/subscriptions.ts` creates them.
+- **Joining.** `joinPlan` (`src/lib/membership.ts`) calls `createSubscription` with the
+  checkout provider. The first payment goes through the test provider's page and saves the
+  payment method. A member who already has a membership changes plan with
+  `changeSubscriptionPlan`: a dearer plan starts at once and charges the difference to the saved
+  payment method, a cheaper one starts at the next renewal.
+- **Renewals.** The plugin's `subscriptionRenewals` task is scheduled every 15 minutes on the
+  `subscriptions` queue, and `jobs.autoRun` runs that queue every minute. The crons start with
+  the server (`src/instrumentation.ts`), so renewals run in the deployed app without a visitor.
+- **The account page** (`account/sections/Membership.tsx`) shows the plan, the status, the next
+  renewal or the last day, and three server actions: cancel at the end of the month, keep a
+  cancelled membership, and pay the open invoice of a renewal that failed. Each action checks
+  that the subscription is the member's before it calls the plugin.
+- **Emails.** An `afterChange` hook on subscriptions sends "membership started", "renewal
+  failed" and "cancelled" from the templates of the same names. The plugin's own hooks receive no
+  Payload instance, so they are not used. A cancelled membership ends at the next renewal run
+  through a direct database write, which runs no hook; the cancellation email goes out when the
+  member cancels and names the last day.
+- **Wheel time.** Workshops have `includedInMembership`. When a member whose membership is
+  `trialing`, `active` or `past_due` books a session of such a workshop, a `beforeChange` hook
+  on bookings sets the amount to 0, and `beginBookingCheckout` confirms a booking of 0 without a
+  payment. The seat, the reference, the emails and the release of unpaid bookings stay the same
+  as for any booking. The seed adds "Open Wheel Time", priced at €25 for everyone else.
+- **Seeded states.** Mara is active on Studio Member, with three paid months, one partly
+  refunded. Jonas is past due on Open Studio: the seed asks the test provider to decline his
+  renewals (`testRenewalOutcome: 'failed'` in the subscription's `metadata`), and paying the
+  open invoice from his account removes that. Lotte cancelled Open Studio and it ended.
+- **The viewer** reads every price and the seeded subscriptions, and changes nothing.
+- **A kept database.** The plugin adds the tables `prices` and `subscriptions`, a few more for
+  their arrays and relations, and columns on `payments` and `invoices`. `docker/prepare-data.mjs`
+  does not create tables or relationship columns, so a volume kept from before this version
+  stops the container until it is reseeded (`ON_SCHEMA_CHANGE=reseed`). A fresh volume is
+  copied from the template and needs nothing.
+
 ## Frontend
 
 - Server components fetch through `getPayloadClient()` with `overrideAccess: false` (and `user`
@@ -399,18 +443,16 @@ data. The automation seed therefore runs the studio digest once.
   each claim the booking with `claimUpdate` from `@xtr-dev/payload-tx`, so a payment confirmed
   at the moment of release either keeps its seat or is refunded. A payment that
   succeeds for a cancelled booking is refunded by `syncPurchase`.
-- Membership: `/membership/join/[plan]` → `joinMembership` → `beginMembershipCheckout()`.
-- Checkout (billing): `beginBookingCheckout()` / `beginMembershipCheckout()` create an open
-  invoice (its lines in the `standard` VAT category, with `pricesIncludeTax`, so the plugin
-  works out the 21% VAT in the price) and a payment, then redirect to the provider (the test provider by default). The
+- Membership: `/membership/join/[plan]` → `joinMembership` → `beginMembershipCheckout()`, which
+  starts a subscription (see [Memberships](#memberships)).
+- Checkout (billing): `beginBookingCheckout()` creates an open invoice (its lines in the
+  `standard` VAT category, with `pricesIncludeTax`, so the plugin works out the 21% VAT in the
+  price) and a payment, then redirects to the provider (the test provider by default). The
   provider returns the visitor to `/checkout/return?t={returnToken}`; a payments `afterChange`
-  hook marks the booking paid (or activates the membership) and, on a full refund, refunded.
-- A membership payment that fails: checkout makes the member `pending` on the plan and stores
-  what they had before in the payment's `metadata.membershipBefore`. When the payment is
-  declined or cancelled, the same hook (`syncPurchase` in `src/plugins/billing.ts`) voids its
-  invoice and puts the member back to that, unless the membership changed in the meantime. An
-  active member who fails to pay for another plan keeps the plan they have. Joining again is a
-  new invoice and a new payment.
+  hook marks the booking paid and, on a full refund, refunded.
+- Membership payments made before memberships were subscriptions carry `membershipPlan` and
+  `metadata.membershipBefore`. The same hook (`syncPurchase` in `src/plugins/billing.ts`) still
+  handles a status change of such a payment, and the membership fields on users belong to them.
 - Cookies and https: the site sets four cookies, all `HttpOnly` with `SameSite=Lax`. They are
   Payload's login (`payload-token`), the visitor id (`kiln_vid`, from `src/proxy.ts`), the hero
   preview (`src/components/flags/actions.ts`) and the grant for one order page

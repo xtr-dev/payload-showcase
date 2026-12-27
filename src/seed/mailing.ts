@@ -78,11 +78,11 @@ const block = (b: Block) => {
   return { ...base, type: 'paragraph', textFormat: 0, textStyle: '', children: parts.map(inline) }
 }
 
-const doc = (...blocks: Block[]): EmailTemplate['content'] => ({
+export const doc = (...blocks: Block[]): EmailTemplate['content'] => ({
   root: { ...base, type: 'root', children: blocks.map(block) },
 })
 
-const required = (...names: string[]) => names.map((name) => ({ name, required: true }))
+export const required = (...names: string[]) => names.map((name) => ({ name, required: true }))
 
 /**
  * A function, so that the site's address is read when the seed runs and not when this file is

@@ -8,6 +8,7 @@ import { Alert, Card, Container, MediaImage } from '@/components/ui'
 import { requireUser } from '@/lib/auth'
 import { isEnabled } from '@/lib/flags'
 import { asMedia, formatDate, formatDuration, formatPrice, formatTime } from '@/lib/format'
+import { isEntitled, membershipOf } from '@/lib/membership'
 import { getPayloadClient } from '@/lib/payload'
 
 export const metadata: Metadata = { title: 'Book a seat', robots: { index: false } }
@@ -30,6 +31,13 @@ export default async function BookPage({ params }: { params: Params }) {
   const newFlow = await isEnabled('new-booking-flow', { userId: user.id })
   const Flow = newFlow ? BookingFlowV2 : BookingForm
   const seats = session.seatsLeft ?? 0
+  // A member with a current membership books sessions included in it for nothing (the bookings
+  // hook in src/plugins/subscriptions.ts sets the amount; this only says so).
+  const membership = workshop?.includedInMembership ? await membershipOf(payload, user.id) : null
+  const priceLabel =
+    workshop && membership && isEntitled(membership.status)
+      ? 'Included in your membership'
+      : formatPrice(workshop?.price)
   const bookable =
     session.status === 'scheduled' && seats > 0 && new Date(session.startsAt) > new Date()
 
@@ -89,9 +97,7 @@ export default async function BookPage({ params }: { params: Params }) {
               </div>
               <div>
                 <dt className="text-sm text-ink-soft">Price</dt>
-                <dd className="font-display text-2xl font-semibold text-clay">
-                  {formatPrice(workshop.price)}
-                </dd>
+                <dd className="font-display text-2xl font-semibold text-clay">{priceLabel}</dd>
               </div>
             </dl>
           </div>
@@ -107,7 +113,7 @@ export default async function BookPage({ params }: { params: Params }) {
             .
           </p>
           {bookable ? (
-            <Flow sessionId={session.id} priceLabel={formatPrice(workshop.price)} />
+            <Flow sessionId={session.id} priceLabel={priceLabel} />
           ) : (
             <Alert tone="warning" title="This date can’t be booked">
               It is fully booked, cancelled or already in the past.{' '}

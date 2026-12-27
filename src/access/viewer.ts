@@ -70,6 +70,8 @@ export const VIEWER_COLLECTIONS: Record<string, ViewerRule> = {
   workshops: 'all',
   sessions: 'all',
   'membership-plans': 'all',
+  // The monthly price of each membership plan (payload-subscriptions).
+  prices: 'all',
   products: 'all',
   categories: 'all',
   // Public timeline written by the workflows. The booking an entry is about is admin-only.
@@ -92,6 +94,8 @@ export const VIEWER_COLLECTIONS: Record<string, ViewerRule> = {
   payments: 'demo',
   invoices: 'demo',
   refunds: 'demo',
+  // A member's studio membership: who, which plan, and how its payments went.
+  subscriptions: 'demo',
   // Sent mail: recipients, bodies and order links.
   emails: 'demo',
   'mail-outbox': 'demo',

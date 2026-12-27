@@ -170,7 +170,7 @@ export const Users: CollectionConfig = {
     // The name is required, so every user has one. The admin panel shows it in relationship
     // fields and document headers, and the permissions plugin puts it in grant titles.
     useAsTitle: 'name',
-    defaultColumns: ['name', 'email', 'role', 'membershipStatus'],
+    defaultColumns: ['name', 'email', 'role'],
     group: 'People',
   },
   auth: {
@@ -225,7 +225,11 @@ export const Users: CollectionConfig = {
     },
     {
       type: 'collapsible',
-      label: 'Studio membership',
+      // Written by the checkout from before memberships were subscriptions, and kept for the
+      // payments of that time (src/plugins/billing.ts). A membership is a subscription now:
+      // Billing → Memberships.
+      label: 'Studio membership (before subscriptions)',
+      admin: { initCollapsed: true },
       fields: [
         {
           name: 'membershipPlan',

@@ -40,7 +40,9 @@ const ABOUT: Record<string, string> = {
   [SEED_USERS.members[0].email]:
     'Has an active Studio Member membership, two bookings (one of them unpaid), unread notifications and a newsletter subscription.',
   [SEED_USERS.members[1].email]:
-    'Has one paid booking and no membership. His first card payment was declined.',
+    'Has one paid booking. This month’s payment for his Open Studio membership was declined, so the membership has an open invoice.',
+  [SEED_USERS.members[2].email]:
+    'Cancelled an Open Studio membership, which has ended. Books wheel time at the full price, or can join again.',
 }
 
 type Env = Record<string, string | undefined>

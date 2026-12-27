@@ -1,6 +1,6 @@
 # How Kiln fits together
 
-Kiln is the demo pottery studio at [kiln.xtr.dev](https://kiln.xtr.dev). It runs seven xtr-dev plugins in one Payload app. This page follows one shop purchase through that app, from the cart to the refund, and shows at each step which plugin does the work and which code of Kiln connects it to the next one.
+Kiln is the demo pottery studio at [kiln.xtr.dev](https://kiln.xtr.dev). It runs eight xtr-dev plugins in one Payload app. This page follows one shop purchase through that app, from the cart to the refund, and shows at each step which plugin does the work and which code of Kiln connects it to the next one.
 
 Each plugin's manual explains the plugin on its own. This page covers what the manuals do not: the conventions that let the plugins work on the same data. The excerpts are from Kiln [v0.10.7](https://github.com/xtr-dev/payload-showcase/tree/v0.10.7), and each one links to its file at that tag. Lines left out of an excerpt are marked with `// ...`.
 
@@ -21,6 +21,8 @@ export const plugins: Plugin[] = [
 ]
 ```
 
+The current source also lists `...subscriptions`, right after `...billing`, because payload-subscriptions adds fields to billing's payments and invoices. See [A studio membership renews every month](#a-studio-membership-renews-every-month).
+
 The order matters in two places. `ecommerceBilling()`, the billing entry of the shop plugin, reads the collections of both payload-billing and payload-ecommerce, so it comes after both. Automation comes after the shop, because its triggers name the `orders` collection.
 
 Each plugin owns its collections. Kiln adds fields and hooks to them from its own config files and never edits a collection another plugin created by hand.
@@ -29,6 +31,7 @@ Each plugin owns its collections. Kiln adds fields and hooks to them from its ow
 | --- | --- | --- |
 | [payload-ecommerce](https://plugins.xtr.dev/ecommerce/index.html) | `products`, `categories`, `carts`, `coupons`, `orders` | Customer messages on `orders`; `customerEmail` and `user` that cannot be changed |
 | [payload-billing](https://plugins.xtr.dev/billing/index.html) | `payments`, `invoices`, `refunds`, `billing-sequences`, `billing-upgrade-steps` | Access rules; `order` on `payments` (added by `ecommerceBilling()`) |
+| [payload-subscriptions](https://github.com/xtr-dev/payload-subscriptions) | `prices`, `subscriptions` | Read access for members; a `member` on each subscription payment; the membership emails |
 | [payload-mailing](https://plugins.xtr.dev/mailing/index.html) | `email-templates`, `emails` | `order`, `booking` and `recipient` on `emails` |
 | [payload-notifications](https://plugins.xtr.dev/notifications/index.html) | `notifications`, `push-subscriptions`, `notification-reads`, `channel-subscriptions` | `order` and the event `order-shipped` on `notifications` |
 | [payload-automation](https://plugins.xtr.dev/automation/index.html) | `workflows`, `workflow-runs`, `automation-triggers`, `automation-steps` | Two custom steps; the seeded workflows |
@@ -312,6 +315,21 @@ Each message and each refund is tied to the order, so a hook or webhook that run
 - The order: the plugin claims the cart while it makes an order, and the billing entry claims the order before it marks it paid.
 - Email sends: payload-mailing claims an email with one conditional statement before each attempt, so two jobs never send it both.
 
+## A studio membership renews every month
+
+A studio membership is a subscription of payload-subscriptions. Each membership plan has a monthly price in the plugin's `prices` collection, linked to the plan by `product`. The amount is the plan's price in cents, VAT included, like every other amount in Kiln.
+
+Joining a plan calls `createSubscription` with billing's test provider (or Mollie when it is configured). The first payment goes through the same checkout page as a booking, and saves the payment method. The subscription is `active` once that payment succeeds. The code is in `src/lib/membership.ts`.
+
+The plugin's renewal task, `subscriptionRenewals`, is scheduled every 15 minutes on the `subscriptions` queue, and `jobs.autoRun` runs that queue every minute (`src/plugins/subscriptions.ts`). Each run charges the memberships whose month has ended. A declined renewal makes the membership `past_due`, with an open invoice. The account page has a button that pays that invoice with `payOpenInvoice`, and the card used there is charged from then on.
+
+Kiln connects the plugin to the rest of the site in four places:
+
+- The subscriptions collection gets an `afterChange` hook that sends the member an email through payload-mailing: membership started, renewal failed, and cancelled. The cancellation email is sent when the member cancels, because the renewal run ends a cancelled membership with a direct database write that runs no hook.
+- A payment of a subscription gets the member as `member` when it is created. Billing's read access for members goes by that field.
+- A workshop has `includedInMembership`. When a member whose membership is `trialing`, `active` or `past_due` books a session of such a workshop, a `beforeChange` hook on bookings sets the amount to 0. The booking checkout then confirms the booking without a payment, as it does for any free seat.
+- Members read their own subscriptions (`customer` is the member). Nobody writes them through the API: the account page calls `cancelSubscription`, `resumeSubscription` and `payOpenInvoice` from server actions, after a check that the membership is the member's.
+
 ## What Kiln simplifies
 
 Kiln is a public demo, and some choices fit a demo and not a shop that takes money:
@@ -324,6 +342,7 @@ Kiln is a public demo, and some choices fit a demo and not a shop that takes mon
 - The job crons run inside the web server process. A larger shop runs a separate worker.
 - There is one VAT rate, prices include it, and shipping is a flat €6.95, free from €75.
 - Kiln has no migrations: the schema is pushed in development and copied into the Docker image. A production shop creates a migration for each plugin upgrade, as each plugin's upgrade guide describes.
+- A seeded membership asks billing's test provider to decline its renewals (`testRenewalOutcome` in its `metadata`), so the demo has a membership that is past due. Paying the open invoice removes that request.
 - A refund is always for the whole order. A refund of a shipped order puts its stock back on sale even if the goods do not come back.
 
 [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) describes the rest of Kiln: bookings, memberships, the read-only viewer and the Docker image.

@@ -199,7 +199,8 @@ demo. `pnpm seed` refuses to run when `NODE_ENV=production`.
 | ------ | ------------- | ------------------ | ----------------- | --------------------------------------------------------------------------------------------------------------- |
 | Staff  | Noor Hendriks | `noor@kiln.test`   | `kiln-instructor` | The Instructor role in two workshops. Opens the admin panel at `/admin` for those workshops and their bookings. |
 | Member | Mara Visser   | `mara@kiln.test`   | `kiln-member`     | An active Studio Member membership, two bookings (one of them unpaid), unread notifications, the newsletter.    |
-| Member | Jonas de Wit  | `jonas@kiln.test`  | `kiln-member`     | One paid booking, after a card payment that was declined. No membership.                                        |
+| Member | Jonas de Wit  | `jonas@kiln.test`  | `kiln-member`     | One paid booking, after a card payment that was declined. An Open Studio membership whose renewal was declined. |
+| Member | Lotte Smit    | `lotte@kiln.test`  | `kiln-member`     | An Open Studio membership that was cancelled and has ended.                                                     |
 | Viewer | Pim Jansen    | `viewer@kiln.test` | `kiln-viewer`     | Read-only access to the admin panel at `/admin`.                                                                |
 | Admin  | Ilse Bakker   | `admin@kiln.test`  | `kiln-admin`      | Full access to the admin panel. [Running a public demo](#running-a-public-demo) replaces this password.         |
 

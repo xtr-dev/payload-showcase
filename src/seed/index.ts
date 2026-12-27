@@ -10,6 +10,7 @@ import { seedEcommerce } from './ecommerce'
 import { seedFeatureFlags } from './featureFlags'
 import { seedMailing } from './mailing'
 import { seedNotifications } from './notifications'
+import { seedSubscriptions } from './subscriptions'
 import type { SeedContext } from './types'
 
 export type { SeedContext } from './types'
@@ -18,6 +19,9 @@ export type { SeedContext } from './types'
 const pluginSeeds = [
   seedBilling,
   seedMailing,
+  // After mailing: a reset of the mailing seed deletes every email template and email. The
+  // memberships themselves are made by the billing seed (see src/seed/subscriptions.ts).
+  seedSubscriptions,
   seedNotifications,
   seedFeatureFlags,
   seedEcommerce,

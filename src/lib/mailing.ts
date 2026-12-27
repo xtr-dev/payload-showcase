@@ -1,5 +1,5 @@
 import { defineTemplates, ImmediateProcessingError, sendEmail } from '@xtr-dev/payload-mailing'
-import type { Payload, Where } from 'payload'
+import type { Payload, PayloadRequest, Where } from 'payload'
 
 import type { Booking, Email, Session, User, Workshop } from '@/payload-types'
 
@@ -26,6 +26,9 @@ export const TEMPLATES = {
   orderConfirmation: 'order-confirmation',
   orderShipped: 'order-shipped',
   orderRefunded: 'order-refunded',
+  membershipStarted: 'membership-started',
+  membershipRenewalFailed: 'membership-renewal-failed',
+  membershipCancelled: 'membership-cancelled',
 } as const
 
 /** Variables the Kiln & Co. layout reads in every email (see `baseVariables`). */
@@ -61,6 +64,17 @@ const orderSchema = {
     required: true,
     description: 'Opens the order in the link. Supplied at send time, never stored.',
   },
+} as const
+
+/** Membership emails (src/lib/membership.ts). Dates are written out, as "15 January 2027". */
+const membershipSchema = {
+  ...layoutVariables,
+  firstName: { type: 'string', required: true },
+  planName: { type: 'string', required: true },
+  amount: { type: 'number', description: 'Monthly price in euros.' },
+  renewsOn: { type: 'string', description: 'End of the current month.' },
+  nextAttempt: { type: 'string', description: 'When the payment is tried again; may be empty.' },
+  endsOn: { type: 'string', description: 'Last day of a cancelled membership; may be empty.' },
 } as const
 
 /**
@@ -106,6 +120,9 @@ export const TEMPLATE_SCHEMAS = defineTemplates({
       discount: { type: 'number', required: true, description: 'In euros; 0 is no discount.' },
     },
   },
+  [TEMPLATES.membershipStarted]: { variables: membershipSchema },
+  [TEMPLATES.membershipRenewalFailed]: { variables: membershipSchema },
+  [TEMPLATES.membershipCancelled]: { variables: membershipSchema },
   [TEMPLATES.orderShipped]: {
     variables: {
       ...orderSchema,
@@ -423,4 +440,53 @@ export const setNewsletterSubscription = (payload: Payload, user: User, subscrib
     data: { newsletter: subscribed },
     user,
     overrideAccess: false,
+  })
+
+/** The template of each membership email. */
+export const MEMBERSHIP_TEMPLATE_SLUGS = {
+  started: TEMPLATES.membershipStarted,
+  renewalFailed: TEMPLATES.membershipRenewalFailed,
+  cancelled: TEMPLATES.membershipCancelled,
+} as const
+
+const MEMBERSHIP_PREHEADERS = {
+  started: 'Your studio membership is active.',
+  renewalFailed: 'This month’s membership payment was declined.',
+  cancelled: 'Your membership is cancelled, and nothing more will be charged.',
+} as const
+
+/**
+ * Sends one of the three membership emails. src/lib/membership.ts decides which one a change of
+ * a subscription calls for. Pass `req` to queue the email in the transaction of that change.
+ */
+export const sendMembershipEmail = async (
+  payload: Payload,
+  args: {
+    kind: keyof typeof MEMBERSHIP_TEMPLATE_SLUGS
+    member: User
+    planName: string
+    /** Monthly price in cents. */
+    amount: number
+    renewsOn: string
+    nextAttempt: string
+    endsOn: string
+    req?: PayloadRequest
+  },
+): Promise<Email> =>
+  sendEmail<Email>(payload, {
+    template: {
+      slug: MEMBERSHIP_TEMPLATE_SLUGS[args.kind],
+      variables: {
+        ...baseVariables(MEMBERSHIP_PREHEADERS[args.kind]),
+        firstName: firstName(args.member),
+        planName: args.planName,
+        amount: args.amount / 100,
+        renewsOn: args.renewsOn,
+        nextAttempt: args.nextAttempt,
+        endsOn: args.endsOn,
+      },
+    },
+    data: { to: [args.member.email], recipient: args.member.id, priority: 2 },
+    queue: MAIL_QUEUES.priority,
+    req: args.req,
   })

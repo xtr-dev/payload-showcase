@@ -1,15 +1,14 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
 import { isViewerUser } from '@/access'
 import { LogoutButton } from '@/components/layout/LogoutButton'
-import { Alert, Badge, ButtonLink, Card, Container } from '@/components/ui'
+import { Alert, ButtonLink, Container } from '@/components/ui'
 import { requireUser } from '@/lib/auth'
 import { isEnabled } from '@/lib/flags'
-import { formatPrice } from '@/lib/format'
 
 import { BillingSection } from './sections/Billing'
+import { MembershipSection } from './sections/Membership'
 import { BookingsSection } from './sections/Bookings'
 import { NotificationsSection } from './sections/Notifications'
 import { OrdersSection } from './sections/Orders'
@@ -17,12 +16,26 @@ import { SettingsSection } from './sections/Settings'
 
 export const metadata: Metadata = { title: 'My studio', robots: { index: false } }
 
-const MEMBERSHIP_TONE = {
-  active: 'success',
-  pending: 'warning',
-  cancelled: 'danger',
-  none: 'neutral',
-} as const
+/** What the account page says after a membership action (src/components/membership/actions.ts). */
+const MEMBERSHIP_NOTICES: Record<string, { title: string; body: string }> = {
+  pending: {
+    title: 'Membership requested',
+    body: 'Your membership starts as soon as the first payment is through.',
+  },
+  changed: {
+    title: 'Plan changed',
+    body: 'You are on your new plan now. The difference for the rest of this month has been charged.',
+  },
+  'change-scheduled': {
+    title: 'Plan change booked',
+    body: 'Your new plan starts at your next renewal.',
+  },
+  cancelled: {
+    title: 'Membership cancelled',
+    body: 'It runs until the end of the month you paid for. We have sent you an email.',
+  },
+  resumed: { title: 'Membership kept', body: 'Your membership renews as before.' },
+}
 
 export default async function AccountPage({
   searchParams,
@@ -33,8 +46,8 @@ export default async function AccountPage({
   // The read-only viewer is not a member: it has no bookings or orders to show here.
   if (isViewerUser(user)) redirect('/admin')
   const params = await searchParams
-  const plan = typeof user.membershipPlan === 'object' ? user.membershipPlan : null
-  const status = user.membershipStatus ?? 'none'
+  const notice =
+    typeof params.membership === 'string' ? MEMBERSHIP_NOTICES[params.membership] : undefined
   const shop = await isEnabled('shop')
 
   return (
@@ -61,9 +74,9 @@ export default async function AccountPage({
           Booking <strong>{params.booked}</strong> is waiting for payment. You’ll find it below.
         </Alert>
       )}
-      {params.membership === 'pending' && (
-        <Alert tone="success" title="Membership requested" className="mt-8">
-          Your membership starts as soon as the first payment is through.
+      {notice && (
+        <Alert tone="success" title={notice.title} className="mt-8">
+          {notice.body}
         </Alert>
       )}
 
@@ -75,27 +88,7 @@ export default async function AccountPage({
           <NotificationsSection user={user} />
         </div>
         <aside className="space-y-8">
-          <Card as="section" tone="bisque" className="p-6" aria-labelledby="membership-heading">
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="membership-heading" className="text-2xl text-ink">
-                Membership
-              </h2>
-              <Badge tone={MEMBERSHIP_TONE[status]}>{status === 'none' ? 'No plan' : status}</Badge>
-            </div>
-            {plan ? (
-              <p className="mt-3 text-ink-soft">
-                <span className="font-semibold text-ink">{plan.name}</span> ·{' '}
-                {formatPrice(plan.price)}/month
-              </p>
-            ) : (
-              <p className="mt-3 text-ink-soft">
-                Get open-studio time, clay and firings.{' '}
-                <Link href="/membership" className="font-semibold text-clay hover:underline">
-                  See plans
-                </Link>
-              </p>
-            )}
-          </Card>
+          <MembershipSection user={user} />
           <SettingsSection user={user} />
         </aside>
       </div>

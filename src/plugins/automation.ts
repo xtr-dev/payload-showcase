@@ -364,6 +364,8 @@ export const EmailAdminsStepTask: TaskConfig<typeof EMAIL_ADMINS_STEP> = {
  *   change with the provider's API, so a list of the ones to leave out would not stay complete.
  * - The copies of an order's customer details that sit one relationship away from the order: an
  *   invoice's customer and billing address, and the recipients and bodies in the mail outbox.
+ *   A membership (`subscriptions`) keeps the same customer details, which it copies onto each of
+ *   its invoices, and they are denied there too.
  *   Without these, reading a payment with its invoice would bring back the email address the
  *   `orders` rule leaves out.
  *
@@ -397,6 +399,7 @@ export const FIELD_POLICY = {
     payments: { deny: ['returnToken', 'redirectUrl', 'checkoutUrl', 'providerData'] },
     refunds: { deny: ['providerData'] },
     invoices: { deny: ['customerInfo', 'billingAddress'] },
+    subscriptions: { deny: ['customerInfo', 'billingAddress'] },
     'mail-outbox': { deny: ['to', 'cc', 'html', 'text', 'headers'] },
     'push-subscriptions': { deny: ['endpoint', 'p256dh', 'auth'] },
     carts: { deny: ['sessionId'] },

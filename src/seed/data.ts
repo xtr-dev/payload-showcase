@@ -24,6 +24,7 @@ export const SEED_USERS = {
   members: [
     { name: 'Mara Visser', email: 'mara@kiln.test', password: 'kiln-member', role: 'member' },
     { name: 'Jonas de Wit', email: 'jonas@kiln.test', password: 'kiln-member', role: 'member' },
+    { name: 'Lotte Smit', email: 'lotte@kiln.test', password: 'kiln-member', role: 'member' },
   ],
   instructor: {
     name: 'Noor Hendriks',

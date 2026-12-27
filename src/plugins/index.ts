@@ -11,6 +11,7 @@ import { featureFlags } from './featureFlags'
 import { mailing } from './mailing'
 import { notifications } from './notifications'
 import { permissions } from './permissions'
+import { subscriptions } from './subscriptions'
 
 /**
  * Runs the site's start-up work (src/seed/onInit.ts) after every plugin's own.
@@ -34,7 +35,8 @@ const siteOnInit: Plugin = (config) => ({
  * Every xtr-dev plugin integration, one file per plugin.
  *
  * Order matters: Payload applies plugins in sequence, so later plugins see the collections that
- * earlier ones added. Automation comes last so its triggers can target collections from billing,
+ * earlier ones added. Subscriptions comes right after billing, whose payments and invoices it
+ * adds fields to. Automation comes last so its triggers can target collections from billing,
  * mailing, notifications and the shop. Permissions names collections of billing and reads the
  * finished list to decide what staff see in the navigation. `demoDataMarker` comes after everything: it adds the demo
  * data checkbox to collections of the site and of every plugin. `errorDetails` belongs to no
@@ -43,6 +45,7 @@ const siteOnInit: Plugin = (config) => ({
  */
 export const plugins: Plugin[] = [
   ...billing,
+  ...subscriptions,
   ...mailing,
   ...notifications,
   ...featureFlags,

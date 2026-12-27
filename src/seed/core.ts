@@ -71,24 +71,13 @@ export const seedCore = async (payload: Payload): Promise<SeedContext> => {
     )
   }
 
-  const renewsAt = new Date()
-  renewsAt.setUTCMonth(renewsAt.getUTCMonth() + 1)
   const members = []
-  for (const [i, member] of SEED_USERS.members.entries()) {
+  for (const member of SEED_USERS.members) {
     members.push(
       await payload.create({
         collection: 'users',
-        data: {
-          ...member,
-          // The first member has an active membership so the account area has something to show.
-          ...(i === 0
-            ? {
-                membershipPlan: plans[1].id,
-                membershipStatus: 'active' as const,
-                membershipRenewsAt: renewsAt.toISOString(),
-              }
-            : {}),
-        },
+        // The memberships are subscriptions, seeded by src/seed/subscriptions.ts.
+        data: { ...member },
       }),
     )
   }

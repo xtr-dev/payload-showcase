@@ -1,10 +1,10 @@
-import { refundPayment } from '@xtr-dev/payload-billing'
 import type { Payload } from 'payload'
 
 import { beginBookingCheckout } from '@/lib/checkout'
 import { SKIP_BILLING_SYNC, VAT_CATEGORY } from '@/plugins/billing'
 import type { Booking, Payment, User } from '@/payload-types'
 
+import { backdateMemberships, membershipHistory } from './subscriptions'
 import type { SeedContext } from './types'
 
 /**
@@ -32,7 +32,6 @@ const recordPayment = async (
     status: Extract<Payment['status'], 'succeeded' | 'failed'>
     at: string
     booking?: Booking
-    plan?: number
   },
 ): Promise<Payment> => {
   const context = { [SKIP_BILLING_SYNC]: true }
@@ -71,7 +70,6 @@ const recordPayment = async (
       invoice: invoice.id,
       member: args.member.id,
       booking: args.booking?.id,
-      membershipPlan: args.plan,
       redirectUrl: '/checkout/return?t={returnToken}',
       createdAt: args.at,
     },
@@ -115,8 +113,9 @@ const recordPayment = async (
  *     those of the build moved forward by whole days (docker/shift-dates.mjs). The booking is
  *     then usually more than 30 minutes old already and is released in the first minute after
  *     the container starts.
- * - Mara's membership has three months of paid invoices, one with a partial refund (the studio
- *   was closed for a week while the kiln was repaired).
+ *
+ * The memberships' payments are part of the same history: src/seed/subscriptions.ts gives the
+ * steps (`membershipHistory`), and they run here in date order with the bookings' payments.
  *
  * The past payments are recorded oldest first, so the invoice numbers, which the billing plugin
  * hands out one after another, follow the invoices' dates.
@@ -189,42 +188,11 @@ export const seedBilling = async (
     })
   }
 
-  for (const member of ctx.members) {
-    const planId = member.membershipPlan ? relId(member.membershipPlan) : undefined
-    const plan = ctx.plans.find((p) => p.id === planId)
-    if (!plan || member.membershipStatus !== 'active') continue
-    for (const monthsAgo of [3, 2, 1]) {
-      const at = new Date()
-      at.setUTCMonth(at.getUTCMonth() - monthsAgo)
-      const month = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(at)
-      history.push({
-        at: at.toISOString(),
-        record: async () => {
-          const payment = await recordPayment(payload, {
-            member,
-            description: `${plan.name} membership, ${month}`,
-            amount: plan.price,
-            status: 'succeeded',
-            at: at.toISOString(),
-            plan: plan.id,
-          })
-          if (monthsAgo === 2) {
-            // A real refund through the test provider: a quarter of the month back.
-            await refundPayment(payload, {
-              paymentId: payment.id,
-              amount: Math.round(plan.price / 4),
-              reason: 'other',
-              description: 'Studio closed for a week while the kiln was repaired',
-              idempotencyKey: `seed-kiln-repair-${member.id}`,
-            })
-          }
-        },
-      })
-    }
-  }
+  history.push(...(await membershipHistory(payload, ctx, { reset })))
 
   history.sort((a, b) => a.at.localeCompare(b.at))
   for (const { record } of history) await record()
+  await backdateMemberships(payload)
   for (const { booking, member } of pending) {
     await beginBookingCheckout({ payload, booking, user: member })
   }

@@ -9,6 +9,7 @@ import { Alert, Badge, Button, ButtonLink, Card, Container } from '@/components/
 import { getCurrentUser } from '@/lib/auth'
 import { seatHeldUntil, UNPAID_BOOKING_MINUTES } from '@/lib/bookingHold'
 import { formatDate, formatPrice, formatTime } from '@/lib/format'
+import { planOf } from '@/lib/membership'
 import { getPayloadClient } from '@/lib/payload'
 import type { Payment } from '@/payload-types'
 
@@ -76,7 +77,21 @@ export default async function CheckoutReturnPage({
 
   const booking = typeof payment.booking === 'object' ? payment.booking : null
   const session = booking && typeof booking.session === 'object' ? booking.session : null
-  const plan = typeof payment.membershipPlan === 'object' ? payment.membershipPlan : null
+  // A membership payment names its plan (payments from before memberships were subscriptions),
+  // or belongs to a subscription, whose price names it.
+  const subscription = typeof payment.subscription === 'object' ? payment.subscription : null
+  const plan =
+    typeof payment.membershipPlan === 'object' && payment.membershipPlan
+      ? payment.membershipPlan
+      : subscription
+        ? await planOf(payload, subscription)
+        : null
+  // A payment for a later month of a membership (a renewal, or the open invoice of one that
+  // failed), as opposed to the first payment that starts it.
+  const renewal =
+    !!subscription &&
+    !!payment.subscriptionPeriod?.start &&
+    payment.subscriptionPeriod.start !== subscription.billingAnchor
   const invoiceId = relId(payment.invoice)
   const isOwner = !!user && relId(payment.member) === user.id
   const open = OPEN.includes(payment.status)
@@ -119,7 +134,9 @@ export default async function CheckoutReturnPage({
         : paid
           ? booking
             ? 'You’re booked in!'
-            : 'Welcome to the studio!'
+            : renewal
+              ? 'Your membership is paid up'
+              : 'Welcome to the studio!'
           : 'Your payment didn’t go through'
 
   return (
@@ -200,7 +217,9 @@ export default async function CheckoutReturnPage({
           <Alert tone="success" className="mt-6">
             {booking
               ? 'Your seat is confirmed. We’ll see you at the studio. Aprons are on us.'
-              : 'Your membership is active. Open-studio hours start whenever you’re ready.'}
+              : renewal
+                ? 'Thank you. We charge this card for your membership from now on.'
+                : 'Your membership is active. Open-studio hours start whenever you’re ready.'}
           </Alert>
         )}
         {!open && !paid && (
@@ -212,9 +231,11 @@ export default async function CheckoutReturnPage({
                 ? `The booking was not paid within ${UNPAID_BOOKING_MINUTES} minutes, so the seat went back on sale.`
                 : bookingGone
                   ? 'The booking was cancelled, so the seat is free for someone else.'
-                  : plan
-                    ? 'You can choose your plan again whenever you like.'
-                    : ''}
+                  : renewal
+                    ? 'Your membership carries on, and you can pay the open invoice from My studio with another card.'
+                    : plan
+                      ? 'You can choose your plan again whenever you like.'
+                      : ''}
           </Alert>
         )}
 
@@ -225,7 +246,7 @@ export default async function CheckoutReturnPage({
               <Button type="submit">Try again</Button>
             </form>
           )}
-          {!open && !paid && plan && (
+          {!open && !paid && plan && !renewal && (
             <ButtonLink href={`/membership/join/${plan.slug}`}>Try again</ButtonLink>
           )}
           {planRefunded && <ButtonLink href="/membership">See the plans</ButtonLink>}
