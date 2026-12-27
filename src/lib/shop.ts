@@ -1351,6 +1351,61 @@ export const sendOrderShipped = async (
 }
 
 /**
+ * Emails "we refunded your payment", rendered from the `order-refunded` template, to the email on
+ * the order. Meant for a payment that arrived after its order was cancelled: the ecommerce plugin
+ * refunds such a payment at once and sets the order's `paymentStatus` to `refunded` while its
+ * `status` stays `cancelled`. Any other order is skipped. Sent at most once per order, so a
+ * provider that delivers the same webhook again sends nothing new: the `emails` document it
+ * queues is linked to the order, and an order that already has one is skipped. Returns the
+ * queued email, or null when nothing was sent.
+ */
+export const sendOrderRefunded = async (
+  payload: Payload,
+  order: Order | number,
+  { processImmediately = false }: { processImmediately?: boolean } = {},
+): Promise<Email | null> => {
+  const doc = await payload.findByID({
+    collection: 'orders',
+    id: typeof order === 'number' ? order : order.id,
+    depth: 1,
+  })
+  if (doc.status !== 'cancelled' || doc.paymentStatus !== 'refunded') return null
+  if (!doc.customerEmail || !doc.orderNumber) return null
+  const { totalDocs } = await payload.count({
+    collection: 'emails',
+    where: {
+      and: [{ order: { equals: doc.id } }, { templateSlug: { equals: TEMPLATES.orderRefunded } }],
+    },
+  })
+  if (totalDocs > 0) return null
+  return sendEmail<Email>(payload, {
+    template: {
+      slug: TEMPLATES.orderRefunded,
+      variables: {
+        siteUrl: siteUrl(),
+        preheader: `Your payment for order ${doc.orderNumber} came in after it was cancelled, so we sent it back.`,
+        firstName: doc.shippingAddress?.firstName ?? 'there',
+        orderNumber: doc.orderNumber,
+        items: doc.items.map((item) => `${item.quantity} × ${orderLineLabel(item)}`).join(', '),
+        // In euros: the template formats it with the plugin's `formatCurrency` filter. The late
+        // payment was for the order's total, and all of it is refunded.
+        total: doc.total / 100,
+      },
+      // The link's access token is not stored: see `resolveOrderToken` in src/plugins/mailing.ts.
+      sendTimeVariables: ['orderToken'],
+    },
+    data: {
+      to: [doc.customerEmail],
+      priority: 1,
+      order: doc.id,
+      recipient: relId(doc.user),
+    },
+    queue: MAIL_QUEUES.priority,
+    processImmediately,
+  })
+}
+
+/**
  * The text of the "order shipped" notification. The tracking number is in it when the order has
  * one, as a link to the carrier's page when staff entered a web address for it (`trackingLink`),
  * as on the order page.

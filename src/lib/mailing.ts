@@ -25,6 +25,7 @@ export const TEMPLATES = {
   newsletterSubscribed: 'newsletter-subscribed',
   orderConfirmation: 'order-confirmation',
   orderShipped: 'order-shipped',
+  orderRefunded: 'order-refunded',
 } as const
 
 /** Variables the Kiln & Co. layout reads in every email (see `baseVariables`). */
@@ -112,11 +113,21 @@ export const TEMPLATE_SCHEMAS = defineTemplates({
       trackingUrl: { type: 'url', description: 'The carrier page; empty when there is none.' },
     },
   },
+  [TEMPLATES.orderRefunded]: {
+    variables: {
+      ...layoutVariables,
+      firstName: orderSchema.firstName,
+      orderNumber: orderSchema.orderNumber,
+      items: orderSchema.items,
+      orderToken: orderSchema.orderToken,
+      total: { type: 'number', required: true, description: 'The refunded amount, in euros.' },
+    },
+  },
 })
 
 /**
  * Job queues used for mail. Ordinary sends use `mail` (the plugin's `queue` option); booking and
- * shop order emails (confirmation, shipped) are routed to `mail-priority` per send. Both are drained by `jobs.autoRun`.
+ * shop order emails (confirmation, shipped, refunded) are routed to `mail-priority` per send. Both are drained by `jobs.autoRun`.
  */
 export const MAIL_QUEUES = { default: 'mail', priority: 'mail-priority' } as const
 

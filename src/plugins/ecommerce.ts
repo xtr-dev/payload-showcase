@@ -24,6 +24,7 @@ import {
   mergeGuestCart,
   notifyOrderShipped,
   sendOrderConfirmation,
+  sendOrderRefunded,
   sendOrderShipped,
   STALE_ORDER_MINUTES,
   toCartSession,
@@ -104,6 +105,8 @@ const hasConfirmation = async (payload: Payload, orderId: number): Promise<boole
  * - `paymentStatus` becomes `paid`: the confirmation email, to members and guests alike.
  * - `status` becomes `shipped`: the shipped email, to members and guests alike, and an inbox
  *   notification for the member (guests have no inbox, so the email is all they get).
+ * - `paymentStatus` becomes `refunded` on a cancelled order: the payment arrived after the order
+ *   was cancelled and the plugin refunded it, so the customer gets the refund email.
  *
  * This is the site's own hook rather than the plugin's `afterCreateOrder`, which runs before
  * payment and fails the order when it throws. Problems here are logged and never block the order,
@@ -135,6 +138,13 @@ const orderMessages: CollectionAfterChangeHook<Order> = async ({
   }
   if (!context.skipMail && shipped && doc.customerEmail) {
     await attempt('Shipped email', () => sendOrderShipped(payload, doc))
+  }
+  const refundedLate =
+    doc.status === 'cancelled' &&
+    doc.paymentStatus === 'refunded' &&
+    was?.paymentStatus !== 'refunded'
+  if (!context.skipMail && refundedLate && doc.customerEmail) {
+    await attempt('Refund email', () => sendOrderRefunded(payload, doc))
   }
   if (!context.skipNotifications && shipped) {
     await attempt('Shipped notification', () => notifyOrderShipped(payload, doc, { req }))

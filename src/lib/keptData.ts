@@ -9,7 +9,7 @@ import type { DataFromCollectionSlug, Payload, Where } from 'payload'
 
 import type { Payment } from '@/payload-types'
 import { FORMER_TOWN_TEXTS, HERO_EYEBROW } from '@/seed/core'
-import { FORMER_TRACKING_LINE, trackingLineNodes } from '@/seed/mailing'
+import { FORMER_TRACKING_LINE, orderRefundedTemplate, trackingLineNodes } from '@/seed/mailing'
 import { PHOTOS } from '@/seed/photos'
 
 import { TEMPLATES } from './mailing'
@@ -106,6 +106,25 @@ export const repairFailedMembershipCheckouts = async (
     changed.members += 1
   }
   return changed
+}
+
+/**
+ * Adds the "order refunded" email template to a database seeded before it existed. Returns 1
+ * when it added the template and 0 when there already is one with its slug, also one an editor
+ * changed.
+ */
+const addRefundedTemplate = async (payload: Payload): Promise<number> => {
+  const { totalDocs } = await payload.count({
+    collection: 'email-templates',
+    where: { slug: { equals: TEMPLATES.orderRefunded } },
+  })
+  if (totalDocs > 0) return 0
+  await payload.create({
+    collection: 'email-templates',
+    data: orderRefundedTemplate(),
+    overrideAccess: true,
+  })
+  return 1
 }
 
 type LexicalNode = { type?: string; text?: string; children?: LexicalNode[] }
@@ -380,6 +399,9 @@ const relationId = (value: number | { id: number }): number =>
  *   number as text. Where the stored template still has exactly that line, it becomes the line
  *   that links the number to the carrier's page. A line an editor changed is left alone; the
  *   email then keeps saying what the editor wrote.
+ * - **The "order refunded" email template.** A payment that arrives for a cancelled order is
+ *   refunded and the customer is told by email, from a template the seed adds. A database seeded
+ *   before the template existed gets it here; `templates` counts it with the tracking link.
  * - **Grant titles (permissions 0.2).** Grants have a stored `title`, which the plugin writes on
  *   save. `titleStoredGrants` saves each grant that has none once, as the plugin's upgrade
  *   guide does; the Docker image has added the column by then. It also saves once each grant
@@ -507,6 +529,18 @@ export const upgradeKeptData = async (
       err: error,
       msg: 'Could not add the tracking link to the "order shipped" email template',
     })
+  }
+  try {
+    const added = await addRefundedTemplate(payload)
+    changed.templates += added
+    if (added > 0) {
+      payload.logger.info(
+        'Data from an earlier version: added the "order refunded" email template, which tells ' +
+          'a customer their late payment for a cancelled order was refunded.',
+      )
+    }
+  } catch (error) {
+    payload.logger.error({ err: error, msg: 'Could not add the "order refunded" email template' })
   }
   try {
     changed.carts = await detachAccountCarts(payload)

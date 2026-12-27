@@ -610,8 +610,9 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   admin can read for tokens.
 - **Tie-ins.** An orders `afterChange` hook sends the `order-confirmation` email when an order
   becomes paid. When it ships, the hook sends the `order-shipped` email (to the order's
-  `customerEmail`, so guests get it too) and notifies the member on the `orders` channel. Each goes
-  out once per order.
+  `customerEmail`, so guests get it too) and notifies the member on the `orders` channel. When a
+  payment arrives after its order was cancelled, the plugin refunds it and the hook sends the
+  `order-refunded` email. Each goes out once per order, so a redelivered webhook sends nothing new.
   Two workflows in `src/seed/automation.ts` use the shop: "Shop order paid" (studio log, low-stock
   warning to the admin) and "Release unpaid orders" (every minute, a custom step that cancels
   orders left unpaid for 30 minutes so their stock goes back on sale, and a second one that does
