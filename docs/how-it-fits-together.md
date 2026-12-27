@@ -325,7 +325,7 @@ The plugin's renewal task, `subscriptionRenewals`, is scheduled every 15 minutes
 
 Kiln connects the plugin to the rest of the site in four places:
 
-- The subscriptions collection gets an `afterChange` hook that sends the member an email through payload-mailing: membership started, renewal failed, and cancelled. The cancellation email is sent when the member cancels, because the renewal run ends a cancelled membership with a direct database write that runs no hook.
+- The subscriptions collection gets an `afterChange` hook that sends the member an email through payload-mailing: membership started, renewal failed, and cancelled. The cancellation email is sent once, when the member cancels, and names the last day. When the renewal run ends the membership on that day, the hook sends nothing more. Kiln does not use the plugin's `onStatusChange`: it runs after the change is committed, and asking to cancel at the end of the month is no change of status, so it is not called for that.
 - A payment of a subscription gets the member as `member` when it is created. Billing's read access for members goes by that field.
 - A workshop has `includedInMembership`. When a member whose membership is `trialing`, `active` or `past_due` books a session of such a workshop, a `beforeChange` hook on bookings sets the amount to 0. The booking checkout then confirms the booking without a payment, as it does for any free seat.
 - Members read their own subscriptions (`customer` is the member). Nobody writes them through the API: the account page calls `cancelSubscription`, `resumeSubscription` and `payOpenInvoice` from server actions, after a check that the membership is the member's.

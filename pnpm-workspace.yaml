@@ -13,3 +13,4 @@ minimumReleaseAgeExclude:
   - '@xtr-dev/payload-permissions@0.2.0'
   # Installed with the plugins above: automation, billing, ecommerce and mailing ask for ^0.2.0.
   - '@xtr-dev/payload-tx@0.2.1'
+  - '@xtr-dev/payload-subscriptions@0.3.0'

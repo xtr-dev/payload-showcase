@@ -401,10 +401,16 @@ A studio membership is a monthly subscription of @xtr-dev/payload-subscriptions.
   cancelled membership, and pay the open invoice of a renewal that failed. Each action checks
   that the subscription is the member's before it calls the plugin.
 - **Emails.** An `afterChange` hook on subscriptions sends "membership started", "renewal
-  failed" and "cancelled" from the templates of the same names. The plugin's own hooks receive no
-  Payload instance, so they are not used. A cancelled membership ends at the next renewal run
-  through a direct database write, which runs no hook; the cancellation email goes out when the
-  member cancels and names the last day.
+  failed" and "cancelled" from the templates of the same names, in the transaction of the write.
+  The plugin's own hooks run after the commit and have no hook for "cancel at the end of the
+  month", which is no status change, so they are not used. The cancellation email goes out when
+  the member cancels and names the last day; when the renewal run ends the membership at that
+  day, `emailKindFor` sends nothing more.
+- **Late and failed payments.** Since payload-subscriptions 0.3 the plugin refunds a payment
+  that succeeds after its subscription was cancelled, and voids the first invoice when the
+  first payment fails. Kiln does neither for subscription payments. `upgradeKeptData` voids the
+  open first invoices that memberships ended this way before the upgrade left behind
+  (`voidAbandonedFirstInvoices`).
 - **Wheel time.** Workshops have `includedInMembership`. When a member whose membership is
   `trialing`, `active` or `past_due` books a session of such a workshop, a `beforeChange` hook
   on bookings sets the amount to 0, and `beginBookingCheckout` confirms a booking of 0 without a
