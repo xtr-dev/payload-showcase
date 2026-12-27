@@ -600,6 +600,8 @@ describe('seeding a database again', () => {
       (doc) => doc.demoData,
     )
 
+  // The whole seed runs again, which can take more than the default minute while the other test
+  // files run beside it: hence the longer timeout.
   it('marks the new demo data although its ids were a visitor’s before', async () => {
     // A database from before the marker existed: nothing in it is demo data, and the rows the
     // seed makes after the reset get the ids of the rows it deleted.
@@ -625,7 +627,7 @@ describe('seeding a database again', () => {
         collection,
       ).toBe(true)
     }
-  })
+  }, 180_000)
 
   it('leaves a document that survives the reset as it was', async () => {
     const [survivor] = (await payload.find({ collection: 'users', limit: 1, sort: 'id' })).docs

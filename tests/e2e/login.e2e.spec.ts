@@ -14,6 +14,7 @@ test.describe('demo account picker', () => {
     await expect(picker.getByRole('option')).toHaveText([
       'Mara Visser, member',
       'Jonas de Wit, member',
+      'Lotte Smit, member',
       'Noor Hendriks, instructor, admin panel',
       'Pim Jansen, admin panel, read-only',
       'Ilse Bakker, admin',
@@ -22,8 +23,11 @@ test.describe('demo account picker', () => {
     await expect(page.getByLabel('Email')).toHaveCount(0)
 
     await picker.selectOption({ label: 'Jonas de Wit, member' })
-    await expect(picker).toHaveAccessibleDescription(/one paid booking and no membership/)
+    await expect(picker).toHaveAccessibleDescription(/Open Studio membership was declined/)
     await expect(page.getByRole('button', { name: 'Sign in as Jonas' })).toBeVisible()
+
+    await picker.selectOption({ label: 'Lotte Smit, member' })
+    await expect(picker).toHaveAccessibleDescription(/membership, which has ended/)
 
     await picker.selectOption({ label: 'Noor Hendriks, instructor, admin panel' })
     await expect(picker).toHaveAccessibleDescription(/Teaches two workshops/)

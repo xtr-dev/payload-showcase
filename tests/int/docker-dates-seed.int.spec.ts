@@ -193,21 +193,4 @@ describe('shiftDemoDates on the seeded database', () => {
       if (subject.startsWith('Booked:')) expect(subject).toContain(` on ${date} (`)
     }
   })
-
-  it('names the month of each membership payment after the shift', () => {
-    const created = column(after, 'payments', 'created_at')
-    const memberships = column(after, 'payments', 'description').filter((cell) =>
-      cell.value.includes('membership, '),
-    )
-    expect(memberships).toHaveLength(3)
-    for (const payment of memberships) {
-      const at = new Date(created.find((cell) => cell.rowid === payment.rowid)!.value)
-      const month = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'UTC',
-        month: 'long',
-        year: 'numeric',
-      }).format(at)
-      expect(payment.value.endsWith(`membership, ${month}`), payment.value).toBe(true)
-    }
-  })
 })

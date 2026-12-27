@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { configuredDemoAccounts, getDemoAccounts } from '@/lib/demoAccounts'
 import type { Media } from '@/payload-types'
+import { membershipOf } from '@/lib/membership'
 import { seed } from '@/seed'
 import { MEMBERSHIP_PLANS, SEED_USERS, WORKSHOPS } from '@/seed/data'
 import { PRODUCT_SEEDS } from '@/seed/ecommerce'
@@ -47,8 +48,9 @@ describe('seed', () => {
     expect(await counts()).toEqual({
       // The admin, the read-only viewer, the instructor and the members.
       users: 3 + SEED_USERS.members.length,
-      workshops: WORKSHOPS.length + 1, // plus one draft
-      sessions: sessionCount,
+      // Plus one draft, and the wheel time of src/seed/subscriptions.ts with its four sessions.
+      workshops: WORKSHOPS.length + 2,
+      sessions: sessionCount + 4,
       bookings: 3,
       // One per workshop and per shop product, plus the two homepage heroes, the two pictures
       // of the homepage's studio section, and the membership and gift card pages.
@@ -80,6 +82,7 @@ describe('seed', () => {
     expect(accounts.map((a) => `${a.name}, ${a.kind}`)).toEqual([
       'Mara Visser, member',
       'Jonas de Wit, member',
+      'Lotte Smit, member',
       'Noor Hendriks, instructor, admin panel',
       'Pim Jansen, admin panel, read-only',
       'Ilse Bakker, admin',
@@ -96,9 +99,15 @@ describe('seed', () => {
 
   it('leaves the admin out of the picker, or switches it off, by environment variable', async () => {
     const withoutAdmin = await getDemoAccounts(payload, { DEMO_LOGIN_PICKER_ADMIN: 'false' })
-    expect(withoutAdmin.map((a) => a.role)).toEqual(['member', 'member', 'staff', 'viewer'])
+    expect(withoutAdmin.map((a) => a.role)).toEqual([
+      'member',
+      'member',
+      'member',
+      'staff',
+      'viewer',
+    ])
     expect(await getDemoAccounts(payload, { DEMO_LOGIN_PICKER: 'false' })).toEqual([])
-    expect(configuredDemoAccounts({ DEMO_LOGIN_PICKER: 'true' })).toHaveLength(5)
+    expect(configuredDemoAccounts({ DEMO_LOGIN_PICKER: 'true' })).toHaveLength(6)
   })
 
   it('lists only the demo accounts that exist with their seeded role', async () => {
@@ -111,7 +120,7 @@ describe('seed', () => {
     try {
       const accounts = await getDemoAccounts(payload, {})
       expect(accounts.map((a) => a.email)).not.toContain(mara.email)
-      expect(accounts).toHaveLength(4)
+      expect(accounts).toHaveLength(5)
     } finally {
       await payload.update({ collection: 'users', id: docs[0].id, data: { role: 'member' } })
     }
@@ -120,7 +129,7 @@ describe('seed', () => {
   // The picker says in one line what each account has. These are the facts behind those lines
   // (`ABOUT` in src/lib/demoAccounts.ts).
   it('gives each demo account what the login picker says it has', async () => {
-    const [maraSeed, jonasSeed] = SEED_USERS.members
+    const [maraSeed, jonasSeed, lotteSeed] = SEED_USERS.members
     const byEmail = async (email: string) =>
       (await payload.find({ collection: 'users', where: { email: { equals: email } }, depth: 1 }))
         .docs[0]
@@ -136,24 +145,35 @@ describe('seed', () => {
         })
       ).totalDocs
 
+    const membership = async (member: number) => {
+      const found = await membershipOf(payload, member)
+      const price = found?.price as { product?: { name: string } } | undefined
+      return { status: found?.status, plan: price?.product?.name }
+    }
+
     const mara = await byEmail(maraSeed.email)
-    expect(mara.membershipStatus).toBe('active')
-    expect((mara.membershipPlan as { name: string }).name).toBe('Studio Member')
+    expect(await membership(mara.id)).toEqual({ status: 'active', plan: 'Studio Member' })
     expect(await bookingStatuses(mara.id)).toEqual(['paid', 'pending'])
     expect(await unread(mara.id)).toBeGreaterThan(0)
     expect(mara.newsletter).toBe(true)
 
     const jonas = await byEmail(jonasSeed.email)
-    expect(jonas.membershipStatus).toBe('none')
-    expect(jonas.membershipPlan ?? null).toBeNull()
+    expect(await membership(jonas.id)).toEqual({ status: 'past_due', plan: 'Open Studio' })
     expect(await bookingStatuses(jonas.id)).toEqual(['paid'])
+    // His first card payment for a booking, and this month's membership payment.
     const { docs: failed } = await payload.find({
       collection: 'payments',
       where: { status: { equals: 'failed' } },
       depth: 1,
     })
-    expect(failed).toHaveLength(1)
-    expect((failed[0].invoice as { customer: number }).customer).toBe(jonas.id)
+    expect(failed).toHaveLength(2)
+    expect(failed.every((p) => (p.invoice as { customer: number }).customer === jonas.id)).toBe(
+      true,
+    )
+
+    const lotte = await byEmail(lotteSeed.email)
+    expect(await membership(lotte.id)).toEqual({ status: 'canceled', plan: 'Open Studio' })
+    expect(await bookingStatuses(lotte.id)).toEqual([])
   })
 
   it('fills the homepage and site settings', async () => {

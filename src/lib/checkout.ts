@@ -4,6 +4,7 @@ import { checkoutProvider, VAT_CATEGORY } from '@/plugins/billing'
 import type { Booking, Invoice, MembershipPlan, Payment, User } from '@/payload-types'
 
 import { formatDate } from './format'
+import { joinPlan } from './membership'
 import { siteOrigin } from './siteOrigin'
 import { workshopAsPublished } from './workshopVersion'
 
@@ -174,8 +175,9 @@ export const beginBookingCheckout = async ({
 
 /**
  * The membership a member had when a checkout for a plan began, kept in the payment's
- * `metadata.membershipBefore`. When that payment is declined or cancelled, the payments hook
- * (`syncPurchase` in src/plugins/billing.ts) puts the member back to it.
+ * `metadata.membershipBefore` by the checkout that came before memberships were subscriptions.
+ * Payments of that time still carry it, and the payments hook (`syncPurchase` in
+ * src/plugins/billing.ts) reads it when such a payment changes.
  */
 export interface MembershipBefore {
   plan: number | null
@@ -183,8 +185,9 @@ export interface MembershipBefore {
 }
 
 /**
- * Called when a signed-in member chooses a membership plan. Every call is a new attempt with
- * its own invoice: the invoice of an attempt that failed is void and stays that way.
+ * Called when a signed-in member chooses a membership plan. A membership is a monthly
+ * subscription (src/lib/membership.ts): the first payment goes through checkout, and the
+ * subscriptions plugin charges the later months.
  */
 export const beginMembershipCheckout = async ({
   payload,
@@ -194,47 +197,4 @@ export const beginMembershipCheckout = async ({
   payload: Payload
   plan: MembershipPlan
   user: User
-}): Promise<CheckoutResult> => {
-  // Paying for the plan the member already has would charge a month and add nothing: the
-  // join page shows "This is your plan" instead of a payment button, so send them back there.
-  if (user.membershipStatus === 'active' && relId(user.membershipPlan) === plan.id) {
-    return { redirectTo: `/membership/join/${plan.slug}` }
-  }
-  // An active member switching plans keeps their current plan until the new one is paid.
-  if (user.membershipStatus !== 'active') {
-    await payload.update({
-      collection: 'users',
-      id: user.id,
-      data: { membershipPlan: plan.id, membershipStatus: 'pending' },
-      overrideAccess: true,
-    })
-  }
-  const month = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(
-    new Date(),
-  )
-  const description = `${plan.name} membership, ${month}`
-  const invoice = await payload.create({
-    collection: 'invoices',
-    data: {
-      customer: user.id,
-      currency: 'EUR',
-      status: 'open',
-      pricesIncludeTax: true,
-      items: [{ description, quantity: 1, unitAmount: plan.price, taxCategory: VAT_CATEGORY }],
-      metadata: { plan: plan.slug },
-    },
-    overrideAccess: true,
-  })
-  const membershipBefore: MembershipBefore = {
-    plan: relId(user.membershipPlan) ?? null,
-    status: user.membershipStatus ?? 'none',
-  }
-  const payment = await createPayment(payload, {
-    invoice,
-    description,
-    member: user,
-    membershipPlan: plan.id,
-    metadata: { membershipBefore },
-  })
-  return { redirectTo: paymentLink(payment) }
-}
+}): Promise<CheckoutResult> => joinPlan(payload, { plan, user })

@@ -28,13 +28,16 @@ const FLAGS = [
  * ids than a fresh seed. Null when a demo member is gone.
  */
 const demoMembersInRollout = async (payload: Payload): Promise<string | null> => {
+  // Mara and Jonas, the two members the seed gives bookings; the third demo member is there
+  // for the memberships and has no booking to compare forms with.
+  const pair = SEED_USERS.members.slice(0, 2)
   const { docs } = await payload.find({
     collection: 'users',
-    where: { email: { in: SEED_USERS.members.map((member) => member.email) } },
+    where: { email: { in: pair.map((member) => member.email) } },
     depth: 0,
-    limit: SEED_USERS.members.length,
+    limit: pair.length,
   })
-  if (docs.length !== SEED_USERS.members.length) return null
+  if (docs.length !== pair.length) return null
   const members = await Promise.all(
     docs.map(async (member) => ({
       name: member.name,

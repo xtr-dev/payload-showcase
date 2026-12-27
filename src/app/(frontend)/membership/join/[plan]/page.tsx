@@ -6,6 +6,7 @@ import { joinMembership } from '@/components/membership/actions'
 import { Alert, Button, Card, Container } from '@/components/ui'
 import { requireUser } from '@/lib/auth'
 import { formatPrice } from '@/lib/format'
+import { isEntitled, membershipOf } from '@/lib/membership'
 import { getPayloadClient } from '@/lib/payload'
 
 export const metadata: Metadata = { title: 'Join', robots: { index: false } }
@@ -23,12 +24,17 @@ export default async function JoinPage({ params }: { params: Promise<{ plan: str
   const plan = docs[0]
   if (!plan) notFound()
 
-  const current = user.membershipStatus === 'active' || user.membershipStatus === 'pending'
-  // An active member on this plan has nothing to pay for here: checkout would charge a month.
-  const ownPlan =
-    user.membershipStatus === 'active' &&
-    (typeof user.membershipPlan === 'object' ? user.membershipPlan?.id : user.membershipPlan) ===
-      plan.id
+  const membership = await membershipOf(payload, user.id)
+  const current = membership && isEntitled(membership.status) ? membership : null
+  const currentPrice = current && typeof current.price === 'object' ? current.price : null
+  const currentPlanId =
+    currentPrice && typeof currentPrice.product === 'object'
+      ? currentPrice.product?.id
+      : currentPrice?.product
+  // A member on this plan has nothing to pay for here: checkout would charge a month.
+  const ownPlan = currentPlanId === plan.id
+  // A dearer plan starts now and charges the rest of this month; a cheaper one waits.
+  const upgrade = Boolean(currentPrice && plan.price > currentPrice.amount)
 
   return (
     <Container narrow className="py-14 lg:py-20">
@@ -48,25 +54,30 @@ export default async function JoinPage({ params }: { params: Promise<{ plan: str
         </ul>
         {ownPlan ? (
           <Alert tone="info" className="mt-6">
-            This is your plan. It renews on{' '}
-            {user.membershipRenewsAt
-              ? new Date(user.membershipRenewsAt).toLocaleDateString('en-GB', { dateStyle: 'long' })
-              : 'its next date'}
-            , so there is nothing to pay now.
+            This is your plan.{' '}
+            {current?.cancelAtPeriodEnd
+              ? 'You cancelled it; you can keep it from My studio.'
+              : `It renews on ${
+                  current?.currentPeriodEnd
+                    ? new Date(current.currentPeriodEnd).toLocaleDateString('en-GB', {
+                        dateStyle: 'long',
+                      })
+                    : 'its next date'
+                }, so there is nothing to pay now.`}
           </Alert>
         ) : (
           <>
             {current && (
               <Alert tone="info" className="mt-6">
-                You already have a membership ({user.membershipStatus}). Joining again switches your
-                plan. Any paid time you have left is kept: the new plan starts its month when that
-                time ends.
+                {upgrade
+                  ? 'You already have a membership. The new plan starts today, and the difference for the rest of this month is charged to the card you pay your membership with.'
+                  : 'You already have a membership. The new plan starts at your next renewal, and you keep your current plan until then.'}
               </Alert>
             )}
             <form action={joinMembership} className="mt-8">
               <input type="hidden" name="plan" value={plan.slug} />
               <Button type="submit" size="lg" className="w-full">
-                Continue to payment
+                {current ? 'Switch plan' : 'Continue to payment'}
               </Button>
             </form>
           </>

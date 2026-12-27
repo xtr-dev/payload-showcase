@@ -78,6 +78,8 @@ export interface Config {
     refunds: Refund;
     'billing-sequences': BillingSequence;
     'billing-upgrade-steps': BillingUpgradeStep;
+    prices: Price;
+    subscriptions: Subscription;
     'mail-outbox': MailOutbox;
     'email-templates': EmailTemplate;
     emails: Email;
@@ -122,6 +124,8 @@ export interface Config {
     refunds: RefundsSelect<false> | RefundsSelect<true>;
     'billing-sequences': BillingSequencesSelect<false> | BillingSequencesSelect<true>;
     'billing-upgrade-steps': BillingUpgradeStepsSelect<false> | BillingUpgradeStepsSelect<true>;
+    prices: PricesSelect<false> | PricesSelect<true>;
+    subscriptions: SubscriptionsSelect<false> | SubscriptionsSelect<true>;
     'mail-outbox': MailOutboxSelect<false> | MailOutboxSelect<true>;
     'email-templates': EmailTemplatesSelect<false> | EmailTemplatesSelect<true>;
     emails: EmailsSelect<false> | EmailsSelect<true>;
@@ -172,6 +176,7 @@ export interface Config {
     tasks: {
       billingProcessRefund: TaskBillingProcessRefund;
       billingRefundSweep: TaskBillingRefundSweep;
+      subscriptionRenewals: TaskSubscriptionRenewals;
       'process-email': TaskProcessEmail;
       'http-request-step': TaskHttpRequestStep;
       'create-document': TaskCreateDocument;
@@ -399,6 +404,10 @@ export interface Workshop {
    */
   images?: (number | Media)[] | null;
   featured?: boolean | null;
+  /**
+   * Members with a current membership book these sessions without paying. Others pay the price.
+   */
+  includedInMembership?: boolean | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -554,6 +563,11 @@ export interface Payment {
    * The membership this payment is for.
    */
   membershipPlan?: (number | null) | MembershipPlan;
+  subscription?: (number | null) | Subscription;
+  subscriptionPeriod?: {
+    start?: string | null;
+    end?: string | null;
+  };
   /**
    * The shop order this payment is for.
    */
@@ -750,10 +764,168 @@ export interface Invoice {
     | number
     | boolean
     | null;
+  subscription?: (number | null) | Subscription;
+  subscriptionPeriod?: {
+    start?: string | null;
+    end?: string | null;
+  };
+  subscriptionRenewal?: number | null;
   /**
    * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
    */
   demoData?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * Studio memberships. The site starts and cancels them and the plugin renews them, so they are not edited here.
+ *
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "subscriptions".
+ */
+export interface Subscription {
+  id: number;
+  price: number | Price;
+  quantity: number;
+  provider: string;
+  status: 'incomplete' | 'trialing' | 'active' | 'past_due' | 'unpaid' | 'canceled';
+  customer?: (number | null) | User;
+  /**
+   * Copied onto every invoice of the subscription
+   */
+  customerInfo?: {
+    name?: string | null;
+    email?: string | null;
+    company?: string | null;
+    taxId?: string | null;
+  };
+  billingAddress?: {
+    line1?: string | null;
+    line2?: string | null;
+    city?: string | null;
+    state?: string | null;
+    postalCode?: string | null;
+    country?: string | null;
+  };
+  currentPeriodStart?: string | null;
+  currentPeriodEnd?: string | null;
+  /**
+   * Where the periods are counted from: the start of the first paid period
+   */
+  billingAnchor?: string | null;
+  /**
+   * The current period, counted from the anchor. 0 during a trial
+   */
+  periodNumber?: number | null;
+  trialEnd?: string | null;
+  cancelAtPeriodEnd?: boolean | null;
+  canceledAt?: string | null;
+  endedAt?: string | null;
+  /**
+   * A plan change that takes effect at the end of the period
+   */
+  pendingChange?: {
+    price?: (number | null) | Price;
+    quantity?: number | null;
+  };
+  /**
+   * A plan change that takes effect when its invoice is paid
+   */
+  pendingUpgrade?: {
+    price?: (number | null) | Price;
+    quantity?: number | null;
+    invoice?: (number | null) | Invoice;
+  };
+  /**
+   * Retries of a failed renewal
+   */
+  dunning?: {
+    attempts?: number | null;
+    firstFailedAt?: string | null;
+    nextAttemptAt?: string | null;
+    lastFailure?: string | null;
+    invoice?: (number | null) | Invoice;
+  };
+  /**
+   * Raised by every renewal and plan change, so that two cannot run at once
+   */
+  renewalSequence?: number | null;
+  /**
+   * The step of a renewal charge that has not finished. Empty when none is open
+   */
+  renewalCharge?: ('plan' | 'invoice' | 'payment' | 'unknown') | null;
+  /**
+   * The renewalSequence of the renewal that started the charge
+   */
+  renewalChargeClaim?: number | null;
+  /**
+   * When the run that works on the charge took it over
+   */
+  renewalChargeLease?: string | null;
+  /**
+   * The id of the invoice the charge pays, once a payment for it is started
+   */
+  renewalChargeInvoice?: string | null;
+  /**
+   * The customer and mandate or payment method at the provider
+   */
+  providerIds?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  metadata?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
+   * Set by the seed. The read-only demo account sees only documents that have it, so nothing a visitor entered.
+   */
+  demoData?: boolean | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "prices".
+ */
+export interface Price {
+  id: number;
+  /**
+   * Shown on invoices, for example "Studio plan, monthly"
+   */
+  name: string;
+  product?: (number | null) | MembershipPlan;
+  /**
+   * For one period, in the smallest unit of the currency
+   */
+  amount: number;
+  currency: string;
+  interval: 'day' | 'week' | 'month' | 'year';
+  /**
+   * A quarterly price is a month with 3
+   */
+  intervalCount: number;
+  trialDays?: number | null;
+  /**
+   * Percent, as on billing invoice lines
+   */
+  taxRate?: number | null;
+  taxCategory?: string | null;
+  pricesIncludeTax?: boolean | null;
+  /**
+   * An inactive price takes no new subscriptions
+   */
+  active?: boolean | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1435,6 +1607,7 @@ export interface PayloadJob {
           | 'inline'
           | 'billingProcessRefund'
           | 'billingRefundSweep'
+          | 'subscriptionRenewals'
           | 'process-email'
           | 'http-request-step'
           | 'create-document'
@@ -1483,6 +1656,7 @@ export interface PayloadJob {
         | 'inline'
         | 'billingProcessRefund'
         | 'billingRefundSweep'
+        | 'subscriptionRenewals'
         | 'process-email'
         | 'http-request-step'
         | 'create-document'
@@ -2456,6 +2630,14 @@ export interface PayloadLockedDocument {
         value: number | BillingSequence;
       } | null)
     | ({
+        relationTo: 'prices';
+        value: number | Price;
+      } | null)
+    | ({
+        relationTo: 'subscriptions';
+        value: number | Subscription;
+      } | null)
+    | ({
         relationTo: 'mail-outbox';
         value: number | MailOutbox;
       } | null)
@@ -2674,6 +2856,7 @@ export interface WorkshopsSelect<T extends boolean = true> {
   instructor?: T;
   images?: T;
   featured?: T;
+  includedInMembership?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
@@ -2758,6 +2941,13 @@ export interface PaymentsSelect<T extends boolean = true> {
   member?: T;
   booking?: T;
   membershipPlan?: T;
+  subscription?: T;
+  subscriptionPeriod?:
+    | T
+    | {
+        start?: T;
+        end?: T;
+      };
   order?: T;
   demoData?: T;
   updatedAt?: T;
@@ -2828,6 +3018,14 @@ export interface InvoicesSelect<T extends boolean = true> {
   notes?: T;
   customerNotes?: T;
   metadata?: T;
+  subscription?: T;
+  subscriptionPeriod?:
+    | T
+    | {
+        start?: T;
+        end?: T;
+      };
+  subscriptionRenewal?: T;
   demoData?: T;
   updatedAt?: T;
   createdAt?: T;
@@ -2891,6 +3089,94 @@ export interface BillingUpgradeStepsSelect<T extends boolean = true> {
   lastError?: T;
   lockedAt?: T;
   lockedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "prices_select".
+ */
+export interface PricesSelect<T extends boolean = true> {
+  name?: T;
+  product?: T;
+  amount?: T;
+  currency?: T;
+  interval?: T;
+  intervalCount?: T;
+  trialDays?: T;
+  taxRate?: T;
+  taxCategory?: T;
+  pricesIncludeTax?: T;
+  active?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "subscriptions_select".
+ */
+export interface SubscriptionsSelect<T extends boolean = true> {
+  price?: T;
+  quantity?: T;
+  provider?: T;
+  status?: T;
+  customer?: T;
+  customerInfo?:
+    | T
+    | {
+        name?: T;
+        email?: T;
+        company?: T;
+        taxId?: T;
+      };
+  billingAddress?:
+    | T
+    | {
+        line1?: T;
+        line2?: T;
+        city?: T;
+        state?: T;
+        postalCode?: T;
+        country?: T;
+      };
+  currentPeriodStart?: T;
+  currentPeriodEnd?: T;
+  billingAnchor?: T;
+  periodNumber?: T;
+  trialEnd?: T;
+  cancelAtPeriodEnd?: T;
+  canceledAt?: T;
+  endedAt?: T;
+  pendingChange?:
+    | T
+    | {
+        price?: T;
+        quantity?: T;
+      };
+  pendingUpgrade?:
+    | T
+    | {
+        price?: T;
+        quantity?: T;
+        invoice?: T;
+      };
+  dunning?:
+    | T
+    | {
+        attempts?: T;
+        firstFailedAt?: T;
+        nextAttemptAt?: T;
+        lastFailure?: T;
+        invoice?: T;
+      };
+  renewalSequence?: T;
+  renewalCharge?: T;
+  renewalChargeClaim?: T;
+  renewalChargeLease?: T;
+  renewalChargeInvoice?: T;
+  providerIds?: T;
+  metadata?: T;
+  demoData?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -3718,6 +4004,18 @@ export interface TaskBillingRefundSweep {
   input?: unknown;
   output: {
     processed?: number | null;
+  };
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskSubscriptionRenewals".
+ */
+export interface TaskSubscriptionRenewals {
+  input?: unknown;
+  output: {
+    renewed?: number | null;
+    ended?: number | null;
+    failed?: number | null;
   };
 }
 /**

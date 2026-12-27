@@ -43,7 +43,7 @@ test.describe('home', () => {
     const page = await context.newPage()
     await page.goto('/workshops')
     const cards = page.getByRole('article').locator('img')
-    await expect(cards).toHaveCount(6)
+    await expect(cards).toHaveCount(7)
     for (const card of await cards.all()) {
       await card.scrollIntoViewIfNeeded()
       await expect(card).toHaveJSProperty('complete', true)
@@ -137,7 +137,7 @@ test.describe('workshops', () => {
   test('lists published workshops and filters them', async ({ page }) => {
     await page.goto('/workshops')
     await expect(page.getByRole('heading', { level: 1 })).toContainText('place at the wheel')
-    await expect(page.getByTestId('result-count')).toHaveText('6 workshops')
+    await expect(page.getByTestId('result-count')).toHaveText('7 workshops')
     await expect(page.getByText('Raku Firing Weekend')).toHaveCount(0)
 
     await page.getByLabel('Level').selectOption('advanced')
@@ -150,7 +150,7 @@ test.describe('workshops', () => {
 
     await page.getByRole('link', { name: 'Clear' }).click()
     await expect(page).toHaveURL(/\/workshops$/)
-    await expect(page.getByTestId('result-count')).toHaveText('6 workshops')
+    await expect(page.getByTestId('result-count')).toHaveText('7 workshops')
     await page.getByLabel('Search').fill('glaze')
     await page.getByRole('button', { name: 'Filter' }).click()
     await expect(page).toHaveURL(/q=glaze/)
@@ -190,12 +190,8 @@ test.describe('accounts', () => {
     await expect(bookings).toContainText('Wheel Throwing for Beginners')
     const membership = page.getByRole('region', { name: 'Membership' })
     await expect(membership).toContainText('Studio Member')
-    // Mara's seeded membership has a date one month ahead (`membershipRenewsAt`). Nothing bills
-    // a second month on that date, so the card does not announce a renewal.
     await expect(membership).toContainText('/month')
-    await expect(membership).not.toContainText(
-      /Renews|\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December)/,
-    )
+    await expect(membership).toContainText(/Renews on \d{1,2} \w+ \d{4}\./)
 
     await page.getByRole('button', { name: 'Sign out' }).click()
     await page.waitForURL('/')

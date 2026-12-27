@@ -256,6 +256,7 @@ describe('the admin password from ADMIN_PASSWORD', () => {
     expect(configuredDemoAccounts({}).map((a) => a.role)).toEqual([
       'member',
       'member',
+      'member',
       'staff',
       'viewer',
       'admin',
@@ -316,6 +317,7 @@ describe('the admin password from ADMIN_PASSWORD', () => {
     expect(accounts.map((a) => `${a.name}, ${a.kind}`)).toEqual([
       'Mara Visser, member',
       'Jonas de Wit, member',
+      'Lotte Smit, member',
       'Noor Hendriks, instructor, admin panel',
       'Pim Jansen, admin panel, read-only',
     ])
@@ -326,7 +328,7 @@ describe('the admin password from ADMIN_PASSWORD', () => {
       (await getDemoAccounts(payload, { ...env, DEMO_LOGIN_PICKER_ADMIN: 'true' })).map(
         (a) => a.role,
       ),
-    ).toEqual(['member', 'member', 'staff', 'viewer'])
+    ).toEqual(['member', 'member', 'member', 'staff', 'viewer'])
     expect(await getDemoAccounts(payload, { ...env, DEMO_LOGIN_PICKER: 'false' })).toEqual([])
   })
 

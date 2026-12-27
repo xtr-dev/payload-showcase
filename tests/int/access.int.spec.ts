@@ -125,7 +125,11 @@ describe('bookings', () => {
   })
 
   it('forces member, status and price when a member books', async () => {
-    const session = ctx.sessions[ctx.sessions.length - 1]
+    // A session that costs Jonas its price: his membership makes wheel time free for him
+    // (tests/int/subscriptions.int.spec.ts covers that).
+    const session = [...ctx.sessions]
+      .reverse()
+      .find((s) => !ctx.workshops.find((w) => w.id === relId(s.workshop))?.includedInMembership)!
     const before = await payload.findByID({ collection: 'sessions', id: session.id })
     const workshop = ctx.workshops.find((w) => w.id === relId(session.workshop))!
 

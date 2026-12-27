@@ -85,7 +85,7 @@ test.describe('the instructor in the admin panel', () => {
     await expect(page.locator('#action-save, #action-save-draft')).toHaveCount(0)
     // The list has every published workshop, as the public site does, and nothing to create.
     await page.goto('/admin/collections/workshops?limit=100')
-    expect(await listed(page)).toHaveLength(6)
+    expect(await listed(page)).toHaveLength(7)
     await expect(page.locator('a[href$="/workshops/create"]')).toHaveCount(0)
   })
 

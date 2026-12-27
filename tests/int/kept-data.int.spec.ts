@@ -1,11 +1,10 @@
 import type { Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { beginMembershipCheckout } from '@/lib/checkout'
 import { repairFailedMembershipCheckouts, upgradeKeptData } from '@/lib/keptData'
 import { getShopProducts } from '@/lib/shop'
 import type { Payment, User } from '@/payload-types'
-import { SKIP_BILLING_SYNC } from '@/plugins/billing'
+import { SKIP_BILLING_SYNC, VAT_CATEGORY } from '@/plugins/billing'
 import { FORMER_TRACKING_LINE } from '@/seed/mailing'
 import { seed } from '@/seed'
 
@@ -189,19 +188,63 @@ describe('memberships left pending by a payment that failed before the site clea
       },
     })
 
-  /** Starts a membership checkout and returns its payment. */
+  /**
+   * Starts a membership checkout the way the site did before memberships were subscriptions:
+   * the member becomes pending on the plan, and an open invoice gets a payment that names the
+   * plan. Returns the payment.
+   */
   const startCheckout = async (member: User): Promise<Payment> => {
     const { docs: plans } = await payload.find({ collection: 'membership-plans', limit: 1 })
+    const plan = plans[0]
     const fresh = await payload.findByID({ collection: 'users', id: member.id, depth: 0 })
-    await beginMembershipCheckout({ payload, plan: plans[0], user: fresh })
-    const { docs } = await payload.find({
-      collection: 'payments',
-      where: { member: { equals: member.id } },
-      sort: '-id',
-      limit: 1,
-      depth: 0,
+    if (fresh.membershipStatus !== 'active') {
+      await payload.update({
+        collection: 'users',
+        id: member.id,
+        data: { membershipPlan: plan.id, membershipStatus: 'pending' },
+      })
+    }
+    const invoice = await payload.create({
+      collection: 'invoices',
+      data: {
+        customer: member.id,
+        currency: 'EUR',
+        status: 'open',
+        pricesIncludeTax: true,
+        items: [
+          {
+            description: `${plan.name} membership`,
+            quantity: 1,
+            unitAmount: plan.price,
+            taxCategory: VAT_CATEGORY,
+          },
+        ],
+      },
     })
-    return docs[0]
+    const payment = await payload.create({
+      collection: 'payments',
+      depth: 0,
+      data: {
+        provider: 'test',
+        status: 'pending',
+        amount: invoice.amount ?? plan.price,
+        currency: 'EUR',
+        description: `${plan.name} membership`,
+        invoice: invoice.id,
+        member: member.id,
+        membershipPlan: plan.id,
+        redirectUrl: '/checkout/return?t={returnToken}',
+        metadata: {
+          invoice: invoice.number,
+          membershipBefore: {
+            plan: (fresh.membershipPlan as number | null) ?? null,
+            status: fresh.membershipStatus ?? 'none',
+          },
+        },
+      },
+    })
+    await payload.update({ collection: 'invoices', id: invoice.id, data: { payment: payment.id } })
+    return payment
   }
 
   /**
