@@ -127,7 +127,41 @@ const TRACKING_LINE: Inline[] = [
 /** The Lexical nodes of `TRACKING_LINE`, the children of its list item. */
 export const trackingLineNodes = () => TRACKING_LINE.map(inline)
 
-/** The seven templates. Editors can change all of them under Mailing → Email Templates. */
+/**
+ * The "order refunded" template. Sent by sendOrderRefunded (src/lib/shop.ts) when a payment
+ * arrives for an order that was already cancelled and the ecommerce plugin refunds it. A function
+ * of its own because `upgradeKeptData` (src/lib/keptData.ts) also adds it to a kept database that
+ * was seeded before the template existed.
+ */
+export const orderRefundedTemplate = () => ({
+  name: 'Shop order refunded',
+  slug: TEMPLATES.orderRefunded,
+  subject: 'Your Kiln & Co. order {{ orderNumber }} was refunded',
+  content: doc(
+    { h: 'We have refunded your payment, {{ firstName }}' },
+    [
+      'Your payment for order ',
+      { b: '{{ orderNumber }}' },
+      ' reached us after the order had been cancelled, so we sent all of it back: {{ total | formatCurrency }}.',
+    ],
+    { ul: ['Items: {{ items }}'] },
+    'Your statement may show both the charge and the refund. Depending on your bank, the money can take a few working days to arrive.',
+    [{ a: 'See your order', href: '{{siteUrl}}/shop/orders/{{orderNumber}}?t={{orderToken}}' }],
+    'The pieces are back on the shelf. If you still want them, you are welcome to order them again.',
+  ),
+  variables: required('firstName', 'orderNumber', 'items', 'total', 'orderToken'),
+  sampleVariables: {
+    siteUrl: siteUrl(),
+    preheader: 'Your payment came in after the order was cancelled, so we sent it back.',
+    firstName: 'Mara',
+    orderNumber: 'ORD-1764000000000-042',
+    orderToken: 'sample-token-000000000000000000000000000000',
+    items: '2 × Speckled mug (Celadon), 1 × Breakfast bowl',
+    total: 81,
+  },
+})
+
+/** The eight templates. Editors can change all of them under Mailing → Email Templates. */
 const templates = (featured: Workshop | undefined) => [
   {
     name: 'Booking confirmation',
@@ -329,6 +363,7 @@ const templates = (featured: Workshop | undefined) => [
       shipTo: 'Mara de Vries, Vloedlijnpad 7, 2042 SD Zandvoort',
     },
   },
+  orderRefundedTemplate(),
 ]
 
 /** 09:00 studio time (08:00 UTC in winter) on the first day of next month. */
@@ -336,7 +371,7 @@ export const nextNewsletterDate = (now = new Date()): Date =>
   new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 8, 0, 0))
 
 /**
- * Seeds the mailing integration: the seven templates, a welcome email for each member and a
+ * Seeds the mailing integration: the eight templates, a welcome email for each member and a
  * confirmation for each paid seeded booking (sent immediately, so the outbox has something to show),
  * class reminders scheduled 24 hours before each session, and next month's newsletter scheduled
  * for the subscribers (Mara subscribes, Jonas doesn't).

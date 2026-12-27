@@ -364,6 +364,35 @@ describe('the "order shipped" email template of a database kept from before the 
   })
 })
 
+describe('a database kept from before the "order refunded" email template', () => {
+  const refundedTemplates = async () =>
+    (
+      await payload.find({
+        collection: 'email-templates',
+        where: { slug: { equals: 'order-refunded' } },
+        depth: 0,
+      })
+    ).docs
+
+  it('gets the template once, and keeps one an editor changed', async () => {
+    const [seeded] = await refundedTemplates()
+    await payload.delete({ collection: 'email-templates', id: seeded.id })
+
+    expect(await upgradeKeptData(payload)).toMatchObject({ templates: 1 })
+    const [added, ...more] = await refundedTemplates()
+    expect(more).toHaveLength(0)
+    expect(added).toMatchObject({ subject: seeded.subject, content: seeded.content })
+
+    await payload.update({
+      collection: 'email-templates',
+      id: added.id,
+      data: { subject: 'About your order {{ orderNumber }}' },
+    })
+    expect(await upgradeKeptData(payload)).toMatchObject({ templates: 0 })
+    expect((await refundedTemplates())[0].subject).toBe('About your order {{ orderNumber }}')
+  })
+})
+
 describe('permission grants stored before permissions 0.2', () => {
   it('get the title the plugin writes, and a second start changes nothing', async () => {
     const { docs: seeded } = await payload.find({

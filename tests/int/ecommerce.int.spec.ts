@@ -25,6 +25,7 @@ import {
   placeOrder,
   quoteCart,
   restoreCartFromOrder,
+  sendOrderRefunded,
   setCartLineQuantity,
   SHIPPING_FLAT,
   shippingFor,
@@ -1322,6 +1323,18 @@ describe('Shop (payload-ecommerce)', () => {
         })
       ).docs
 
+    const refundEmailsFor = async (order: Pick<Order, 'id'>) =>
+      (
+        await payload.find({
+          collection: 'emails',
+          where: {
+            order: { equals: order.id },
+            templateSlug: { equals: TEMPLATES.orderRefunded },
+          },
+          depth: 0,
+        })
+      ).docs
+
     const runsOf = async (slug: string) =>
       (
         await payload.find({
@@ -1687,9 +1700,21 @@ describe('Shop (payload-ecommerce)', () => {
       expect((await payload.findByID({ collection: 'payments', id: payment.id })).status).toBe(
         'refunded',
       )
-      expect(await reload(order)).toMatchObject({ status: 'cancelled' })
+      expect(await reload(order)).toMatchObject({ status: 'cancelled', paymentStatus: 'refunded' })
       expect((await product('Trimming tool set')).inventory?.quantity).toBe(stock)
       expect(await confirmationsFor(order)).toHaveLength(0)
+
+      // The customer is told by email that the money went back.
+      const [refundEmail, ...moreRefundEmails] = await refundEmailsFor(order)
+      expect(moreRefundEmails).toHaveLength(0)
+      expect(refundEmail).toMatchObject({ to: [mara.email], recipient: mara.id, priority: 1 })
+      expect(refundEmail.subject).toBe(`Your Kiln & Co. order ${order.orderNumber} was refunded`)
+
+      // The provider delivers the same webhook again, and the order is saved again: no second email.
+      await payload.update({ collection: 'payments', id: payment.id, data: { status: 'refunded' } })
+      await payload.update({ collection: 'orders', id: order.id, data: { notes: 'Checked' } })
+      expect(await sendOrderRefunded(payload, order.id)).toBeNull()
+      expect(await refundEmailsFor(order)).toHaveLength(1)
     })
 
     it('fires "Release unpaid orders" every minute and keeps only the runs that released something', async () => {
