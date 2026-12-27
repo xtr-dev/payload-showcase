@@ -58,7 +58,7 @@ describe('wiring', () => {
     const mailing = getMailing(payload)
     expect(mailing.collections).toEqual({ emails: 'emails', templates: 'email-templates' })
     expect(payload.email.name).toBe('kiln-capture')
-    const { docs } = await payload.find({ collection: 'email-templates', limit: 10 })
+    const { docs } = await payload.find({ collection: 'email-templates', limit: 100 })
     expect(docs.map((d) => d.slug).sort()).toEqual(Object.values(TEMPLATES).sort())
     expect(payload.config.jobs.tasks?.some((task) => task.slug === 'process-email')).toBe(true)
   })
