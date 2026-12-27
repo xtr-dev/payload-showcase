@@ -1,3 +1,4 @@
+import { backfillOrderLedger } from '@xtr-dev/payload-ecommerce'
 import type { Payload } from 'payload'
 
 import { richText } from '@/lib/richtext'
@@ -223,4 +224,10 @@ export const seedEcommerce = async (
   payload.logger.info(
     `Seeded ${PRODUCT_SEEDS.length} products, ${CATEGORY_SEEDS.length} categories and ${COUPON_SEEDS.length} coupons.`,
   )
+
+  // A seed without `reset` keeps the orders already stored, which may predate the payment ledger
+  // (`amountPaid`, `amountRefunded`, `amountDue`). The backfill fills it from their payments and
+  // leaves orders that are already right alone, so after a reset it writes nothing.
+  const { updated } = await backfillOrderLedger(payload)
+  if (updated > 0) payload.logger.info(`Filled the payment ledger of ${updated} kept order(s).`)
 }

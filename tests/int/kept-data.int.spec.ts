@@ -71,6 +71,8 @@ describe('the seeded data after the plugin upgrades', () => {
     }
     expect(await upgradeKeptData(payload)).toEqual({
       products: 0,
+      orders: 0,
+      subscriptionInvoices: 0,
       payments: 0,
       mail: 0,
       texts: 0,
@@ -160,6 +162,8 @@ describe('a database kept from before the upgrades', () => {
     // Nothing is left for a second start.
     expect(await upgradeKeptData(payload)).toEqual({
       products: 0,
+      orders: 0,
+      subscriptionInvoices: 0,
       payments: 0,
       mail: 0,
       texts: 0,

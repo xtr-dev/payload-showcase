@@ -32,6 +32,10 @@ import { addFields, extendCollection } from './utils'
  *   src/lib/membership.ts). The membership fields on users belong to the membership payments
  *   made before memberships were subscriptions; the site does not write them.
  * - A change of a subscription sends the member an email: started, renewal failed, cancelled.
+ * - The plugin handles a payment that succeeds after its subscription was cancelled: it
+ *   refunds it (since 0.3). Kiln's own late-payment refunds in src/plugins/billing.ts are for
+ *   bookings, shop orders and the membership payments made before memberships were
+ *   subscriptions; a subscription payment has no `membershipPlan`, so none of them touches it.
  * - Workshops get `includedInMembership`. A member whose membership is current books such a
  *   session for nothing: the bookings hook below sets the amount to 0, and checkout confirms a
  *   booking of 0 without a payment, as it does for any free seat.
@@ -58,12 +62,16 @@ const readOwnSubscriptions: Access = ({ req }) => {
  * which one): it started, a renewal failed, or it was cancelled. Runs as part of the write
  * that changed the subscription, in its transaction on a database that has transactions.
  *
- * The plugin's own `onStatusChange` hook is not used: it receives no Payload instance or
- * request, so it could not queue the email in that transaction.
+ * The plugin's own hooks (`onStatusChange`) are not used, for two reasons. They run after the
+ * change is committed, so an email queued there would survive a write that was rolled back.
+ * And the cancellation email goes out when the member asks to cancel at the end of the period
+ * (`cancelAtPeriodEnd` becomes true), which is no change of status, so `onStatusChange` is not
+ * called for it.
  *
- * A membership that ends at the end of its period after the member cancelled is ended by the
- * renewal run with a direct database write (`claimUpdate`), which runs no hook. Its email is
- * therefore sent when the member cancels, and says until when the membership runs.
+ * The cancellation email is sent once: when the member cancels, saying until when the
+ * membership runs. When the renewal run ends that membership at the period end, its status
+ * becomes `canceled`, and `emailKindFor` in src/lib/membership.ts sends nothing for it, because
+ * `cancelAtPeriodEnd` shows it was announced already.
  */
 const emailMember: CollectionAfterChangeHook<Subscription> = async ({
   doc,

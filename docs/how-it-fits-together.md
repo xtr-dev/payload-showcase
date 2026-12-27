@@ -41,22 +41,21 @@ The `studio-log` and `mail-outbox` collections are Kiln's own.
 
 ## Money is integer cents
 
-Every amount in Kiln is a whole number of euro cents, VAT included. A price of €24.50 is stored as `2450`. Billing counts in cents, and so does the shop, so an order's total goes to billing unchanged.
+Every amount in Kiln is a whole number of euro cents, VAT included. A price of €24.50 is stored as `2450`. Billing counts in cents, and so does the shop: since payload-ecommerce 0.15.0, every money field of the shop holds whole cents and refuses a value with a fraction. An amount goes from the shop to billing unchanged, with no `* 100`.
 
-The shop plugin rounds every amount it works out, such as a percentage discount, with the `roundMoney` option. Kiln passes `Math.round`, so amounts stay whole cents ([`src/plugins/ecommerce.ts`](https://github.com/xtr-dev/payload-showcase/blob/v0.10.7/src/plugins/ecommerce.ts#L393-L400)):
+The shop rounds every amount it works out, such as a percentage discount, to whole cents with `Math.round`. That is the plugin's default, so Kiln passes no `roundMoney` option.
 
-```typescript
-payloadEcommerce({
-  userCollection: 'users',
-  mediaCollection: 'media',
-  // ...
-  isAdmin: async ({ req }) => isAdminUser(getUser(req)) || (await perms.has(req, 'shop:manage')),
-  roundMoney: Math.round,
-  // ...
-}),
-```
+Each order also records what its payments did, in three fields the plugin writes:
 
-Prices include VAT, so Kiln sets no `calculateTax` hook and an order's `tax` stays `0`. The invoice works out the VAT in the price instead, see [Checkout](#checkout-creates-the-order-the-invoice-and-the-payment). If your shop stores prices in euros, multiply by 100 when you create the payment, as [Payments and refunds with payload-billing](https://plugins.xtr.dev/ecommerce/billing.html#pay-for-an-order) shows. Read [Prices and tax](https://plugins.xtr.dev/ecommerce/prices-and-tax.html) for the options.
+| Field | What it holds |
+| --- | --- |
+| `amountPaid` | The cents its payments paid |
+| `amountRefunded` | The cents that were refunded of that |
+| `amountDue` | `total − amountPaid + amountRefunded`, what is left to pay |
+
+Kiln creates the payment for `amountDue`, which is the total for a new order. The email that tells a customer about a refund states `amountRefunded`. A payment for less than `amountDue` gives the order `paymentStatus: partially_paid` and leaves it `pending`. Kiln's checkout never does that, but an admin can, and the order pages then say "Partly paid". Read [The payment ledger](https://github.com/xtr-dev/payload-ecommerce/blob/main/docs/collections.md#the-payment-ledger) for how the plugin keeps these fields.
+
+Prices include VAT, so Kiln sets no `calculateTax` hook and an order's `tax` stays `0`. The invoice works out the VAT in the price instead, see [Checkout](#checkout-creates-the-order-the-invoice-and-the-payment). Read [Prices and tax](https://plugins.xtr.dev/ecommerce/prices-and-tax.html) for the options.
 
 ## Add to cart
 
@@ -99,7 +98,7 @@ order = await orders.createOrderFromCart({
 
 The plugin prices the lines, applies the coupon and takes the stock. The order starts as `status: pending` and `paymentStatus: pending`. The plugin claims the cart while it makes the order, so a form that is sent twice makes one order.
 
-`beginOrderCheckout` then creates an open invoice and a payment in payload-billing. The payment's `amount` is the order's `total` as it is, because both count in cents. Its `order` field is the link that the billing entry follows later ([`src/lib/shop.ts`](https://github.com/xtr-dev/payload-showcase/blob/v0.10.7/src/lib/shop.ts#L1018-L1034)):
+`beginOrderCheckout` then creates an open invoice and a payment in payload-billing. The payment's `amount` is the order's `amountDue` as it is, because both count in cents. For a new order that is its `total`; the field is optional in the generated types, so the code falls back to `total`. Its `order` field is the link that the billing entry follows later ([`src/lib/shop.ts`](https://github.com/xtr-dev/payload-showcase/blob/v0.10.7/src/lib/shop.ts#L1018-L1034)):
 
 ```typescript
 const payment = await payload.create({
@@ -107,7 +106,7 @@ const payment = await payload.create({
   data: {
     provider,
     status: 'pending',
-    amount: order.total,
+    amount: order.amountDue ?? order.total,
     currency: 'EUR',
     description: `Shop order ${order.orderNumber}`,
     invoice: invoice.id,
@@ -143,6 +142,7 @@ This is the status mapping the entry applies:
 | --- | --- | --- |
 | `succeeded` | `pending` | `status: processing`, `paymentStatus: paid` |
 | `failed` or `canceled` | `pending` | `status: cancelled`, `paymentStatus: failed` |
+| `succeeded`, for less than `amountDue` | `pending` | `paymentStatus: partially_paid`, still `pending` |
 | `refunded` | paid | `status: refunded`, `paymentStatus: refunded` |
 | `succeeded` | `cancelled` | unchanged, and the payment is refunded |
 
@@ -325,7 +325,7 @@ The plugin's renewal task, `subscriptionRenewals`, is scheduled every 15 minutes
 
 Kiln connects the plugin to the rest of the site in four places:
 
-- The subscriptions collection gets an `afterChange` hook that sends the member an email through payload-mailing: membership started, renewal failed, and cancelled. The cancellation email is sent when the member cancels, because the renewal run ends a cancelled membership with a direct database write that runs no hook.
+- The subscriptions collection gets an `afterChange` hook that sends the member an email through payload-mailing: membership started, renewal failed, and cancelled. The cancellation email is sent once, when the member cancels, and names the last day. When the renewal run ends the membership on that day, the hook sends nothing more. Kiln does not use the plugin's `onStatusChange`: it runs after the change is committed, and asking to cancel at the end of the month is no change of status, so it is not called for that.
 - A payment of a subscription gets the member as `member` when it is created. Billing's read access for members goes by that field.
 - A workshop has `includedInMembership`. When a member whose membership is `trialing`, `active` or `past_due` books a session of such a workshop, a `beforeChange` hook on bookings sets the amount to 0. The booking checkout then confirms the booking without a payment, as it does for any free seat.
 - Members read their own subscriptions (`customer` is the member). Nobody writes them through the API: the account page calls `cancelSubscription`, `resumeSubscription` and `payOpenInvoice` from server actions, after a check that the membership is the member's.

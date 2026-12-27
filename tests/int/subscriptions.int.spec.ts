@@ -205,9 +205,15 @@ describe('joining, renewing, a failed renewal and paying it', () => {
     await resumeMembership(payload, { user: ada, subscriptionId: subscription.id })
     expect((await latestSubscription(ada)).cancelAtPeriodEnd).toBe(false)
     await cancelMembership(payload, { user: ada, subscriptionId: subscription.id })
+    const cancelledEmails = async () =>
+      (await subjectsFor(ada)).filter((s) => s === 'Your Studio Member membership is cancelled')
+        .length
+    const announced = await cancelledEmails()
     const ended = await runRenewals(payload, { now: afterMonth(4) })
     expect(ended.ended).toContain(subscription.id)
     expect((await latestSubscription(ada)).status).toBe('canceled')
+    // The end at the period end was announced when Ada cancelled: no second email.
+    expect(await cancelledEmails()).toBe(announced)
   })
 })
 

@@ -39,9 +39,9 @@ import { addFields, extendCollection } from './utils'
  *
  * The studio shop: products with variants and stock, categories, carts, coupons and orders.
  *
- * - Prices are integer cents including VAT, like every other amount on the site, so the plugin
- *   rounds with `Math.round` and no `calculateTax` hook is set: an order's `tax` stays 0 and its
- *   total is what the customer pays.
+ * - Prices are integer cents including VAT, like every other amount on the site and like the
+ *   plugin itself counts. No `calculateTax` hook is set: an order's `tax` stays 0 and its total
+ *   is what the customer pays.
  * - Access is the plugin's default, with the site's own admin check: everyone reads active
  *   products and categories, coupons are admin-only, a member reads their own orders, and guest
  *   carts and orders are reachable only from server code. The storefront therefore goes through
@@ -407,7 +407,6 @@ export const ecommerce: Plugin[] = [
     // The studio admin, and staff who hold `shop:manage` (the Shop role, src/permissions.ts).
     // The plugin builds its own rules from this: a customer still reads their own orders.
     isAdmin: async ({ req }) => isAdminUser(getUser(req)) || (await perms.has(req, 'shop:manage')),
-    roundMoney: Math.round,
     // A cart line's `maxQuantity` is the stock left for it, up to the shop's own limit per line.
     maxQuantityCap: MAX_LINE_QUANTITY,
     // The shop's search also reads `summary`, the line of text on a product's card that
@@ -425,6 +424,12 @@ export const ecommerce: Plugin[] = [
   // After both payloadEcommerce() and billing's plugin (src/plugins/index.ts puts billing first):
   // the entry reads the collections they create. Its default refund access is the `isAdmin`
   // above, so no `access` option is needed.
+  //
+  // `reservePendingPayments` stays off (the default): an open payment holds nothing, so a
+  // customer who abandoned the provider's page could start a fresh payment for the whole amount.
+  // Kiln never starts a second payment for an order itself (checkout creates one, and the order
+  // page links back to that same payment), so two open payments that both succeed can only come
+  // from an admin. The order's `amountDue` then goes below 0 and the excess is refunded by hand.
   ecommerceBilling(),
   extendPayments,
   accountCarts,

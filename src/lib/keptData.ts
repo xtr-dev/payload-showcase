@@ -4,7 +4,7 @@ import {
   repairUnreadableInvoiceFigures,
   trimInvoiceNumbers,
 } from '@xtr-dev/payload-billing'
-import { backfillProductDescriptionText } from '@xtr-dev/payload-ecommerce'
+import { backfillOrderLedger, backfillProductDescriptionText } from '@xtr-dev/payload-ecommerce'
 import type { DataFromCollectionSlug, Payload, Where } from 'payload'
 
 import type { Payment } from '@/payload-types'
@@ -106,6 +106,60 @@ export const repairFailedMembershipCheckouts = async (
     changed.members += 1
   }
   return changed
+}
+
+/**
+ * Voids the open first invoice of each membership that ended because its first payment failed
+ * or was cancelled. Since payload-subscriptions 0.3 the plugin voids that invoice itself when
+ * the first payment fails; a membership that ended that way before the upgrade kept an open
+ * invoice that nobody will collect, and the account page would list it as unpaid.
+ *
+ * Such a membership is a `canceled` subscription with no payment that ever went through. A
+ * cancelled membership that was paid for at some point is left alone: an open invoice of it is
+ * a renewal, which the upgrade guide does not ask to void. Nothing matches in a database that is
+ * already right, so a second run writes nothing. Returns how many invoices it voided.
+ */
+export const voidAbandonedFirstInvoices = async (payload: Payload): Promise<number> => {
+  let voided = 0
+  const { docs: ended } = await payload.find({
+    collection: 'subscriptions',
+    where: { status: { equals: 'canceled' } },
+    depth: 0,
+    pagination: false,
+    overrideAccess: true,
+  })
+  for (const subscription of ended) {
+    const { totalDocs: paid } = await payload.count({
+      collection: 'payments',
+      where: {
+        and: [
+          { subscription: { equals: subscription.id } },
+          { status: { in: ['succeeded', 'refunded', 'partially_refunded'] } },
+        ],
+      },
+      overrideAccess: true,
+    })
+    if (paid > 0) continue
+    const { docs: open } = await payload.find({
+      collection: 'invoices',
+      where: {
+        and: [{ subscription: { equals: subscription.id } }, { status: { equals: 'open' } }],
+      },
+      depth: 0,
+      pagination: false,
+      overrideAccess: true,
+    })
+    for (const invoice of open) {
+      await payload.update({
+        collection: 'invoices',
+        id: invoice.id,
+        data: { status: 'void' },
+        overrideAccess: true,
+      })
+      voided += 1
+    }
+  }
+  return voided
 }
 
 /**
@@ -363,6 +417,16 @@ const relationId = (value: number | { id: number }): number =>
  *   the upgrade have none and would only be found by title and SKU, so the plugin's backfill
  *   fills it. It writes straight to the database, runs no hooks and skips products that are
  *   already right.
+ * - **Order payment ledger (ecommerce 0.15).** Orders record what their payments paid and
+ *   refunded in `amountPaid`, `amountRefunded` and `amountDue`. Orders placed before the
+ *   upgrade have none of them, so the order page and the refund email would have nothing to
+ *   read. `backfillOrderLedger` sums each order's billing payments and refunds into them. It
+ *   writes straight to the database, runs no hooks and skips orders that are already right.
+ *   Kiln has always stored money in integer cents, so the plugin's `convertMoneyToCents` is
+ *   not needed and must not run: it would multiply every amount by 100.
+ * - **First invoices of memberships that never started (subscriptions 0.3).** The plugin now
+ *   voids the first invoice when the first payment fails. `voidAbandonedFirstInvoices` does
+ *   the same for memberships that ended that way before.
  * - **Payment data (billing 0.14).** `providerData` no longer holds a payment's return token or
  *   a Stripe client secret, but payments stored before the upgrade still do. Each of those is
  *   saved once without them. The save runs the payments hooks; the status does not change, so
@@ -415,6 +479,7 @@ export const upgradeKeptData = async (
   payload: Payload,
 ): Promise<{
   products: number
+  orders: number
   payments: number
   mail: number
   texts: number
@@ -426,9 +491,11 @@ export const upgradeKeptData = async (
   paymentLinks: number
   carts: number
   grants: number
+  subscriptionInvoices: number
 }> => {
   const changed = {
     products: 0,
+    orders: 0,
     payments: 0,
     mail: 0,
     texts: 0,
@@ -440,6 +507,7 @@ export const upgradeKeptData = async (
     paymentLinks: 0,
     carts: 0,
     grants: 0,
+    subscriptionInvoices: 0,
   }
   try {
     changed.invoiceFigures = await repairUnreadableInvoiceFigures.run(payload)
@@ -462,6 +530,16 @@ export const upgradeKeptData = async (
     changed.products = (await backfillProductDescriptionText(payload)).updated
   } catch (error) {
     payload.logger.error({ err: error, msg: 'Could not fill descriptionText for stored products' })
+  }
+  try {
+    changed.orders = (await backfillOrderLedger(payload)).updated
+    if (changed.orders > 0) {
+      payload.logger.info(
+        `Data from an earlier version: filled the payment ledger of ${changed.orders} order(s).`,
+      )
+    }
+  } catch (error) {
+    payload.logger.error({ err: error, msg: 'Could not fill the payment ledger of stored orders' })
   }
   try {
     for (let page = 1; ; page++) {
@@ -562,6 +640,20 @@ export const upgradeKeptData = async (
     }
   } catch (error) {
     payload.logger.error({ err: error, msg: 'Could not give the stored permission grants a title' })
+  }
+  try {
+    changed.subscriptionInvoices = await voidAbandonedFirstInvoices(payload)
+    if (changed.subscriptionInvoices > 0) {
+      payload.logger.info(
+        `Data from an earlier version: voided ${changed.subscriptionInvoices} open first ` +
+          'invoice(s) of memberships whose first payment failed.',
+      )
+    }
+  } catch (error) {
+    payload.logger.error({
+      err: error,
+      msg: 'Could not void the open first invoices of memberships that never started',
+    })
   }
   if (changed.invoices > 0 || changed.members > 0) {
     payload.logger.info(

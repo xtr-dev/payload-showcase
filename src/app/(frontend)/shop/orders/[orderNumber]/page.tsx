@@ -7,7 +7,7 @@ import { notFound } from 'next/navigation'
 import { ReturnPoller } from '@/components/billing/ReturnPoller'
 import { restoreCartAction } from '@/components/shop/actions'
 import { OrderSummary } from '@/components/shop/OrderSummary'
-import { ORDER_STATUS } from '@/components/shop/orderStatus'
+import { orderStatusOf } from '@/components/shop/orderStatus'
 import { Alert, Badge, Button, ButtonLink, Card, Container } from '@/components/ui'
 import { getCurrentUser } from '@/lib/auth'
 import { paymentLink } from '@/lib/checkout'
@@ -94,7 +94,7 @@ export default async function OrderPage({
   // open, or the provider reported late) is refunded at once by the ecommerce plugin. The order
   // stays cancelled, but the customer saw a charge, so the page must not say nothing was charged.
   const refundedLate = order.status === 'cancelled' && order.paymentStatus === 'refunded'
-  const status = ORDER_STATUS[order.status]
+  const status = orderStatusOf(order)
   const open = order.status === 'pending'
   const address = order.shippingAddress
   const country = SHIPPING_COUNTRIES.find((c) => c.code === address?.country)?.name
