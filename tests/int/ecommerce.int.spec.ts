@@ -1264,7 +1264,13 @@ describe('Shop (payload-ecommerce)', () => {
       // One refund per paid payment; a Kiln order has a single payment.
       expect(body.refunds).toHaveLength(1)
       expect(body.refunds[0].status).toBe('succeeded')
-      expect(body.order).toEqual({ status: 'refunded', paymentStatus: 'refunded' })
+      expect(body.order).toEqual({
+        status: 'refunded',
+        paymentStatus: 'refunded',
+        amountPaid: order.total,
+        amountRefunded: order.total,
+        amountDue: order.total,
+      })
       expect((await product('Trimming tool set')).inventory?.quantity).toBe(before)
 
       // A second call, such as a double click, returns the same refund and refunds nothing more.
@@ -1700,7 +1706,11 @@ describe('Shop (payload-ecommerce)', () => {
       expect((await payload.findByID({ collection: 'payments', id: payment.id })).status).toBe(
         'refunded',
       )
-      expect(await reload(order)).toMatchObject({ status: 'cancelled', paymentStatus: 'refunded' })
+      expect(await reload(order)).toMatchObject({
+        status: 'cancelled',
+        paymentStatus: 'refunded',
+        amountRefunded: order.total,
+      })
       expect((await product('Trimming tool set')).inventory?.quantity).toBe(stock)
       expect(await confirmationsFor(order)).toHaveLength(0)
 
@@ -1709,6 +1719,8 @@ describe('Shop (payload-ecommerce)', () => {
       expect(moreRefundEmails).toHaveLength(0)
       expect(refundEmail).toMatchObject({ to: [mara.email], recipient: mara.id, priority: 1 })
       expect(refundEmail.subject).toBe(`Your Kiln & Co. order ${order.orderNumber} was refunded`)
+      // The amount in the email is what the ledger says was refunded, in euros.
+      expect(refundEmail.variables).toMatchObject({ total: order.total / 100 })
 
       // The provider delivers the same webhook again, and the order is saved again: no second email.
       await payload.update({ collection: 'payments', id: payment.id, data: { status: 'refunded' } })

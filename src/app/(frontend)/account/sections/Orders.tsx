@@ -1,6 +1,6 @@
 import Link from 'next/link'
 
-import { ORDER_STATUS } from '@/components/shop/orderStatus'
+import { orderStatusOf } from '@/components/shop/orderStatus'
 import { Badge, ButtonLink, Card } from '@/components/ui'
 import { formatDate, formatPrice } from '@/lib/format'
 import { getPayloadClient } from '@/lib/payload'
@@ -55,9 +55,7 @@ export const OrdersSection = async ({ user }: { user: User }) => {
                   <span className="font-mono">{order.orderNumber}</span>
                 </p>
               </div>
-              <Badge tone={ORDER_STATUS[order.status].tone}>
-                {ORDER_STATUS[order.status].label}
-              </Badge>
+              <Badge tone={orderStatusOf(order).tone}>{orderStatusOf(order).label}</Badge>
             </li>
           ))}
         </ul>

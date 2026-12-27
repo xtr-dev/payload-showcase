@@ -557,10 +557,16 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   as the invoice's `billingAddress`, which the invoice page in My studio shows under "Billed to".
   A guest's email is checked with Payload's own validator for email fields (`isStorableEmail`),
   so the form refuses exactly the addresses the order's `customerEmail` field would.
-- **Payment sync.** `syncOrder` (a payments `afterChange` hook in `src/plugins/ecommerce.ts`) maps
-  the payment to the order: succeeded → `processing` / `paid`; failed or cancelled → `cancelled`;
-  fully refunded → `refunded`. The plugin restocks and gives the coupon use back on cancel and
-  refund. Admins refund from the order's sidebar (`POST /api/orders/:id/refund`).
+- **Payment sync.** The plugin's billing entry (`ecommerceBilling()` in
+  `src/plugins/ecommerce.ts`) adds a payments `afterChange` hook that maps the payment to the
+  order: succeeded → `processing` / `paid`; failed or cancelled → `cancelled`; fully refunded →
+  `refunded`. It also keeps the order's payment ledger: `amountPaid`, `amountRefunded` and
+  `amountDue` (`total − amountPaid + amountRefunded`), all in cents. A payment for less than the
+  amount due leaves the order `pending` with `paymentStatus: partially_paid`, which the order
+  pages show as "Partly paid" (`orderStatusOf`); Kiln's checkout always pays the whole
+  `amountDue`, so only an admin can bring an order there. The plugin restocks and gives the
+  coupon use back on cancel and refund. Admins refund from the order's sidebar
+  (`POST /api/orders/:id/refund`). The "we refunded your payment" email states `amountRefunded`.
 - **Tracking.** When staff set an order's `trackingUrl` to a web address, the order page links
   the tracking number to it (`trackingLink`); any other value leaves the number as text. The
   "order shipped" email and notification do the same: `sendOrderShipped` hands the template
@@ -665,7 +671,8 @@ storefront does. Its server actions (`src/components/shop/actions.ts`) and pages
   is open. The billing
   plugin refuses a new payment for a paid, void or uncollectible invoice with a 400. A payment
   that already existed can still succeed late, after its order was cancelled and its invoice
-  voided; `syncOrder` in `src/plugins/ecommerce.ts` refunds it. The same goes for a membership
+  voided; the billing entry of the ecommerce plugin (`ecommerceBilling()` in
+  `src/plugins/ecommerce.ts`) refunds it. The same goes for a membership
   payment that succeeds after it was declined or cancelled: `syncPurchase` refunds it and starts
   no membership, and the return page then says that the payment was refunded.
 

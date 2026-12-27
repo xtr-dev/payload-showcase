@@ -4,7 +4,7 @@ import {
   repairUnreadableInvoiceFigures,
   trimInvoiceNumbers,
 } from '@xtr-dev/payload-billing'
-import { backfillProductDescriptionText } from '@xtr-dev/payload-ecommerce'
+import { backfillOrderLedger, backfillProductDescriptionText } from '@xtr-dev/payload-ecommerce'
 import type { DataFromCollectionSlug, Payload, Where } from 'payload'
 
 import type { Payment } from '@/payload-types'
@@ -363,6 +363,13 @@ const relationId = (value: number | { id: number }): number =>
  *   the upgrade have none and would only be found by title and SKU, so the plugin's backfill
  *   fills it. It writes straight to the database, runs no hooks and skips products that are
  *   already right.
+ * - **Order payment ledger (ecommerce 0.15).** Orders record what their payments paid and
+ *   refunded in `amountPaid`, `amountRefunded` and `amountDue`. Orders placed before the
+ *   upgrade have none of them, so the order page and the refund email would have nothing to
+ *   read. `backfillOrderLedger` sums each order's billing payments and refunds into them. It
+ *   writes straight to the database, runs no hooks and skips orders that are already right.
+ *   Kiln has always stored money in integer cents, so the plugin's `convertMoneyToCents` is
+ *   not needed and must not run: it would multiply every amount by 100.
  * - **Payment data (billing 0.14).** `providerData` no longer holds a payment's return token or
  *   a Stripe client secret, but payments stored before the upgrade still do. Each of those is
  *   saved once without them. The save runs the payments hooks; the status does not change, so
@@ -415,6 +422,7 @@ export const upgradeKeptData = async (
   payload: Payload,
 ): Promise<{
   products: number
+  orders: number
   payments: number
   mail: number
   texts: number
@@ -429,6 +437,7 @@ export const upgradeKeptData = async (
 }> => {
   const changed = {
     products: 0,
+    orders: 0,
     payments: 0,
     mail: 0,
     texts: 0,
@@ -462,6 +471,16 @@ export const upgradeKeptData = async (
     changed.products = (await backfillProductDescriptionText(payload)).updated
   } catch (error) {
     payload.logger.error({ err: error, msg: 'Could not fill descriptionText for stored products' })
+  }
+  try {
+    changed.orders = (await backfillOrderLedger(payload)).updated
+    if (changed.orders > 0) {
+      payload.logger.info(
+        `Data from an earlier version: filled the payment ledger of ${changed.orders} order(s).`,
+      )
+    }
+  } catch (error) {
+    payload.logger.error({ err: error, msg: 'Could not fill the payment ledger of stored orders' })
   }
   try {
     for (let page = 1; ; page++) {

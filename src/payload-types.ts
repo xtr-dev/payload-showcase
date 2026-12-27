@@ -1072,7 +1072,19 @@ export interface Order {
    */
   total: number;
   status: 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'refunded';
-  paymentStatus: 'pending' | 'paid' | 'failed' | 'refunded';
+  paymentStatus: 'pending' | 'paid' | 'partially_paid' | 'failed' | 'refunded';
+  /**
+   * Cents paid for this order, refunds not subtracted. Set by the plugin.
+   */
+  amountPaid?: number | null;
+  /**
+   * Cents refunded of what was paid. Set by the plugin.
+   */
+  amountRefunded?: number | null;
+  /**
+   * Cents still to pay: total − paid + refunded. Negative when more was paid than the total. Set by the plugin.
+   */
+  amountDue?: number | null;
   paymentMethod?: string | null;
   /**
    * Payment gateway transaction ID
@@ -3423,6 +3435,9 @@ export interface OrdersSelect<T extends boolean = true> {
   total?: T;
   status?: T;
   paymentStatus?: T;
+  amountPaid?: T;
+  amountRefunded?: T;
+  amountDue?: T;
   paymentMethod?: T;
   paymentId?: T;
   shippingAddress?:

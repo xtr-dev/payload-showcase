@@ -955,8 +955,11 @@ const invoiceItems = (order: Order) => {
  * under the name and email they gave) and a payment linked to it and to the order. Creating the
  * payment makes the billing plugin ask the provider for a checkout. After paying, the provider
  * sends the customer to the return route (`ORDER_RETURN_PATH`), which takes them to the order
- * page, and the payment's status change marks the order paid or cancels it; see `syncOrder` in
- * src/plugins/ecommerce.ts.
+ * page, and the payment's status change marks the order paid or cancels it. That sync is the
+ * ecommerce plugin's billing entry (`ecommerceBilling()` in src/plugins/ecommerce.ts).
+ *
+ * The payment is for the order's `amountDue`, which the plugin keeps as `total − amountPaid +
+ * amountRefunded`; for a freshly placed order that is its total.
  */
 export const beginOrderCheckout = async ({
   payload,
@@ -1020,7 +1023,7 @@ export const beginOrderCheckout = async ({
     data: {
       provider,
       status: 'pending',
-      amount: order.total,
+      amount: order.amountDue ?? order.total,
       currency: 'EUR',
       description: `Shop order ${order.orderNumber}`,
       invoice: invoice.id,
@@ -1387,9 +1390,12 @@ export const sendOrderRefunded = async (
         firstName: doc.shippingAddress?.firstName ?? 'there',
         orderNumber: doc.orderNumber,
         items: doc.items.map((item) => `${item.quantity} × ${orderLineLabel(item)}`).join(', '),
-        // In euros: the template formats it with the plugin's `formatCurrency` filter. The late
-        // payment was for the order's total, and all of it is refunded.
-        total: doc.total / 100,
+        // In euros: the template formats it with the plugin's `formatCurrency` filter. The amount
+        // comes from the order's payment ledger, because a refund does not have to be the order's
+        // total: an order can be paid in parts, and a part can have been refunded before. An
+        // order the ledger has not been filled for yet has no `amountRefunded`; its late payment
+        // was for the whole total.
+        total: (doc.amountRefunded || doc.total) / 100,
       },
       // The link's access token is not stored: see `resolveOrderToken` in src/plugins/mailing.ts.
       sendTimeVariables: ['orderToken'],
